@@ -484,9 +484,11 @@ func (t *tx) end(stmt string) error {
 	if c.bad {
 		return driver.ErrBadConn
 	}
-	c.inTx = false
-
+	// inTx stays set while COMMIT/ROLLBACK is sent, so a stream that expired
+	// meanwhile reports the lost transaction instead of being re-run (a COMMIT
+	// on a fresh stream would fail with "no transaction is active")
 	_, err := c.execute(context.Background(), stmt, nil, false)
+	c.inTx = false
 	if err != nil {
 		// the state of the transaction on the server is unknown
 		c.bad = true
