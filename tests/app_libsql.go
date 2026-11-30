@@ -27,8 +27,8 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/dialect"
+	"github.com/doodlemania2/claviger/tools/libsqlhttp"
 	"github.com/doodlemania2/claviger/tools/security"
-	"github.com/tursodatabase/libsql-client-go/libsql"
 )
 
 // Environment variables of the libSQL test mode (TestDBEnv selects it with "libsql").
@@ -73,7 +73,7 @@ var (
 // libsqlNamespaceConnect opens the namespace of the test server.
 func libsqlNamespaceConnect(serverURL, namespace string) core.DBConnectFunc {
 	return func(_ string) (*dbx.DB, error) {
-		connector, err := libsql.NewConnector("http://"+namespace+".libsql.test", libsql.WithProxy(serverURL))
+		connector, err := libsqlhttp.NewConnector("http://"+namespace+".libsql.test", libsqlhttp.WithProxy(serverURL))
 		if err != nil {
 			return nil, err
 		}
