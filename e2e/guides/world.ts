@@ -97,6 +97,10 @@ export type StartOptions = {
     quiet?: boolean;
 };
 
+// Invented marks, drawn for this kit: a shield with a shell (St. Brendan's directory) and a calendar glyph (rota).
+const DIRECTORY_LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><path d="M32 4 56 12v18c0 15-10 25-24 30C18 55 8 45 8 30V12z" fill="#1f5f8b"/><path d="M32 18c-9 0-15 7-15 15h30c0-8-6-15-15-15z" fill="#f4efe3"/><path d="M32 18v15M24 20l4 13M40 20l-4 13" stroke="#1f5f8b" stroke-width="2" fill="none"/><rect x="21" y="38" width="22" height="4" rx="2" fill="#f4efe3"/></svg>\n`;
+const ROTA_LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect x="8" y="12" width="48" height="44" rx="7" fill="#7a3f9d"/><rect x="8" y="12" width="48" height="13" rx="7" fill="#5b2c77"/><rect x="18" y="6" width="5" height="12" rx="2.5" fill="#f4efe3"/><rect x="41" y="6" width="5" height="12" rx="2.5" fill="#f4efe3"/><g fill="#f4efe3"><rect x="16" y="32" width="8" height="7" rx="1.5"/><rect x="28" y="32" width="8" height="7" rx="1.5"/><rect x="40" y="32" width="8" height="7" rx="1.5"/><rect x="16" y="43" width="8" height="7" rx="1.5"/><rect x="28" y="43" width="8" height="7" rx="1.5"/></g></svg>\n`;
+
 export async function startWorld(opts: StartOptions = {}): Promise<World> {
     if (opts.quiet) process.env.GUIDES_FORCE_QUIET = "1";
     // free ports, so a run never meets another session's instance (the e2e suite uses 18090)
@@ -126,10 +130,17 @@ export async function startWorld(opts: StartOptions = {}): Promise<World> {
         stdio: "ignore",
     });
 
+    // Two invented logos for the OIDC clients, served by the instance itself (pb_public), so no shot fetches
+    // anything from outside. safeLogoURL accepts http on localhost, which is the world's base.
+    const publicDir = join(sandbox, "pb_public");
+    mkdirSync(publicDir, { recursive: true });
+    writeFileSync(join(publicDir, "parish-directory.svg"), DIRECTORY_LOGO);
+    writeFileSync(join(publicDir, "rota-planner.svg"), ROTA_LOGO);
+
     const logFile = join(sandbox, "server.log");
     const out = createWriteStream(logFile);
     await new Promise((ok) => out.on("open", ok));
-    const child: ChildProcess = spawn(bin, ["serve", "--http", `127.0.0.1:${port}`, "--dir", dataDir, "--encryptionEnv", "PB_ENCRYPTION_KEY"], {
+    const child: ChildProcess = spawn(bin, ["serve", "--http", `127.0.0.1:${port}`, "--dir", dataDir, "--publicDir", publicDir, "--encryptionEnv", "PB_ENCRYPTION_KEY"], {
         env,
         cwd: sandbox,
         stdio: ["ignore", out, out],
@@ -506,6 +517,8 @@ async function seed(c: Ctx): Promise<World> {
         firstParty: true,
         allowDeviceFlow: true,
         scopes: ["openid", "profile", "email", "offline_access", "orgs"],
+        logoUri: `${base}/parish-directory.svg`,
+        accentColor: "#1f5f8b",
     });
     const third = await api("POST", "/api/oidc/clients", {
         name: "Rota planner",
@@ -513,11 +526,30 @@ async function seed(c: Ctx): Promise<World> {
         redirectUris: ["https://rota.example.com/callback"],
         firstParty: false,
         allowDeviceFlow: true,
+        logoUri: `${base}/rota-planner.svg`,
+        accentColor: "#7a3f9d",
     });
     vars.oidcClientId = first.clientId;
     vars.oidcThirdPartyId = third.clientId;
     vars.oidcRedirect = redirect;
     Object.assign(lazy, makeLazy(base, vars));
+
+    // ---- Single sign-on for St. Brendan's ---------------------------------------------------
+    // Through the API only. The connection stays disabled: enabling is a plain save (no discovery fetch), but a
+    // connection that cannot reach its provider should not look live. The domain claim stays pending: verifying
+    // it needs a TXT record in real DNS, and the world never fakes one.
+    log("SSO");
+    const ssoConn = await api("POST", `/api/orgs/${orgId}/sso/connections`, {
+        name: "Parish Okta",
+        issuer: "https://st-brendans.okta.example.com/oauth2/default",
+        clientId: "0oademo1stbrendans",
+        clientSecret: "demo-sso-client-secret-not-real",
+        scopes: ["openid", "email", "profile", "groups"],
+        groupsClaim: "groups",
+        defaultRole: "member",
+        enabled: false,
+    });
+    await api("POST", `/api/orgs/${orgId}/sso/domains`, { domain: "stbrendans.example.org", connection: ssoConn.id });
 
     // ---- API key ----------------------------------------------------------------------------
     log("API key");
