@@ -4,7 +4,7 @@ package core
 
 // Fork-local addition — not upstream PocketBase (issue #106, experimental).
 // Opt-in libSQL (sqld / Turso) storage for the app data database through
-// the pure Go libsql-client-go driver (Hrana over HTTP, no CGO).
+// the pure Go tools/libsqlhttp driver (Hrana over HTTP, no CGO).
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/dialect"
-	"github.com/tursodatabase/libsql-client-go/libsql"
+	"github.com/doodlemania2/claviger/tools/libsqlhttp"
 )
 
 // DBAuthTokenEnv is the name of the environment variable that holds the
@@ -119,18 +119,18 @@ func LibSQLDBConnect(rawURL string) DBConnectFunc {
 			return nil, err
 		}
 
-		opts := []libsql.Option{}
+		opts := []libsqlhttp.Option{}
 		if p.token != "" {
-			opts = append(opts, libsql.WithAuthToken(p.token))
+			opts = append(opts, libsqlhttp.WithAuthToken(p.token))
 		}
 		if p.tls != nil {
-			opts = append(opts, libsql.WithTls(*p.tls))
+			opts = append(opts, libsqlhttp.WithTLS(*p.tls))
 		}
 		if p.proxy != "" {
-			opts = append(opts, libsql.WithProxy(p.proxy))
+			opts = append(opts, libsqlhttp.WithProxy(p.proxy))
 		}
 
-		connector, err := libsql.NewConnector(p.url, opts...)
+		connector, err := libsqlhttp.NewConnector(p.url, opts...)
 		if err != nil {
 			return nil, redactLibSQLErr(err, rawURL, p.token)
 		}
@@ -145,8 +145,8 @@ func LibSQLDBConnect(rawURL string) DBConnectFunc {
 			return nil, fmt.Errorf("failed to connect to the libSQL database (%s): %w", DBURLEnv, redactLibSQLErr(err, rawURL, p.token))
 		}
 
-		// a quick sanity check that the server speaks SQLite SQL and that the
-		// token is accepted (the ping of the HTTP driver sends no statement)
+		// a quick sanity check that the server speaks SQLite SQL, that the
+		// token is accepted and that rows come back decoded
 		var one int
 		if err := sqlDB.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil {
 			_ = sqlDB.Close()
