@@ -119,6 +119,15 @@ For these the kit runs the manifest's own recipe and **ignores the spec's `path`
 | `guardian` | Dara Calloway | guardian of the Calloway household (child: Wren) |
 | `member` | Hal Fenwick | adult member, own household |
 
+**Branding and SSO.** The server runs with `--publicDir <temp>/pb_public`, which holds two invented SVG marks, so a logo is
+served by the instance itself (`http://localhost:<port>/parish-directory.svg`, shown as `claviger.example.org` in shots) and
+nothing is fetched from outside. "Parish directory" has that logo and the accent `#1f5f8b`; "Rota planner" has its own logo
+and `#7a3f9d`, so `hosted-oidc-login`, `-consent` and `-chooser` show them. St. Brendan's has one OIDC single sign-on
+connection ("Parish Okta", issuer `https://st-brendans.okta.example.com/oauth2/default`, disabled, the secret is write-only and
+never shown) and one pending domain claim, `stbrendans.example.org`, linked to it. The claim cannot be verified: that needs a
+TXT record in real DNS, and there is no supported way to fake one against the binary, so no hosted sign-in shot shows the
+single sign-on box (`#ssoBox`). The TXT value is random per run; `normalize()` fixes it.
+
 The world also holds people for particular screens: Quillon Marsh (an erasure waiting for confirmation), Elowen Tate (an
 erasure in its grace period), Lowell Pennington (erased by staff, under a legal hold), Corwin Ashby (banned) and Seren Doyle (a viewer).
 

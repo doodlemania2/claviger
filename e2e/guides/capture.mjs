@@ -212,6 +212,8 @@ async function normalize(page, origin) {
                 // a node that holds only a time (the second line of a created column) is a stamp too
                 .replace(/^(\s*)\d{2}:\d{2}:\d{2}(\.\d+)?(Z?\s*)$/, (m, a, f, z) => a + (f ? "09:30:00.000" : "09:30:00") + z)
                 .replace(/clv_[a-z0-9]{8}/g, "clv_a1b2c3d4")
+                // the DNS TXT value of a pending SSO domain claim is random per run
+                .replace(/claviger-verification=[A-Za-z0-9_-]+/g, "claviger-verification=Kq3vN8xTz1Ld5RmWb7YpUe2HcJa9SfGo")
                 .replace(/\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{15}\b/g, pseudo);
         const shown = "https://claviger.example.org";
         const rewriteAll = (s) => rewrite(s.split(origin).join(shown).replace(/localhost:\d+/g, "claviger.example.org"));
