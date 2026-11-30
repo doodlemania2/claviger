@@ -404,7 +404,7 @@ CockroachDB is the Postgres dialect with a flag (`postgresDialect{crdb: true}`, 
 
 ### libSQL (#106, experimental)
 
-A separate dialect, `libsqlDialect` (`tools/dialect/libsql.go`: the SQLite dialect with `Vacuum`, `Optimize` and `Checkpoint` as no-ops), registered under the name `libsql`. Fork-only files: `tools/dialect/libsql.go`, `core/db_connect_libsql.go` (+ `_test.go`), `tests/app_libsql.go`, `tests/pgtests/libsql_test.go`. The client is `github.com/tursodatabase/libsql-client-go`, **deprecated upstream**: check it on every sync (`go.mod`). Upstream-owned hunks added by this work:
+A separate dialect, `libsqlDialect` (`tools/dialect/libsql.go`: the SQLite dialect with `Vacuum`, `Optimize` and `Checkpoint` as no-ops), registered under the name `libsql`. Fork-only files: `tools/dialect/libsql.go`, `core/db_connect_libsql.go` (+ `_test.go`), `tools/libsqlhttp/` (the Hrana over HTTP `database/sql` driver, standard library only, ported in part from the MIT licensed libsql-client-go, NOTICE in `hrana.go`), `tests/app_libsql.go`, `tests/pgtests/libsql_test.go`. No third party client is needed (`go.mod` carries none). Upstream-owned hunks added by this work:
 
 | File | Change | Re-check when upstream touches |
 | --- | --- | --- |
