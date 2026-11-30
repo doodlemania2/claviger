@@ -721,6 +721,92 @@
        "top": "#snippet_depth"
       }
      ]
+    },
+    {
+     "name": "sso",
+     "steps": [
+      {
+       "click": "tr[data-org-id]:has-text(\"st-brendans\") >> nth=0"
+      },
+      {
+       "pause": 500
+      },
+      {
+       "wait": "#org_sso"
+      },
+      {
+       "top": "#org_sso"
+      }
+     ]
+    },
+    {
+     "name": "sso-new-connection",
+     "steps": [
+      {
+       "click": "tr[data-org-id]:has-text(\"st-brendans\") >> nth=0"
+      },
+      {
+       "pause": 500
+      },
+      {
+       "wait": "#org_sso"
+      },
+      {
+       "top": "#org_sso"
+      },
+      {
+       "click": "#sso_add_connection"
+      },
+      {
+       "wait": ".sso-modal"
+      }
+     ]
+    },
+    {
+     "name": "sso-edit-connection",
+     "steps": [
+      {
+       "click": "tr[data-org-id]:has-text(\"st-brendans\") >> nth=0"
+      },
+      {
+       "pause": 500
+      },
+      {
+       "wait": "#org_sso"
+      },
+      {
+       "top": "#org_sso"
+      },
+      {
+       "click": "tr[data-sso-connection] >> role=button[name=\"Edit\"]"
+      },
+      {
+       "wait": ".sso-modal"
+      }
+     ]
+    },
+    {
+     "name": "sso-new-domain",
+     "steps": [
+      {
+       "click": "tr[data-org-id]:has-text(\"st-brendans\") >> nth=0"
+      },
+      {
+       "pause": 500
+      },
+      {
+       "wait": "#org_sso"
+      },
+      {
+       "top": "#org_sso"
+      },
+      {
+       "click": "#sso_add_domain"
+      },
+      {
+       "wait": ".sso-modal"
+      }
+     ]
     }
    ]
   },
@@ -1046,6 +1132,23 @@
       },
       {
        "wait": ".modal"
+      }
+     ]
+    },
+    {
+     "name": "edit-client-branding",
+     "steps": [
+      {
+       "click": "tr:has-text(\"Parish directory\") [aria-label=\"Edit\"]"
+      },
+      {
+       "wait": ".modal"
+      },
+      {
+       "wait": "#oidc_logoUri"
+      },
+      {
+       "top": "#oidc_logoUri"
       }
      ]
     }
