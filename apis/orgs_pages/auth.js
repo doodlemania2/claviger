@@ -203,7 +203,7 @@ export async function initSignIn({ root, collection, captcha, onToken, identity 
     fail("");
     let headers;
     try { headers = await withCaptcha("login"); } catch (err) { return fail(err.message || t("js.captcha.incomplete")); }
-    const r = await api(base + "/auth-with-password", { body: { identity: pw.elements.identity.value, password: pw.elements.password.value }, headers });
+    const r = await api(base + "/auth-with-password", { body: { identity: pw.elements.identity.value.trim(), password: pw.elements.password.value }, headers });
     if (r.status === 200 && r.body.token) return onToken(r.body.token, r.body.record);
     if (r.status === 401 && secondFactor(r.body)) return;
     if (isCaptchaFailure(r)) return fail(t("js.captcha.checkFailed"));
