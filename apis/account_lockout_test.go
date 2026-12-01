@@ -103,6 +103,33 @@ func TestAccountLockout(t *testing.T) {
 		run(t, app, "test@example.com", "1234567890", 200, `"token"`)
 	})
 
+	t.Run("a password change unlocks the account, on every identity", func(t *testing.T) {
+		app := newEnv(3, 60)
+
+		for i := 0; i < 3; i++ {
+			run(t, app, "test@example.com", "wrong", 400)
+		}
+		run(t, app, " TEST@example.com", "1234567890", 429, "Too many failed sign-in attempts")
+
+		user, err := app.app.FindAuthRecordByEmail("clients", "test@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// an update that leaves the password alone does not unlock
+		user.Set("emailVisibility", !user.GetBool("emailVisibility"))
+		if err := app.app.Save(user); err != nil {
+			t.Fatal(err)
+		}
+		run(t, app, "test@example.com", "1234567890", 429, "Too many failed sign-in attempts")
+
+		user.SetPassword("new-password-123")
+		if err := app.app.Save(user); err != nil {
+			t.Fatal(err)
+		}
+		run(t, app, "test@example.com", "new-password-123", 200, `"token"`)
+	})
+
 	t.Run("off by default", func(t *testing.T) {
 		app := newEnv(0, 0)
 
