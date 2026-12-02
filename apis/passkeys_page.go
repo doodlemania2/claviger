@@ -432,7 +432,7 @@ const passkeysPageHTML = `<!DOCTYPE html>
 <section id="anon" aria-labelledby="anonHeading">
   <h2 id="anonHeading">@{js.passkeySignIn}</h2>
   <label for="identity">@{js.identityLabel}</label>
-  <input type="text" id="identity" autocomplete="username webauthn">
+  <input type="text" id="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username webauthn">
   <div id="captchaBox" hidden></div>
   <button type="button" id="btnLogin">@{passkeys.signInButton}</button>
   <div id="loginMsg"></div>

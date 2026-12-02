@@ -185,7 +185,7 @@ async function loginWithPasskey() {
   showMsg("");
   stopAutofill();
   try {
-    const result = await client().login($("identity").value);
+    const result = await client().login($("identity").value.trim());
     saveAuth({ token: result.token, record: result.record });
     render();
     showMsg(t("js.passkeys.signedIn"), "ok");
@@ -204,7 +204,7 @@ async function passwordLogin() {
     const res = await fetch(BASE_URL + "/api/collections/" + encodeURIComponent(COLLECTION) + "/auth-with-password", {
       method: "POST",
       headers,
-      body: JSON.stringify({ identity: $("pwEmail").value, password: $("pwPass").value }),
+      body: JSON.stringify({ identity: $("pwEmail").value.trim(), password: $("pwPass").value }),
     });
     const body = await res.json();
     if (!res.ok) throw new Error(body.message || ("HTTP " + res.status));

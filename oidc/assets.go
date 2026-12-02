@@ -306,7 +306,7 @@ pw.addEventListener("submit", async (ev) => {
     return;
   }
   const r = await post("/auth-with-password", {
-    identity: pw.elements.identity.value,
+    identity: pw.elements.identity.value.trim(),
     password: pw.elements.password.value,
   }, headers);
   if (r.status === 200 && r.body.token) return finish(r.body.token);

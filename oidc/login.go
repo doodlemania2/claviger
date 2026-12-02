@@ -82,7 +82,7 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 {{if eq .Page "login"}}
 <p class="sub">{{.Text.HTML "oidc.login.continueToHtml" (.Text.Args "client" .ClientName)}}</p>
 <form id="pw" hidden>
-<label>{{.Text.T "js.identityLabel"}}<input name="identity" autocomplete="username webauthn" required></label>
+<label>{{.Text.T "js.identityLabel"}}<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username webauthn" required></label>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.signIn"}}</button>
 </form>

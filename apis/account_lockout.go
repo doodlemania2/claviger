@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/hook"
 )
 
 // Per-account lockout of password sign-in (#139).
@@ -23,8 +24,9 @@ import (
 // says which identities are registered. The counters are the persistent fixed
 // window limiter (#91), so a restart does not hand back the budget. The tradeoff
 // is the usual one: someone who knows an identity can lock it for one window;
-// a superuser clears it by changing nothing but waiting, or by turning the
-// feature off. It is off by default (Settings.AccountLockout).
+// a successful password change clears it (bindAccountLockoutUnlock), and
+// otherwise it ends with its window. It is off by default
+// (Settings.AccountLockout).
 type accountLockout struct {
 	mu      sync.Mutex
 	limiter *FixedWindowLimiter
@@ -87,3 +89,43 @@ func (al *accountLockout) failed(key string) { al.limiter.Allow(key) }
 
 // succeeded clears the identity's failures.
 func (al *accountLockout) succeeded(key string) { al.limiter.Reset(key) }
+
+// bindAccountLockoutUnlock clears the lockout of an account whose password was
+// just changed, whoever changed it (the user, a superuser, a provisioning key,
+// a password reset): the new secret is not what was being guessed, so the
+// person it was set for can use it at once. Every identity of the record, before
+// and after the change, is cleared, since the counters are keyed by what was
+// typed. The counters shared by several replicas are not reset (see
+// FixedWindowLimiter.Reset); they expire with their window.
+func bindAccountLockoutUnlock(app core.App) {
+	app.OnRecordAfterUpdateSuccess().Bind(&hook.Handler[*core.RecordEvent]{
+		Id: "__clvAccountLockoutUnlock__",
+		Func: func(e *core.RecordEvent) error {
+			if err := e.Next(); err != nil {
+				return err
+			}
+
+			col := e.Record.Collection()
+			orig := e.Record.Original()
+			if !col.IsAuth() || orig == nil ||
+				orig.GetString(core.FieldNamePassword+":hash") == e.Record.GetString(core.FieldNamePassword+":hash") {
+				return nil
+			}
+
+			lockout := accountLockoutFor(e.App)
+			if lockout == nil {
+				return nil
+			}
+
+			for _, field := range col.PasswordAuth.IdentityFields {
+				for _, r := range []*core.Record{orig, e.Record} {
+					if v := strings.TrimSpace(r.GetString(field)); v != "" {
+						lockout.succeeded(accountLockoutKey(col, v))
+					}
+				}
+			}
+
+			return nil
+		},
+	})
+}

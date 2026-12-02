@@ -53,6 +53,7 @@ func NewRouter(app core.App) (*router.Router[*core.RequestEvent], error) {
 	bindSQLApi(app, apiGroup)
 	bindMetricsApi(app, apiGroup)    // fork-local
 	bindAPIKeysApi(app, apiGroup)    // fork-local
+	bindAccountLockoutUnlock(app)    // fork-local (#139)
 	bindSessionsApi(app, apiGroup)   // fork-local (#93)
 	bindWebhooksApi(app, apiGroup)   // fork-local (#77)
 	bindFieldKeysApi(app, apiGroup)  // fork-local (#75)

@@ -72,7 +72,7 @@ const orgsPageHead = `{{define "head"}}<!doctype html>
 {{define "signin"}}<section id="signin" hidden>
 <h2>{{.Text.T "js.signIn"}}</h2>
 <form id="pw" hidden>
-<label>{{.Text.T "js.identityLabel"}}<input name="identity" autocomplete="username webauthn" required></label>
+<label>{{.Text.T "js.identityLabel"}}<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username webauthn" required></label>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.signIn"}}</button>
 </form>
