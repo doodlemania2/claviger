@@ -670,11 +670,12 @@ func (s *Store) TokenRequestByRefreshToken(ctx context.Context, token string) (o
 }
 
 // withinReuseGrace reports whether a rotated refresh token may be presented
-// again: it was rotated at most RefreshReuseGrace ago and nothing it was
+// again: it was rotated at most the client's grace ago (RefreshReuseGrace
+// unless refreshGraceSeconds widens it) and nothing it was
 // rotated into has been used (a used child means the client did get the new
 // pair, so this is a stale copy).
 func withinReuseGrace(app core.App, row *refreshRow) bool {
-	if row.Revoked || row.UsedAt.IsZero() || time.Since(row.UsedAt.Time()) > RefreshReuseGrace {
+	if row.Revoked || row.UsedAt.IsZero() || time.Since(row.UsedAt.Time()) > reuseGraceFor(app, row.ClientId) {
 		return false
 	}
 
@@ -684,6 +685,26 @@ func withinReuseGrace(app core.App, row *refreshRow) bool {
 	).Bind(dbx.Params{"id": row.Id}).Row(&usedChildren)
 
 	return err == nil && usedChildren == 0
+}
+
+// reuseGraceFor is the refresh reuse grace of a client: its refreshGraceSeconds
+// when set (capped at MaxRefreshReuseGrace), RefreshReuseGrace otherwise.
+func reuseGraceFor(app core.App, clientID string) time.Duration {
+	rec, err := app.FindFirstRecordByData(core.CollectionNameOAuthClients, "clientId", clientID)
+	if err != nil {
+		return RefreshReuseGrace
+	}
+
+	return clientReuseGrace(rec.GetInt("refreshGraceSeconds"))
+}
+
+func clientReuseGrace(seconds int) time.Duration {
+	d := time.Duration(seconds) * time.Second
+	if d <= 0 {
+		return RefreshReuseGrace
+	}
+
+	return min(d, MaxRefreshReuseGrace)
 }
 
 // regrantWithinGrace re-checks the grace inside the rotation transaction and

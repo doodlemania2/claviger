@@ -38,6 +38,7 @@ function oidcClientModal(client, settings) {
         accessTokenType: client?.accessTokenType || "jwt",
         signingAlg: client?.signingAlg || "RS256",
         idTokenSeconds: client?.idTokenSeconds ? String(client.idTokenSeconds) : "",
+        refreshGraceSeconds: client?.refreshGraceSeconds ? String(client.refreshGraceSeconds) : "",
         logoUri: client?.logoUri || "",
         accentColor: client?.accentColor || "",
         clientId: "",
@@ -205,6 +206,7 @@ function oidcClientModal(client, settings) {
             accessTokenType: data.accessTokenType,
             signingAlg: data.signingAlg,
             idTokenSeconds: Number.parseInt(data.idTokenSeconds, 10) || 0,
+            refreshGraceSeconds: Number.parseInt(data.refreshGraceSeconds, 10) || 0,
             logoUri: data.logoUri.trim(),
             accentColor: data.accentColor.trim(),
         };
@@ -428,6 +430,21 @@ function oidcClientModal(client, settings) {
                         oninput: (e) => data.idTokenSeconds = e.target.value,
                     }),
                     "Empty uses the default of one hour. Shorter only, up to 3600.",
+                ),
+                field(
+                    "refreshGraceSeconds",
+                    "Refresh retry grace (seconds)",
+                    t.input({
+                        type: "number",
+                        id: "oidc_refreshGraceSeconds",
+                        min: 0,
+                        max: 120,
+                        step: 1,
+                        placeholder: "10",
+                        value: () => data.refreshGraceSeconds,
+                        oninput: (e) => data.refreshGraceSeconds = e.target.value,
+                    }),
+                    "How long a client may retry a refresh whose response was lost. Empty uses 10. Up to 120; widen only for a slow network path.",
                 ),
                 field(
                     "logoUri",

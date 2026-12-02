@@ -53,6 +53,7 @@ only a hash is stored. `POST /api/oidc/clients/{id}/secret` replaces it.
 | `signingAlg` | `RS256` (default) or `ES256`: the algorithm of the ID and access tokens issued to the client. |
 | `allowDeviceFlow` | Off by default. Lets the client use the [device authorization grant](#device-authorization-grant) (RFC 8628). |
 | `idTokenSeconds` | Lifetime of the ID token, 60 to 3600 seconds (empty or 0: 3600). For a relying party that sends the ID token as its API bearer token. A refresh returns a new ID token each time, so a short value costs the client one refresh per period. |
+| `refreshGraceSeconds` | How long after a refresh the client may present the rotated refresh token again, because the response was lost on the way (1 to 120 seconds; empty or 0: 10). Only the same client, and only while the new pair is unused. Widen it only for a client on a slow path whose retry lands after 10 seconds: within the window, a copied rotated token can be redeemed once, and the real client is then signed out instead of the reuse being detected. |
 | `disabled` | Refuses the client everywhere without deleting it. |
 
 Clients are the `_oauthClients` system collection (superusers only). Changes are audited; the secret hash is
