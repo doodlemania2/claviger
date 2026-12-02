@@ -301,7 +301,11 @@ failing is a `Warn`).
   `client_id`, `scope`, `sid`, `collection`.
 - **ID token**: 1 hour.
 - **Refresh token**: opaque, 30 days, stored hashed, **rotated on every use**. Presenting a token that was
-  already rotated is treated as theft: the whole chain is revoked and an audit entry is written. A refresh
+  already rotated is treated as theft: the whole chain is revoked and an audit entry is written. One exception,
+  for a lost response: within **10 seconds** of a rotation (`RefreshReuseGrace`), and only while the pair it was
+  rotated into has not been used, the same client may present the old token again. It gets a new pair, and the
+  pair it never received is revoked. Once the new token has been used, or after the 10 seconds, the old token is
+  reuse as before. A refresh
   also fails when the Claviger session behind it is revoked or expired, or the account is banned or deleted.
   **A refresh extends the session.** Each accepted refresh sets the Claviger session to end the collection's auth
   token duration from now, never later than **30 days after the sign-in** (an absolute cap, `MaxSessionLifetime`)

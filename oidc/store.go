@@ -394,15 +394,18 @@ type refreshRow struct {
 	Expires       types.DateTime `db:"expires"`
 	Used          bool           `db:"used"`
 	Revoked       bool           `db:"revoked"`
+	UsedAt        types.DateTime `db:"usedAt"`
+	ParentId      string         `db:"parentId"`
 }
 
 const refreshColumns = "[[id]], [[tokenHash]], [[familyId]], [[clientId]], [[collectionRef]], [[subject]], [[sid]], [[scopes]], " +
-	"[[audience]], [[amr]], [[acr]], [[authTime]], [[expires]], [[used]], [[revoked]]"
+	"[[audience]], [[amr]], [[acr]], [[authTime]], [[expires]], [[used]], [[revoked]], [[usedAt]], [[parentId]]"
 
 // refreshRequest is an op.RefreshTokenRequest.
 type refreshRequest struct {
 	row    refreshRow
 	scopes []string
+	grace  bool // a rotated token presented again within RefreshReuseGrace
 }
 
 func (r *refreshRequest) GetAMR() []string            { return parseList(r.row.Amr) }
@@ -515,20 +518,29 @@ func (s *Store) CreateAccessAndRefreshTokens(ctx context.Context, req op.TokenRe
 		reuse    bool
 	)
 
+	var parentID string
+	if rr, ok := req.(*refreshRequest); ok && current != "" {
+		parentID = rr.row.Id
+	}
+
 	err = s.app.RunInTransaction(func(txApp core.App) error {
 		if current != "" {
 			n, err := exec(txApp,
-				"UPDATE {{"+core.CollectionNameOAuthRefreshTokens+"}} SET [[used]] = TRUE "+
+				"UPDATE {{"+core.CollectionNameOAuthRefreshTokens+"}} SET [[used]] = TRUE, [[usedAt]] = {:now} "+
 					"WHERE [[tokenHash]] = {:hash} AND [[used]] = FALSE AND [[revoked]] = FALSE",
-				dbx.Params{"hash": hashToken(current)})
+				dbx.Params{"hash": hashToken(current), "now": nowString()})
 			if err != nil {
 				return err
 			}
 
 			if n == 0 {
-				reuse = true
+				// already rotated: allowed only as a retry within the grace
+				rr, ok := req.(*refreshRequest)
+				if !ok || !rr.grace || !regrantWithinGrace(txApp, hashToken(current)) {
+					reuse = true
 
-				return errors.New("refresh token already used")
+					return errors.New("refresh token already used")
+				}
 			}
 		}
 
@@ -548,6 +560,8 @@ func (s *Store) CreateAccessAndRefreshTokens(ctx context.Context, req op.TokenRe
 			"expires":       dateString(time.Now().Add(RefreshTokenLifetime)),
 			"used":          false,
 			"revoked":       false,
+			"usedAt":        "",
+			"parentId":      parentID,
 			"created":       nowString(),
 		}).Execute()
 		if err != nil {
@@ -624,12 +638,18 @@ func (s *Store) TokenRequestByRefreshToken(ctx context.Context, token string) (o
 		return nil, op.ErrInvalidRefreshToken
 	}
 
+	grace := false
 	if row.Used {
-		// a rotated token came back: somebody holds a stale copy, and it is
-		// not known which side. Kill the whole chain.
-		s.revokeFamily(ctx, row.FamilyId, row.CollectionRef, row.Subject, "refresh token reuse")
+		if !withinReuseGrace(s.app, row) {
+			// a rotated token came back: somebody holds a stale copy, and it is
+			// not known which side. Kill the whole chain.
+			s.revokeFamily(ctx, row.FamilyId, row.CollectionRef, row.Subject, "refresh token reuse")
 
-		return nil, op.ErrInvalidRefreshToken
+			return nil, op.ErrInvalidRefreshToken
+		}
+
+		// the client lost the response of its last refresh and retries
+		grace = true
 	}
 
 	if err := s.accountAlive(row.Sid, row.CollectionRef, row.Subject); err != nil {
@@ -646,7 +666,47 @@ func (s *Store) TokenRequestByRefreshToken(ctx context.Context, token string) (o
 		return nil, op.ErrInvalidRefreshToken
 	}
 
-	return &refreshRequest{row: *row, scopes: parseList(row.Scopes)}, nil
+	return &refreshRequest{row: *row, scopes: parseList(row.Scopes), grace: grace}, nil
+}
+
+// withinReuseGrace reports whether a rotated refresh token may be presented
+// again: it was rotated at most RefreshReuseGrace ago and nothing it was
+// rotated into has been used (a used child means the client did get the new
+// pair, so this is a stale copy).
+func withinReuseGrace(app core.App, row *refreshRow) bool {
+	if row.Revoked || row.UsedAt.IsZero() || time.Since(row.UsedAt.Time()) > RefreshReuseGrace {
+		return false
+	}
+
+	var usedChildren int
+	err := app.ConcurrentDB().NewQuery(
+		"SELECT COUNT(*) FROM {{" + core.CollectionNameOAuthRefreshTokens + "}} WHERE [[parentId]] = {:id} AND [[used]] = TRUE",
+	).Bind(dbx.Params{"id": row.Id}).Row(&usedChildren)
+
+	return err == nil && usedChildren == 0
+}
+
+// regrantWithinGrace re-checks the grace inside the rotation transaction and
+// revokes the unused pairs the token was rotated into (the ones the client never
+// received). It reports false when the grace no longer holds.
+func regrantWithinGrace(txApp core.App, hash string) bool {
+	var row refreshRow
+	if err := txApp.NonconcurrentDB().NewQuery(
+		"SELECT " + refreshColumns + " FROM {{" + core.CollectionNameOAuthRefreshTokens + "}} WHERE [[tokenHash]] = {:hash} LIMIT 1",
+	).Bind(dbx.Params{"hash": hash}).One(&row); err != nil || !row.Used {
+		return false
+	}
+
+	if !withinReuseGrace(txApp, &row) {
+		return false
+	}
+
+	_, err := exec(txApp,
+		"UPDATE {{"+core.CollectionNameOAuthRefreshTokens+"}} SET [[revoked]] = TRUE "+
+			"WHERE [[parentId]] = {:id} AND [[used]] = FALSE AND [[revoked]] = FALSE",
+		dbx.Params{"id": row.Id})
+
+	return err == nil
 }
 
 func (s *Store) refreshByHash(hash string) (*refreshRow, error) {

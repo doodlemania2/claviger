@@ -179,16 +179,101 @@ func TestAuthCodePKCEPublicClient(t *testing.T) {
 		t.Fatalf("amr lost on refresh: %v", idClaims2["amr"])
 	}
 
-	// reuse of the rotated token is detected and kills the whole chain
-	if status, _ := e.refresh(clientID, "", tok["refresh_token"].(string)); status == 200 {
-		t.Fatal("a rotated refresh token was accepted")
+	// the new token is used, so the client did get it: the old one coming back
+	// is reuse, even within the grace, and it kills the whole chain
+	status, tok3 := e.refresh(clientID, "", tok2["refresh_token"].(string))
+	if status != 200 {
+		t.Fatalf("second refresh: %d %v", status, tok3)
 	}
-	if status, _ := e.refresh(clientID, "", tok2["refresh_token"].(string)); status == 200 {
+	if status, _ := e.refresh(clientID, "", tok["refresh_token"].(string)); status == 200 {
+		t.Fatal("a rotated refresh token was accepted after its successor was used")
+	}
+	if status, _ := e.refresh(clientID, "", tok3["refresh_token"].(string)); status == 200 {
 		t.Fatal("the chain survived the reuse of a rotated token")
 	}
-	if status, _ := e.userinfo(tok2["access_token"].(string)); status == 200 {
+	if status, _ := e.userinfo(tok3["access_token"].(string)); status == 200 {
 		t.Fatal("the access token of a revoked chain still works at userinfo")
 	}
+}
+
+// A refresh whose response was lost can be retried with the same token within
+// RefreshReuseGrace: the client gets a new pair and the one it never received is
+// revoked. Outside the grace the retry is reuse and kills the chain.
+func TestRefreshReuseGrace(t *testing.T) {
+	setup := func(t *testing.T) (*env, string, map[string]any) {
+		e := newEnv(t)
+		clientID, _ := e.createClient(map[string]any{"firstParty": true, "public": true})
+		tok := e.mustExchange(clientID, "", e.browser().login(clientID, authOpts{}))
+		if s, _ := tok["refresh_token"].(string); s == "" {
+			t.Fatalf("no refresh token: %v", tok)
+		}
+
+		return e, clientID, tok
+	}
+
+	t.Run("a retry within the grace gets a new pair and revokes the lost one", func(t *testing.T) {
+		e, clientID, tok := setup(t)
+		old := tok["refresh_token"].(string)
+
+		status, lost := e.refresh(clientID, "", old) // the response that never arrived
+		if status != 200 {
+			t.Fatalf("refresh: %d %v", status, lost)
+		}
+
+		status, retry := e.refresh(clientID, "", old)
+		if status != 200 {
+			t.Fatalf("retry within the grace: %d %v", status, retry)
+		}
+		if retry["refresh_token"] == lost["refresh_token"] || retry["refresh_token"] == old {
+			t.Fatal("the retry did not issue a new refresh token")
+		}
+
+		if status, _ := e.refresh(clientID, "", lost["refresh_token"].(string)); status == 200 {
+			t.Fatal("the pair the client never received is still usable")
+		}
+		// the lost pair was revoked, not reused: the chain is alive
+		if status, next := e.refresh(clientID, "", retry["refresh_token"].(string)); status != 200 {
+			t.Fatalf("the retried chain does not refresh: %d %v", status, next)
+		}
+	})
+
+	t.Run("a retry after the grace is reuse", func(t *testing.T) {
+		e, clientID, tok := setup(t)
+		old := tok["refresh_token"].(string)
+
+		status, next := e.refresh(clientID, "", old)
+		if status != 200 {
+			t.Fatalf("refresh: %d %v", status, next)
+		}
+
+		// age the rotation past the grace
+		past := types.NowDateTime().Add(-(oidc.RefreshReuseGrace + time.Second)).String()
+		if _, err := e.app.NonconcurrentDB().NewQuery(
+			"UPDATE {{" + core.CollectionNameOAuthRefreshTokens + "}} SET [[usedAt]] = {:past} WHERE [[used]] = TRUE",
+		).Bind(dbx.Params{"past": past}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+
+		if status, _ := e.refresh(clientID, "", old); status == 200 {
+			t.Fatal("a rotated token was accepted after the grace")
+		}
+		if status, _ := e.refresh(clientID, "", next["refresh_token"].(string)); status == 200 {
+			t.Fatal("the chain survived reuse after the grace")
+		}
+	})
+
+	t.Run("another client cannot use the grace", func(t *testing.T) {
+		e, clientID, tok := setup(t)
+		otherID, _ := e.createClient(map[string]any{"firstParty": true, "public": true})
+		old := tok["refresh_token"].(string)
+
+		if status, _ := e.refresh(clientID, "", old); status != 200 {
+			t.Fatal("refresh failed")
+		}
+		if status, _ := e.refresh(otherID, "", old); status == 200 {
+			t.Fatal("another client used the rotated token")
+		}
+	})
 }
 
 func TestConfidentialClient(t *testing.T) {
