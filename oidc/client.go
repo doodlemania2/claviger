@@ -36,6 +36,14 @@ const (
 	// 30 days of uninterrupted use the user signs in again.
 	MaxSessionLifetime = 30 * 24 * time.Hour
 
+	// RefreshReuseGrace is how long after a rotation the rotated refresh token
+	// may be presented again without counting as reuse: the client's previous
+	// refresh response was lost (a timeout, a dropped connection), so it never
+	// got the new pair. Only the token's own client, only while the pair it
+	// was rotated into is unused; that pair is revoked and a new one issued.
+	// Anything else still revokes the whole chain.
+	RefreshReuseGrace = 10 * time.Second
+
 	authRequestLifetime = 10 * time.Minute
 	authCodeLifetime    = time.Minute
 )
