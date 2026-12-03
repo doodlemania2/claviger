@@ -1758,33 +1758,6 @@
    "allowStatus": true
   },
   {
-   "id": "admin-auth-oauth2-redirect-success",
-   "area": "admin",
-   "route": "/_/#/auth/oauth2-redirect-success",
-   "audience": "members",
-   "title": "OAuth2 redirect: success",
-   "states": [
-    {
-     "name": "default"
-    }
-   ],
-   "anon": true
-  },
-  {
-   "id": "admin-auth-oauth2-redirect-failure",
-   "area": "admin",
-   "route": "/_/#/auth/oauth2-redirect-failure",
-   "audience": "members",
-   "title": "OAuth2 redirect: failure",
-   "states": [
-    {
-     "name": "default"
-    }
-   ],
-   "anon": true,
-   "showsError": "the page a failed OAuth2 sign-in lands on"
-  },
-  {
    "id": "hosted-passkeys",
    "area": "hosted",
    "route": "/passkeys",
