@@ -95,7 +95,7 @@ func TestBackupsEncryptedAPI(t *testing.T) {
 			Headers: superuser,
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				enableBackupEncryption(app)
-				if err := app.CreateBackup(context.Background(), "church.zip"); err != nil {
+				if err := app.WithContext(context.Background()).CreateBackup("church.zip"); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -158,11 +158,11 @@ func TestBackupsEncryptedAPI(t *testing.T) {
 			URL:     "/api/backups",
 			Headers: superuser,
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
-				if err := app.CreateBackup(context.Background(), "a.zip"); err != nil {
+				if err := app.WithContext(context.Background()).CreateBackup("a.zip"); err != nil {
 					t.Fatal(err)
 				}
 				enableBackupEncryption(app)
-				if err := app.CreateBackup(context.Background(), "b.zip"); err != nil {
+				if err := app.WithContext(context.Background()).CreateBackup("b.zip"); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -176,7 +176,7 @@ func TestBackupsEncryptedAPI(t *testing.T) {
 			URL:    "/api/backups/dl.zip.enc?token=" + backupEncFileToken,
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				enableBackupEncryption(app)
-				if err := app.CreateBackup(context.Background(), "dl.zip"); err != nil {
+				if err := app.WithContext(context.Background()).CreateBackup("dl.zip"); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -193,7 +193,7 @@ func TestBackupsEncryptedAPI(t *testing.T) {
 			URL:    "/api/backups/upload",
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				enableBackupEncryption(app)
-				if err := app.CreateBackup(context.Background(), "src.zip"); err != nil {
+				if err := app.WithContext(context.Background()).CreateBackup("src.zip"); err != nil {
 					t.Fatal(err)
 				}
 				encBytes = nil
@@ -260,7 +260,7 @@ func encryptedFixture(t *testing.T) ([]byte, error) {
 	defer app.Cleanup()
 
 	enableBackupEncryption(app)
-	if err := app.CreateBackup(context.Background(), "fixture.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("fixture.zip"); err != nil {
 		return nil, err
 	}
 

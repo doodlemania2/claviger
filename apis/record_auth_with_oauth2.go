@@ -298,7 +298,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 				if mappedField != nil && mappedField.Type() == core.FieldTypeFile {
 					// download the avatar if the mapped field is a file
 					avatarFile, err := func() (*filesystem.File, error) {
-						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						ctx, cancel := context.WithTimeout(e.App.Context(), 10*time.Second)
 						defer cancel()
 
 						// the extra checks are not required because the OAuth2 APIs are trusted vendor
@@ -326,7 +326,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			if e.Record.Email() == e.OAuth2User.Email && !e.Record.Verified() {
 				// mark as verified as long as it matches the OAuth2 data (even if the email is empty)
 				e.Record.SetVerified(true)
-				if err := txApp.SaveWithContext(auditContextAs(e.RequestEvent, e.Record), e.Record); err != nil {
+				if err := txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)).Save(e.Record); err != nil {
 					return err
 				}
 			}
@@ -360,7 +360,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 					return err
 				}
 				for _, ea := range linked {
-					if err := txApp.DeleteWithContext(auditContextAs(e.RequestEvent, e.Record), ea); err != nil {
+					if err := txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)).Delete(ea); err != nil {
 						return err
 					}
 				}
@@ -383,7 +383,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			}
 
 			if needUpdate {
-				if err := txApp.SaveWithContext(auditContextAs(e.RequestEvent, e.Record), e.Record); err != nil {
+				if err := txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)).Save(e.Record); err != nil {
 					return err
 				}
 			}
@@ -397,7 +397,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			optExternalAuth.SetProvider(e.ProviderName)
 			optExternalAuth.SetProviderId(e.OAuth2User.Id)
 
-			if err := txApp.SaveWithContext(auditContextAs(e.RequestEvent, e.Record), optExternalAuth); err != nil {
+			if err := txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)).Save(optExternalAuth); err != nil {
 				return fmt.Errorf("failed to save linked rel: %w", err)
 			}
 		}

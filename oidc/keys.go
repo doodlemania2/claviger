@@ -221,7 +221,7 @@ func (s *Store) activeKeyRow(ctx context.Context, alg string) (*keyRow, error) {
 
 		// a concurrent request may win the unique "one active key per alg"
 		// index; the loop then picks its key up
-		if err := s.app.SaveWithContext(detach(ctx), rec); err != nil {
+		if err := s.app.WithContext(detach(ctx)).Save(rec); err != nil {
 			s.app.Logger().Debug("Signing key creation raced", "alg", alg, "error", err)
 		}
 	}
@@ -286,12 +286,12 @@ func (s *Store) RotateKeys(ctx context.Context, algs []string, grace time.Durati
 				}
 
 				old.Set("retiresAt", retire)
-				if err := txApp.SaveWithContext(detach(ctx), old); err != nil {
+				if err := txApp.WithContext(detach(ctx)).Save(old); err != nil {
 					return err
 				}
 			}
 
-			if err := txApp.SaveWithContext(detach(ctx), rec); err != nil {
+			if err := txApp.WithContext(detach(ctx)).Save(rec); err != nil {
 				return err
 			}
 

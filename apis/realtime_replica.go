@@ -308,7 +308,7 @@ func plausibleClientId(state string) bool {
 
 // forwardOAuth2Redirect hands the redirect to the other replicas. It reports
 // whether it did; the caller then answers like it does for a local client.
-func forwardOAuth2Redirect(app core.App, data oauth2RedirectData, encoded []byte, ip string) bool {
+func forwardOAuth2Redirect(app core.App, data OAuth2RedirectData, encoded []byte, ip string) bool {
 	if core.ReplicaBusOf(app) == nil || !plausibleClientId(data.State) {
 		return false
 	}

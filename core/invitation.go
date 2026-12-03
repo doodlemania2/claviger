@@ -232,7 +232,7 @@ func LookupInvitation(app App, ctx context.Context, token string) (inv, org *Rec
 
 	if inv.GetString("status") == InvitationStatusPending && IsInvitationExpired(inv) {
 		inv.Set("status", InvitationStatusExpired)
-		_ = app.SaveWithContext(ctx, inv) // lazy expiry; a failure only delays the cron
+		_ = app.WithContext(ctx).Save(inv) // lazy expiry; a failure only delays the cron
 	}
 
 	if inv.GetString("status") != InvitationStatusPending {
@@ -278,7 +278,7 @@ func expireStaleInvitations(app App, ctx context.Context, orgId, email string) e
 	for _, r := range recs {
 		r.Set("status", InvitationStatusExpired)
 
-		if err := app.SaveWithContext(ctx, r); err != nil {
+		if err := app.WithContext(ctx).Save(r); err != nil {
 			return err
 		}
 	}
@@ -602,7 +602,7 @@ func ExpireInvitations(app App, ctx context.Context) (int, error) {
 	for _, r := range recs {
 		r.Set("status", InvitationStatusExpired)
 
-		if err := app.SaveWithContext(ctx, r); err != nil {
+		if err := app.WithContext(ctx).Save(r); err != nil {
 			return n, err
 		}
 
@@ -634,7 +634,7 @@ func DeleteOldInvitations(app App, ctx context.Context) (int, error) {
 		}
 
 		for _, r := range recs {
-			if err := app.DeleteWithContext(ctx, r); err != nil {
+			if err := app.WithContext(ctx).Delete(r); err != nil {
 				return total, err
 			}
 

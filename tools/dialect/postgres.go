@@ -551,7 +551,7 @@ func (d postgresDialect) LockMigrations(db dbx.Builder) error {
 // is aborted, commands ignored until end of transaction block").
 func (d postgresDialect) Try(db dbx.Builder, fn func() error) error {
 	// CockroachDB cannot roll back to a savepoint after DDL: a failure aborts the transaction
-	if _, ok := db.(*dbx.Tx); !ok || d.crdb {
+	if !IsTx(db) || d.crdb {
 		return fn()
 	}
 

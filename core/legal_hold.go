@@ -161,7 +161,7 @@ func PlaceLegalHold(app App, ctx context.Context, placedBy *Record, in LegalHold
 	rec.Set("placedAt", types.NowDateTime())
 
 	err = app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(legalHoldWriteContext(ctx), rec); err != nil {
+		if err := txApp.WithContext(legalHoldWriteContext(ctx)).Save(rec); err != nil {
 			return err
 		}
 
@@ -201,7 +201,7 @@ func LiftLegalHold(app App, ctx context.Context, id string, liftedBy *Record) (*
 			rec.Set("liftedBy", liftedBy.Id)
 		}
 
-		if err := txApp.SaveWithContext(legalHoldWriteContext(ctx), rec); err != nil {
+		if err := txApp.WithContext(legalHoldWriteContext(ctx)).Save(rec); err != nil {
 			return err
 		}
 
@@ -386,7 +386,7 @@ func (app *BaseApp) registerLegalHoldHooks() {
 	app.OnRecordValidate(CollectionNameLegalHolds).Bind(&hook.Handler[*RecordEvent]{
 		Id: "__clvLegalHoldValidate__",
 		Func: func(e *RecordEvent) error {
-			if e.Context == nil || e.Context.Value(legalHoldWriteCtxKey{}) == nil {
+			if e.App.Context() == nil || e.App.Context().Value(legalHoldWriteCtxKey{}) == nil {
 				return validation.Errors{"scope": validation.NewError("validation_forbidden", "Holds are placed and lifted through /api/gdpr/holds.")}
 			}
 
@@ -419,7 +419,7 @@ func (app *BaseApp) registerLegalHoldHooks() {
 
 			// the lock the erasure itself put on an account (a ban) is lifted by
 			// the erasure; it is not personal data being erased
-			if me.Context != nil && me.Context.Value(erasureLockCtxKey{}) != nil && re.Record.Collection().Name == CollectionNameBans {
+			if me.App.Context() != nil && me.App.Context().Value(erasureLockCtxKey{}) != nil && re.Record.Collection().Name == CollectionNameBans {
 				return me.Next()
 			}
 

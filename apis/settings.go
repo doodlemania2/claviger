@@ -60,7 +60,7 @@ func settingsSet(e *core.RequestEvent) error {
 	}
 
 	return e.App.OnSettingsUpdateRequest().Trigger(event, func(e *core.SettingsUpdateRequestEvent) error {
-		err := e.App.SaveWithContext(auditContext(e.RequestEvent), e.NewSettings)
+		err := e.App.WithContext(auditContext(e.RequestEvent)).Save(e.NewSettings)
 		if err != nil {
 			return e.BadRequestError("An error occurred while saving the new settings.", err)
 		}

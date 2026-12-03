@@ -190,7 +190,7 @@ func CreateRetentionPolicy(app App, ctx context.Context, in RetentionPolicyInput
 	rec.Set("enabled", false)
 	rec.Set("dryRun", true)
 
-	if err := app.SaveWithContext(retentionWriteContext(ctx), rec); err != nil {
+	if err := app.WithContext(retentionWriteContext(ctx)).Save(rec); err != nil {
 		return nil, err
 	}
 
@@ -211,7 +211,7 @@ func UpdateRetentionPolicy(app App, ctx context.Context, id string, in Retention
 
 	in.apply(rec)
 
-	if err := app.SaveWithContext(retentionWriteContext(ctx), rec); err != nil {
+	if err := app.WithContext(retentionWriteContext(ctx)).Save(rec); err != nil {
 		return nil, err
 	}
 
@@ -229,7 +229,7 @@ func DeleteRetentionPolicy(app App, ctx context.Context, id string) error {
 		return ErrRetentionRunning
 	}
 
-	return app.DeleteWithContext(retentionWriteContext(ctx), rec)
+	return app.WithContext(retentionWriteContext(ctx)).Delete(rec)
 }
 
 type retentionWriteCtxKey struct{}
@@ -900,11 +900,11 @@ func retentionAnonymized(r *Record, fields []string) bool {
 func retentionApply(ctx context.Context, app App, r *Record, action string, anonFields []string) error {
 	switch action {
 	case RetentionActionDelete:
-		return app.DeleteWithContext(ctx, r)
+		return app.WithContext(ctx).Delete(r)
 	case RetentionActionArchive:
 		r.Set("archived", true)
 
-		return app.SaveNoValidateWithContext(ctx, r)
+		return app.WithContext(ctx).SaveNoValidate(r)
 	case RetentionActionAnonymize:
 		for _, name := range anonFields {
 			switch r.Collection().Fields.GetByName(name).(type) {
@@ -919,7 +919,7 @@ func retentionApply(ctx context.Context, app App, r *Record, action string, anon
 			}
 		}
 
-		return app.SaveNoValidateWithContext(ctx, r)
+		return app.WithContext(ctx).SaveNoValidate(r)
 	}
 
 	return fmt.Errorf("unknown action %q", action)
@@ -1077,7 +1077,7 @@ func (app *BaseApp) registerRetentionHooks() {
 	app.OnRecordValidate(CollectionNameRetentionPolicies).Bind(&hook.Handler[*RecordEvent]{
 		Id: "__clvRetentionValidate__",
 		Func: func(e *RecordEvent) error {
-			if e.Context == nil || e.Context.Value(retentionWriteCtxKey{}) == nil {
+			if e.App.Context() == nil || e.App.Context().Value(retentionWriteCtxKey{}) == nil {
 				return validation.Errors{"collection": validation.NewError("validation_forbidden", "Policies are managed through /api/gdpr/retention/policies.")}
 			}
 

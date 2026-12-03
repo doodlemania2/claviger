@@ -787,7 +787,7 @@ func TestDataExportExcludedFromBackups(t *testing.T) {
 		t.Fatal("export did not finish")
 	}
 
-	if err := app.CreateBackup(t.Context(), "b.zip"); err != nil {
+	if err := app.WithContext(t.Context()).CreateBackup("b.zip"); err != nil {
 		t.Fatal(err)
 	}
 	zr, err := zip.OpenReader(app.DataDir() + "/backups/b.zip")

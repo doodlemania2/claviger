@@ -86,7 +86,7 @@ func unlinkPastoralSubject(app App, ctx context.Context, skip func(col *Collecti
 
 					r.Set("subject", "")
 
-					if err := txApp.SaveWithContext(ctx, r); err != nil {
+					if err := txApp.WithContext(ctx).Save(r); err != nil {
 						return err
 					}
 
@@ -110,7 +110,7 @@ func unlinkPastoralSubject(app App, ctx context.Context, skip func(col *Collecti
 					continue
 				}
 
-				if err := txApp.DeleteWithContext(ctx, h); err != nil {
+				if err := txApp.WithContext(ctx).Delete(h); err != nil {
 					return err
 				}
 

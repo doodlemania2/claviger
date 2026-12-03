@@ -287,7 +287,7 @@ func (app *BaseApp) registerOrgClosureHooks() {
 					return err
 				}
 
-				return writeOrgReparentAudit(txApp, e.Context, e.Record, oldParent, newParent, removed, added)
+				return writeOrgReparentAudit(txApp, e.App.Context(), e.Record, oldParent, newParent, removed, added)
 			})
 		},
 		Priority: 90,

@@ -300,7 +300,7 @@ func ssoSave(e *core.RequestEvent, rec *core.Record) error {
 		return e.BadRequestError(err.Error(), nil)
 	}
 
-	if err := e.App.SaveWithContext(auditContext(e), rec); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(rec); err != nil {
 		return e.BadRequestError(err.Error(), nil)
 	}
 
@@ -381,7 +381,7 @@ func ssoConnectionsDelete(e *core.RequestEvent) error {
 		return err
 	}
 
-	if err := e.App.DeleteWithContext(auditContext(e), rec); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Delete(rec); err != nil {
 		return e.BadRequestError(err.Error(), nil)
 	}
 
@@ -533,7 +533,7 @@ func ssoDomainsDelete(e *core.RequestEvent) error {
 		return err
 	}
 
-	if err := e.App.DeleteWithContext(auditContext(e), rec); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Delete(rec); err != nil {
 		return e.BadRequestError(err.Error(), nil)
 	}
 

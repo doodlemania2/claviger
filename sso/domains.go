@@ -49,7 +49,7 @@ func CreateDomain(app core.App, ctx context.Context, org *core.Record, connectio
 	rec.Set("token", security.RandomString(32))
 	rec.Set("status", core.SSODomainPending)
 
-	if err := app.SaveWithContext(ctx, rec); err != nil {
+	if err := app.WithContext(ctx).Save(rec); err != nil {
 		return nil, newErr(http.StatusBadRequest, "invalid_domain", err.Error())
 	}
 
@@ -105,7 +105,7 @@ func CheckDomain(app core.App, ctx context.Context, rec *core.Record) (bool, err
 	rec.Set("lastCheckedAt", types.NowDateTime())
 
 	if !found {
-		if err := app.SaveWithContext(ctx, rec); err != nil {
+		if err := app.WithContext(ctx).Save(rec); err != nil {
 			return false, err
 		}
 
@@ -121,7 +121,7 @@ func CheckDomain(app core.App, ctx context.Context, rec *core.Record) (bool, err
 		rec.Set("status", core.SSODomainVerified)
 		rec.Set("verifiedAt", types.NowDateTime())
 
-		if err := tx.SaveWithContext(ctx, rec); err != nil {
+		if err := tx.WithContext(ctx).Save(rec); err != nil {
 			return err
 		}
 

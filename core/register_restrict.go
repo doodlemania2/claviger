@@ -162,13 +162,13 @@ func setRegisterRestriction(app App, ctx context.Context, auth *Record, collecti
 			return err
 		}
 
-		if err := txApp.SaveWithContext(ctx, note); err != nil {
+		if err := txApp.WithContext(ctx).Save(note); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
 		entry.Set("restricted", restrict)
 
-		if err := txApp.SaveWithContext(registerWriteContext(ctx), entry); err != nil {
+		if err := txApp.WithContext(registerWriteContext(ctx)).Save(entry); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 

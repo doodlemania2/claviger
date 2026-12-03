@@ -171,7 +171,7 @@ func ImportCollectionsWithContext(app App, ctx context.Context, toImport []map[s
 				}
 
 				// delete collection
-				if err := txApp.DeleteWithContext(ctx, existing); err != nil {
+				if err := txApp.WithContext(ctx).Delete(existing); err != nil {
 					return err
 				}
 			}
@@ -179,7 +179,7 @@ func ImportCollectionsWithContext(app App, ctx context.Context, toImport []map[s
 
 		// upsert imported collections
 		for _, imported := range importedCollections {
-			if err := txApp.SaveNoValidateWithContext(ctx, imported); err != nil {
+			if err := txApp.WithContext(ctx).SaveNoValidate(imported); err != nil {
 				return fmt.Errorf("failed to save collection %q: %w", imported.Name, err)
 			}
 		}
@@ -192,7 +192,6 @@ func ImportCollectionsWithContext(app App, ctx context.Context, toImport []map[s
 			}
 
 			validator := newCollectionValidator(
-				context.Background(),
 				txApp,
 				imported,
 				original,

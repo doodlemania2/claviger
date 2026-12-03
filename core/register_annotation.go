@@ -48,7 +48,7 @@ func AddRegisterAnnotation(app App, ctx context.Context, auth *Record, collectio
 			return err
 		}
 
-		if err := txApp.SaveWithContext(ctx, rec); err != nil {
+		if err := txApp.WithContext(ctx).Save(rec); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -138,7 +138,7 @@ func AnnotateErasureRequest(app App, ctx context.Context, entry *Record, reason 
 			return err
 		}
 
-		if err := txApp.SaveWithContext(ctx, rec); err != nil {
+		if err := txApp.WithContext(ctx).Save(rec); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -147,7 +147,7 @@ func AnnotateErasureRequest(app App, ctx context.Context, entry *Record, reason 
 		if cfg.isMutable("restricted") && stored.Collection().Fields.GetByName("restricted") != nil {
 			stored.Set("restricted", true)
 
-			if err := txApp.SaveWithContext(registerWriteContext(ctx), stored); err != nil {
+			if err := txApp.WithContext(registerWriteContext(ctx)).Save(stored); err != nil {
 				return wrapOrgSaveErr(err)
 			}
 		}

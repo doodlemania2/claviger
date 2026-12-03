@@ -116,14 +116,14 @@ func TestEncryptedBackupCreate(t *testing.T) {
 	app.Settings().Backups.Encrypt = true
 	app.Settings().Meta.AppName = "church"
 
-	if err := app.CreateBackup(context.Background(), "named.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("named.zip"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.CreateBackup(context.Background(), ""); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup(""); err != nil {
 		t.Fatal(err)
 	}
 	// replacing keeps the name
-	if err := app.CreateBackup(context.Background(), "named.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("named.zip"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -180,10 +180,10 @@ func TestEncryptedBackupOffIsUnchanged(t *testing.T) {
 	// no key configured: a plain backup must not need one
 	useBackupKEK(t, app, "", "")
 
-	if err := app.CreateBackup(context.Background(), "plain.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("plain.zip"); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.CreateBackup(context.Background(), ""); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup(""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -217,7 +217,7 @@ func TestEncryptedBackupNoKey(t *testing.T) {
 
 	app.Settings().Backups.Encrypt = true
 
-	err := app.CreateBackup(context.Background(), "nokey.zip")
+	err := app.WithContext(context.Background()).CreateBackup("nokey.zip")
 	if err == nil || !errors.Is(err, keys.ErrNoKeySource) || !strings.Contains(err.Error(), "CLAVIGER_KEK") {
 		t.Fatalf("Expected a clear missing key error, got %v", err)
 	}
@@ -240,11 +240,11 @@ func TestEncryptedBackupVerify(t *testing.T) {
 	useBackupKEK(t, app, kek, "")
 
 	// a plain one first, then enable the encryption
-	if err := app.CreateBackup(context.Background(), "old_plain.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("old_plain.zip"); err != nil {
 		t.Fatal(err)
 	}
 	app.Settings().Backups.Encrypt = true
-	if err := app.CreateBackup(context.Background(), "new.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("new.zip"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -290,7 +290,7 @@ func TestEncryptedBackupVerify(t *testing.T) {
 	}
 
 	// new backups use the new key
-	if err := app.CreateBackup(context.Background(), "after_rotation.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("after_rotation.zip"); err != nil {
 		t.Fatal(err)
 	}
 	h, err := backupenc.ReadHeader(bytes.NewReader(readFile(t, backupZipPath(app, "after_rotation.zip.enc"))))
@@ -330,7 +330,7 @@ func TestEncryptedBackupVerifyTamper(t *testing.T) {
 	// incompressible content, so that the archive has several chunks
 	writeRandomFile(t, filepath.Join(app.DataDir(), "storage", "filler.bin"), 300<<10)
 
-	if err := app.CreateBackup(context.Background(), "t.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("t.zip"); err != nil {
 		t.Fatal(err)
 	}
 	good := readFile(t, backupZipPath(app, "t.zip.enc"))
@@ -380,7 +380,7 @@ func TestEncryptedBackupVerifyTamper(t *testing.T) {
 
 func tamperOtherBackup(t testing.TB, app core.App) []byte {
 	t.Helper()
-	if err := app.CreateBackup(context.Background(), "other_source.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("other_source.zip"); err != nil {
 		t.Fatal(err)
 	}
 	return readFile(t, backupZipPath(app, "other_source.zip.enc"))
@@ -453,7 +453,7 @@ func restoreUntilRestart(t testing.TB, app *tests.TestApp, name string) (snapsho
 	})
 	defer app.OnTerminate().Unbind(hookId)
 
-	restoreErr = app.RestoreBackup(context.Background(), name)
+	restoreErr = app.WithContext(context.Background()).RestoreBackup(name)
 	if reached && !errors.Is(restoreErr, errStop) {
 		t.Fatalf("expected the intercepted restart error, got %v", restoreErr)
 	}
@@ -477,7 +477,7 @@ func TestEncryptedBackupRestore(t *testing.T) {
 	if err := os.WriteFile(marker, []byte("from the backup"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.CreateBackup(context.Background(), "r.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("r.zip"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(marker, []byte("current data"), 0o644); err != nil {
@@ -558,7 +558,7 @@ func TestEncryptedBackupRestore(t *testing.T) {
 		if err := os.WriteFile(marker, []byte("from the plain backup"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := app.CreateBackup(context.Background(), "p.zip"); err != nil {
+		if err := app.WithContext(context.Background()).CreateBackup("p.zip"); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(marker, []byte("current data"), 0o644); err != nil {
@@ -694,7 +694,7 @@ func TestEncryptedBackupS3(t *testing.T) {
 		ForcePathStyle: true,
 	}
 
-	if err := app.CreateBackup(context.Background(), "s3.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("s3.zip"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -807,7 +807,7 @@ func TestEncryptedBackupLargeFileStreams(t *testing.T) {
 		}
 	}
 
-	if err := app.CreateBackup(context.Background(), "big.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("big.zip"); err != nil {
 		t.Fatal(err)
 	}
 	check("create")

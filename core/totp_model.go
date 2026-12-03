@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -54,7 +53,7 @@ func NewTOTP(app App) *TOTP {
 }
 
 // PreValidate implements the [PreValidator] interface.
-func (m *TOTP) PreValidate(ctx context.Context, app App) error {
+func (m *TOTP) PreValidate(app App) error {
 	if m.Record == nil || m.Record.Collection().Name != CollectionNameTOTPs {
 		return errors.New("missing or invalid totp ProxyRecord")
 	}

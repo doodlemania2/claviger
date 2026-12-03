@@ -957,7 +957,7 @@ func (mssqlDialect) LockMigrations(db dbx.Builder) error {
 // caller can handle the error and continue (SQL Server dooms some failed
 // batches, for example a DDL batch that adds a column and then fails).
 func (mssqlDialect) Try(db dbx.Builder, fn func() error) error {
-	if _, ok := db.(*dbx.Tx); !ok {
+	if !IsTx(db) {
 		return fn()
 	}
 

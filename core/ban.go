@@ -87,7 +87,7 @@ func (app *BaseApp) registerBanHooks() {
 			}
 
 			target.RefreshTokenKey()
-			if err := e.App.SaveNoValidateWithContext(e.Context, target); err != nil {
+			if err := e.App.WithContext(e.App.Context()).SaveNoValidate(target); err != nil {
 				e.App.Logger().Error("Failed to rotate the token key of a banned account", "error", err, "recordId", recordId)
 			}
 

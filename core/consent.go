@@ -1067,7 +1067,7 @@ func pseudonymizeConsents(app App, ctx context.Context, ids ...string) (events, 
 						r.Set("pseudonymizedAt", mustDateTime(consentNow().UTC()))
 					}
 
-					if err := txApp.SaveWithContext(rewrite, r); err != nil {
+					if err := txApp.WithContext(rewrite).Save(r); err != nil {
 						return err
 					}
 
@@ -1139,13 +1139,13 @@ func (app *BaseApp) registerConsentHooks() {
 			return me.Next()
 		}
 
-		if me.Type == ModelEventTypeUpdate && me.Context != nil && me.Context.Value(consentEventRewriteCtxKey{}) != nil {
+		if me.Type == ModelEventTypeUpdate && me.App.Context() != nil && me.App.Context().Value(consentEventRewriteCtxKey{}) != nil {
 			return me.Next()
 		}
 
 		// the retention job ends the evidence after the limitation period
 		// the congregation set (core/retention.go); nothing else may delete
-		if me.Type == ModelEventTypeDelete && me.Context != nil && me.Context.Value(retentionDeleteCtxKey{}) != nil {
+		if me.Type == ModelEventTypeDelete && me.App.Context() != nil && me.App.Context().Value(retentionDeleteCtxKey{}) != nil {
 			return me.Next()
 		}
 

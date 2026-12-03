@@ -137,7 +137,7 @@ func auditSettingsUpdate(e *ModelEvent, updated *Settings) error {
 	}
 
 	if entry != nil {
-		applyAuditContext(e.Context, entry)
+		applyAuditContext(e.App.Context(), entry)
 	}
 
 	if err := e.Next(); err != nil {
@@ -148,7 +148,7 @@ func auditSettingsUpdate(e *ModelEvent, updated *Settings) error {
 		return nil
 	}
 
-	return WriteAuditEntry(e.App, e.Context, entry, nil)
+	return WriteAuditEntry(e.App, e.App.Context(), entry, nil)
 }
 
 // buildSettingsAuditEntry returns the settings.update entry, or nil if nothing changed.
@@ -280,8 +280,8 @@ func auditCollectionChange(e *CollectionEvent, action string) error {
 
 		entry := buildCollectionAuditEntry(c, original, action)
 		if entry != nil {
-			applyAuditContext(e.Context, entry)
-			if e.Context != nil && e.Context.Value(auditImportCtxKey{}) != nil {
+			applyAuditContext(e.App.Context(), entry)
+			if e.App.Context() != nil && e.App.Context().Value(auditImportCtxKey{}) != nil {
 				entry.Meta["import"] = true
 			}
 		}
@@ -294,7 +294,7 @@ func auditCollectionChange(e *CollectionEvent, action string) error {
 			return nil
 		}
 
-		return WriteAuditEntry(txApp, e.Context, entry, nil)
+		return WriteAuditEntry(txApp, e.App.Context(), entry, nil)
 	}
 
 	return auditInTx(e.App, run, func(a App) { e.App = a })

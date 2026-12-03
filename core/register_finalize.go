@@ -157,7 +157,7 @@ func FinalizeRegisterEntry(app App, ctx context.Context, auth *Record, collectio
 			entry.Set("pendingAt", types.NowDateTime())
 			entry.Set("pendingHash", registerContentHash(entry, cfg))
 
-			if err := txApp.SaveWithContext(registerWriteContext(ctx), entry); err != nil {
+			if err := txApp.WithContext(registerWriteContext(ctx)).Save(entry); err != nil {
 				return wrapOrgSaveErr(err)
 			}
 
@@ -198,7 +198,7 @@ func finishRegisterEntry(app App, ctx context.Context, cfg *PermanentConfig, ent
 		entry.Set("hash", registerChainHash(prev, entry, cfg))
 	}
 
-	if err := app.SaveWithContext(registerWriteContext(ctx), entry); err != nil {
+	if err := app.WithContext(registerWriteContext(ctx)).Save(entry); err != nil {
 		return nil, wrapOrgSaveErr(err)
 	}
 
@@ -245,7 +245,7 @@ func WithdrawRegisterFinalize(app App, ctx context.Context, auth *Record, collec
 		entry.Set("pendingAt", "")
 		entry.Set("pendingHash", "")
 
-		if err := txApp.SaveWithContext(registerWriteContext(ctx), entry); err != nil {
+		if err := txApp.WithContext(registerWriteContext(ctx)).Save(entry); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
