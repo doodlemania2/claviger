@@ -47,7 +47,7 @@ func recordConfirmPasswordReset(e *core.RequestEvent) error {
 			}
 		}
 
-		err = e.App.SaveWithContext(auditContextAs(e.RequestEvent, authRecord), authRecord)
+		err = e.App.WithContext(auditContextAs(e.RequestEvent, authRecord)).Save(authRecord)
 		if err != nil {
 			return firstApiError(err, e.BadRequestError("Failed to set new password.", err))
 		}

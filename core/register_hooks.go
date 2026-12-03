@@ -139,7 +139,7 @@ func registerModelGuard(me *ModelEvent) error {
 }
 
 func registerWriteAllowed(me *ModelEvent) bool {
-	return me.Context != nil && me.Context.Value(registerCtxKey{}) != nil
+	return me.App.Context() != nil && me.App.Context().Value(registerCtxKey{}) != nil
 }
 
 func guardRegisterEntry(me *ModelEvent, cfg *PermanentConfig, rec *Record) error {

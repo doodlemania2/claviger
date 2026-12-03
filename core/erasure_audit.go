@@ -203,7 +203,7 @@ func scrubAuditRow(app App, ctx context.Context, r *Record, ids []string) (bool,
 		return false, nil
 	}
 
-	return true, app.SaveNoValidateWithContext(ctx, r)
+	return true, app.WithContext(ctx).SaveNoValidate(r)
 }
 
 func auditScrubEqual(a, b any) bool {

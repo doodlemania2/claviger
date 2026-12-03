@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"database/sql/driver"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -163,7 +162,7 @@ func (f *EncryptedJSONField) FindSetter(key string) SetterFunc {
 }
 
 // ValidateValue implements [Field.ValidateValue] interface method.
-func (f *EncryptedJSONField) ValidateValue(ctx context.Context, app App, record *Record) error {
+func (f *EncryptedJSONField) ValidateValue(app App, record *Record) error {
 	raw, ok := record.GetRaw(f.Name).(types.JSONRaw)
 	if !ok {
 		return validators.ErrUnsupportedValueType
@@ -197,7 +196,7 @@ func (f *EncryptedJSONField) ValidateValue(ctx context.Context, app App, record 
 }
 
 // ValidateSettings implements [Field.ValidateSettings] interface method.
-func (f *EncryptedJSONField) ValidateSettings(ctx context.Context, app App, collection *Collection) error {
+func (f *EncryptedJSONField) ValidateSettings(app App, collection *Collection) error {
 	return validation.ValidateStruct(f,
 		validation.Field(&f.Id, validation.By(DefaultFieldIdValidationRule)),
 		validation.Field(&f.Name,

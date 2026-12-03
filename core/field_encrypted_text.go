@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"database/sql/driver"
 	"fmt"
 	"strings"
@@ -150,7 +149,7 @@ func (f *EncryptedTextField) FindSetter(key string) SetterFunc {
 }
 
 // ValidateValue implements [Field.ValidateValue] interface method.
-func (f *EncryptedTextField) ValidateValue(ctx context.Context, app App, record *Record) error {
+func (f *EncryptedTextField) ValidateValue(app App, record *Record) error {
 	val, ok := record.GetRaw(f.Name).(string)
 	if !ok {
 		return validators.ErrUnsupportedValueType
@@ -195,7 +194,7 @@ func (f *EncryptedTextField) ValidateValue(ctx context.Context, app App, record 
 }
 
 // ValidateSettings implements [Field.ValidateSettings] interface method.
-func (f *EncryptedTextField) ValidateSettings(ctx context.Context, app App, collection *Collection) error {
+func (f *EncryptedTextField) ValidateSettings(app App, collection *Collection) error {
 	return validation.ValidateStruct(f,
 		validation.Field(&f.Id, validation.By(DefaultFieldIdValidationRule)),
 		validation.Field(&f.Name,

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -55,7 +54,7 @@ func NewWebAuthnCredential(app App) *WebAuthnCredential {
 
 // PreValidate implements the [PreValidator] interface and checks
 // whether the proxy is properly loaded.
-func (m *WebAuthnCredential) PreValidate(ctx context.Context, app App) error {
+func (m *WebAuthnCredential) PreValidate(app App) error {
 	if m.Record == nil || m.Record.Collection().Name != CollectionNameWebAuthnCredentials {
 		return errors.New("missing or invalid WebAuthnCredential ProxyRecord")
 	}

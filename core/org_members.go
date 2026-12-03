@@ -151,7 +151,7 @@ func ResolveOrgTags(app App, ctx context.Context, org *Record, names []string) (
 			tag.Set("org", org.Id)
 			tag.Set("name", n)
 
-			if err := app.SaveWithContext(ctx, tag); err != nil {
+			if err := app.WithContext(ctx).Save(tag); err != nil {
 				return nil, orgErr(400, "Failed to create the tag "+n+".")
 			}
 		}
@@ -563,7 +563,7 @@ func UpdateOrg(app App, ctx context.Context, actor *OrgActor, org *Record, in Or
 
 // saveOrgRecord saves and turns validation failures into a 400.
 func saveOrgRecord(app App, ctx context.Context, rec *Record) error {
-	if err := app.SaveWithContext(ctx, rec); err != nil {
+	if err := app.WithContext(ctx).Save(rec); err != nil {
 		return wrapOrgSaveErr(err)
 	}
 
@@ -571,7 +571,7 @@ func saveOrgRecord(app App, ctx context.Context, rec *Record) error {
 }
 
 func deleteOrgRecord(app App, ctx context.Context, rec *Record) error {
-	if err := app.DeleteWithContext(ctx, rec); err != nil {
+	if err := app.WithContext(ctx).Delete(rec); err != nil {
 		return wrapOrgSaveErr(err)
 	}
 

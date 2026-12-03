@@ -220,7 +220,7 @@ func SCIMCreateUser(app App, ctx context.Context, org *Record, a SCIMUserAttrs) 
 				if n := a.name(); n != "" {
 					user.Set("name", n)
 
-					if err := txApp.SaveWithContext(ctx, user); err != nil {
+					if err := txApp.WithContext(ctx).Save(user); err != nil {
 						return scimErr(400, "invalidValue", err.Error())
 					}
 				}
@@ -237,7 +237,7 @@ func SCIMCreateUser(app App, ctx context.Context, org *Record, a SCIMUserAttrs) 
 				}
 			}
 
-			if err := txApp.SaveWithContext(ctx, user); err != nil {
+			if err := txApp.WithContext(ctx).Save(user); err != nil {
 				if existsAfterConflict(txApp, col, email) {
 					return scimErr(409, "uniqueness", "An account with that email already exists.")
 				}
@@ -348,7 +348,7 @@ func SCIMUpdateUser(app App, ctx context.Context, org, member, user *Record, a S
 		}
 
 		if userChanged {
-			if err := txApp.SaveWithContext(ctx, user); err != nil {
+			if err := txApp.WithContext(ctx).Save(user); err != nil {
 				return scimErr(400, "invalidValue", err.Error())
 			}
 		}
@@ -442,7 +442,7 @@ func scimApplyDeactivation(app App, ctx context.Context, org, user *Record, deac
 	ban.Set("until", "")
 	ban.Set("createdBy", scimBanOwner(org))
 
-	if err := app.SaveWithContext(ctx, ban); err != nil {
+	if err := app.WithContext(ctx).Save(ban); err != nil {
 		return scimErr(500, "", "Failed to ban the account.")
 	}
 
@@ -456,7 +456,7 @@ func scimLiftBan(app App, ctx context.Context, org, user *Record) error {
 		return nil
 	}
 
-	if err := app.DeleteWithContext(ctx, ban); err != nil {
+	if err := app.WithContext(ctx).Delete(ban); err != nil {
 		return scimErr(500, "", "Failed to lift the ban.")
 	}
 

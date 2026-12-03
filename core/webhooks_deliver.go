@@ -491,7 +491,7 @@ func (m *webhookManager) trackEndpointHealth(id string, ok bool) {
 	endpoint.Set("disabledReason", reason)
 
 	ctx := WithAuditContext(context.Background(), AuditActor{Type: AuditActorTypeSystem}, "")
-	if err := m.app.SaveNoValidateWithContext(ctx, endpoint); err != nil {
+	if err := m.app.WithContext(ctx).SaveNoValidate(endpoint); err != nil {
 		m.app.Logger().Warn("Failed to disable the failing webhook endpoint", "error", err)
 		return
 	}

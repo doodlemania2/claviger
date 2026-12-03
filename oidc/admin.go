@@ -141,7 +141,7 @@ func (m *module) createClient(e *core.RequestEvent) error {
 		rec.Set("secretHash", hashToken(secret))
 	}
 
-	if err := m.app.SaveWithContext(auditCtx(e), rec); err != nil {
+	if err := m.app.WithContext(auditCtx(e)).Save(rec); err != nil {
 		return apis.NewBadRequestError("Failed to create the client.", err)
 	}
 
@@ -168,7 +168,7 @@ func (m *module) rotateClientSecret(e *core.RequestEvent) error {
 	secret := randomToken(32)
 	rec.Set("secretHash", hashToken(secret))
 
-	if err := m.app.SaveWithContext(auditCtx(e), rec); err != nil {
+	if err := m.app.WithContext(auditCtx(e)).Save(rec); err != nil {
 		return e.InternalServerError("Failed to save the secret.", err)
 	}
 

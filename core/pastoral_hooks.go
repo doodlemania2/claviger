@@ -74,7 +74,7 @@ func (app *BaseApp) registerPastoralHooks() {
 			return e.Next()
 		}
 
-		ctx := e.Context
+		ctx := e.App.Context()
 		if ctx == nil {
 			ctx = context.Background()
 		}

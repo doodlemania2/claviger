@@ -173,7 +173,7 @@ func sessionRevoke(e *core.RequestEvent) error {
 
 		record.Set("revoked", true)
 		record.Set("revokedReason", reason)
-		if err := e.App.SaveWithContext(auditContext(e), record); err != nil {
+		if err := e.App.WithContext(auditContext(e)).Save(record); err != nil {
 			return e.InternalServerError("Failed to revoke the session.", err)
 		}
 	}
@@ -246,7 +246,7 @@ func sessionsRevokeAll(e *core.RequestEvent) error {
 
 	if form.InvalidateAllTokens {
 		target.RefreshTokenKey()
-		if err := e.App.SaveNoValidateWithContext(auditContext(e), target); err != nil {
+		if err := e.App.WithContext(auditContext(e)).SaveNoValidate(target); err != nil {
 			return e.InternalServerError("Failed to rotate the token key.", err)
 		}
 	}
@@ -369,7 +369,7 @@ func banCreate(e *core.RequestEvent) error {
 	ban.Set("until", until)
 	ban.Set("createdBy", e.Auth.Collection().Name+":"+e.Auth.Id)
 
-	if err := e.App.SaveWithContext(auditContext(e), ban); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(ban); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to save the ban.", err))
 	}
 
@@ -386,7 +386,7 @@ func banDelete(e *core.RequestEvent) error {
 		return e.NotFoundError("", nil)
 	}
 
-	if err := e.App.DeleteWithContext(auditContext(e), ban); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Delete(ban); err != nil {
 		return e.InternalServerError("Failed to remove the ban.", err)
 	}
 

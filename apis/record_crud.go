@@ -260,8 +260,8 @@ func recordCreate(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 		// available when accessing requestInfo.Body
 		requestInfo.Body = data
 
-		form := forms.NewRecordUpsert(e.App, record)
-		form.SetContext(auditContextForCreate(e, collection))
+		auditCtx := auditContextForCreate(e, collection)
+		form := forms.NewRecordUpsert(e.App.WithContext(auditCtx), record)
 		if hasSuperuserAuth {
 			form.GrantSuperuserAccess()
 		}
@@ -352,7 +352,7 @@ func recordCreate(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 		event.Record = record
 
 		hookErr := e.App.OnRecordCreateRequest().Trigger(event, func(e *core.RecordRequestEvent) error {
-			form.SetApp(e.App)
+			form.SetApp(e.App.WithContext(auditCtx)) // fork (#74): keep the audit actor
 			form.SetRecord(e.Record)
 
 			err := form.Submit()
@@ -469,8 +469,8 @@ func recordUpdate(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 			return firstApiError(err, e.NotFoundError("", err))
 		}
 
-		form := forms.NewRecordUpsert(e.App, record)
-		form.SetContext(auditContext(e))
+		auditCtx := auditContext(e)
+		form := forms.NewRecordUpsert(e.App.WithContext(auditCtx), record)
 		if hasSuperuserAuth {
 			form.GrantSuperuserAccess()
 		}
@@ -492,7 +492,7 @@ func recordUpdate(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 		event.Record = record
 
 		hookErr := e.App.OnRecordUpdateRequest().Trigger(event, func(e *core.RecordRequestEvent) error {
-			form.SetApp(e.App)
+			form.SetApp(e.App.WithContext(auditCtx)) // fork (#74): keep the audit actor
 			form.SetRecord(e.Record)
 
 			err := form.Submit()
@@ -599,7 +599,7 @@ func recordDelete(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 		event.Record = record
 
 		hookErr := e.App.OnRecordDeleteRequest().Trigger(event, func(e *core.RecordRequestEvent) error {
-			if err := e.App.DeleteWithContext(auditContext(e.RequestEvent), e.Record); err != nil {
+			if err := e.App.WithContext(auditContext(e.RequestEvent)).Delete(e.Record); err != nil {
 				return firstApiError(err, e.BadRequestError("Failed to delete record. Make sure that the record is not part of a required relation reference.", err))
 			}
 

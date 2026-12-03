@@ -21,6 +21,13 @@ import (
 // maxNestedRels defines the max allowed nested relations depth.
 const maxNestedRels = 6
 
+// concatDelimiter is a special delimiter used when combining existing
+// collection and field names to create aliases (e.g. for joins).
+//
+// It deliberately contains invalid collection/field name characters
+// to minimize the risk of accidental collisions.
+const concatDelimiter = "-"
+
 // list of auth filter fields that don't require join with the auth
 // collection or any other extra checks to be resolved.
 var plainRequestAuthFields = map[string]struct{}{
@@ -149,7 +156,7 @@ func (r *runner) prepare() {
 		Params:           dbx.Params{},
 	}
 	r.multiMatch.FromTableName = inflector.Columnify(r.activeCollectionName)
-	r.multiMatch.FromTableAlias = "__mm_" + r.activeTableAlias
+	r.multiMatch.FromTableAlias = "__mm" + concatDelimiter + r.activeTableAlias
 	r.multiMatchActiveTableAlias = r.multiMatch.FromTableAlias
 	r.withMultiMatch = false
 }
@@ -170,9 +177,9 @@ func (r *runner) processCollectionField() (*search.ResolverResult, error) {
 	r.activeCollectionName = collection.Name
 
 	if len(collectionParts) == 2 && collectionParts[1] != "" {
-		r.activeTableAlias = inflector.Columnify("__collection_alias_"+collectionParts[1]) + r.resolver.joinAliasSuffix
+		r.activeTableAlias = inflector.Columnify("__collection_alias"+concatDelimiter+collectionParts[1]) + r.resolver.joinAliasSuffix
 	} else {
-		r.activeTableAlias = inflector.Columnify("__collection_"+r.activeCollectionName) + r.resolver.joinAliasSuffix
+		r.activeTableAlias = inflector.Columnify("__collection"+concatDelimiter+r.activeCollectionName) + r.resolver.joinAliasSuffix
 	}
 
 	r.withMultiMatch = true
@@ -184,7 +191,7 @@ func (r *runner) processCollectionField() (*search.ResolverResult, error) {
 	}
 
 	// join the collection to the multi-match subquery
-	r.multiMatchActiveTableAlias = "__mm_" + r.activeTableAlias
+	r.multiMatchActiveTableAlias = "__mm" + concatDelimiter + r.activeTableAlias
 	r.multiMatch.Joins = append(r.multiMatch.Joins, &search.Join{
 		TableName:  inflector.Columnify(collection.Name),
 		TableAlias: r.multiMatchActiveTableAlias,
@@ -213,14 +220,14 @@ func (r *runner) processRequestAuthField() (*search.ResolverResult, error) {
 	collection := r.resolver.requestInfo.Auth.Collection()
 
 	r.activeCollectionName = collection.Name
-	r.activeTableAlias = "__auth_" + inflector.Columnify(r.activeCollectionName) + r.resolver.joinAliasSuffix
+	r.activeTableAlias = "__auth" + concatDelimiter + inflector.Columnify(r.activeCollectionName) + r.resolver.joinAliasSuffix
 
 	// join the auth collection to the main query
 	err := r.resolver.registerJoin(
 		inflector.Columnify(r.activeCollectionName),
 		r.activeTableAlias,
 		dbx.HashExp{
-			// aka. __auth_users.id = :userId
+			// aka. __auth-users.id = :userId
 			(r.activeTableAlias + ".id"): r.resolver.requestInfo.Auth.Id,
 		},
 	)
@@ -229,7 +236,7 @@ func (r *runner) processRequestAuthField() (*search.ResolverResult, error) {
 	}
 
 	// join the auth collection to the multi-match subquery
-	r.multiMatchActiveTableAlias = "__mm_" + r.activeTableAlias
+	r.multiMatchActiveTableAlias = "__mm" + concatDelimiter + r.activeTableAlias
 	r.multiMatch.Joins = append(
 		r.multiMatch.Joins,
 		&search.Join{
@@ -263,7 +270,7 @@ func toSlice(value any) []any {
 
 	rvLen := rv.Len()
 
-	result := make([]interface{}, rvLen)
+	result := make([]any, rvLen)
 
 	for i := 0; i < rvLen; i++ {
 		result[i] = rv.Index(i).Interface()
@@ -341,7 +348,7 @@ func (r *runner) processRequestBodyEachModifier(bodyField Field) (*search.Resolv
 	placeholder := "dataEach" + security.PseudorandomString(8)
 	cleanFieldName := inflector.Columnify(bodyField.GetName())
 	jeTable := r.resolver.Dialect().JSONEachParam(placeholder)
-	jeAlias := "__dataEach_je_" + cleanFieldName + r.resolver.joinAliasSuffix
+	jeAlias := "__dataEach_je" + concatDelimiter + cleanFieldName + r.resolver.joinAliasSuffix
 
 	err = r.resolver.registerJoin(jeTable, jeAlias, nil)
 	if err != nil {
@@ -360,7 +367,7 @@ func (r *runner) processRequestBodyEachModifier(bodyField Field) (*search.Resolv
 	if r.withMultiMatch {
 		placeholder2 := "mm" + placeholder
 		jeTable2 := r.resolver.Dialect().JSONEachParam(placeholder2)
-		jeAlias2 := "__mm_" + jeAlias
+		jeAlias2 := "__mm" + concatDelimiter + jeAlias
 
 		r.multiMatch.Joins = append(r.multiMatch.Joins, &search.Join{
 			TableName:  jeTable2,
@@ -395,7 +402,7 @@ func (r *runner) processRequestBodyRelationField(bodyField Field) (*search.Resol
 	}
 
 	r.activeCollectionName = dataRelCollection.Name
-	r.activeTableAlias = inflector.Columnify("__data_"+dataRelCollection.Name+"_"+relField.Name) + r.resolver.joinAliasSuffix
+	r.activeTableAlias = inflector.Columnify("__data"+concatDelimiter+dataRelCollection.Name+concatDelimiter+relField.Name) + r.resolver.joinAliasSuffix
 
 	// join the data rel collection to the main collection
 	err = r.resolver.registerJoin(
@@ -415,7 +422,7 @@ func (r *runner) processRequestBodyRelationField(bodyField Field) (*search.Resol
 	}
 
 	// join the data rel collection to the multi-match subquery
-	r.multiMatchActiveTableAlias = "__mm_" + r.activeTableAlias
+	r.multiMatchActiveTableAlias = "__mm" + concatDelimiter + r.activeTableAlias
 	r.multiMatch.Joins = append(
 		r.multiMatch.Joins,
 		&search.Join{
@@ -549,7 +556,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 			cleanProp := inflector.Columnify(prop)
 			cleanBackFieldName := inflector.Columnify(backRelField.Name)
 
-			newTableAlias := r.activeTableAlias + "_" + cleanProp + r.resolver.joinAliasSuffix
+			newTableAlias := r.activeTableAlias + concatDelimiter + cleanProp + r.resolver.joinAliasSuffix
 			newCollectionName := inflector.Columnify(backCollection.Name)
 
 			isBackRelMultiple := backRelField.IsMultiple()
@@ -564,7 +571,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 					return nil, err
 				}
 			} else {
-				jeAlias := "__je_" + newTableAlias
+				jeAlias := "__je" + concatDelimiter + newTableAlias
 				err := r.resolver.registerJoin(
 					newCollectionName,
 					newTableAlias,
@@ -596,7 +603,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				r.withMultiMatch = !hasUniqueIndex
 			}
 
-			newTableAlias2 := r.multiMatchActiveTableAlias + "_" + cleanProp + r.resolver.joinAliasSuffix
+			newTableAlias2 := r.multiMatchActiveTableAlias + concatDelimiter + cleanProp + r.resolver.joinAliasSuffix
 
 			if !isBackRelMultiple {
 				r.multiMatch.Joins = append(
@@ -608,7 +615,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 					},
 				)
 			} else {
-				jeAlias2 := "__je_" + newTableAlias2
+				jeAlias2 := "__je" + concatDelimiter + newTableAlias2
 				r.multiMatch.Joins = append(
 					r.multiMatch.Joins,
 					&search.Join{
@@ -659,7 +666,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 
 		cleanFieldName := inflector.Columnify(relField.Name)
 		prefixedFieldName := r.activeTableAlias + "." + cleanFieldName
-		newTableAlias := r.activeTableAlias + "_" + cleanFieldName + r.resolver.joinAliasSuffix
+		newTableAlias := r.activeTableAlias + concatDelimiter + cleanFieldName + r.resolver.joinAliasSuffix
 		newCollectionName := relCollection.Name
 
 		if !relField.IsMultiple() {
@@ -672,7 +679,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				return nil, err
 			}
 		} else {
-			jeAlias := "__je_" + newTableAlias
+			jeAlias := "__je" + concatDelimiter + newTableAlias
 
 			err := r.resolver.registerJoin(r.resolver.Dialect().JSONEach(prefixedFieldName, true), jeAlias, nil)
 			if err != nil {
@@ -699,7 +706,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 			r.withMultiMatch = true // enable multimatch if not already
 		}
 
-		newTableAlias2 := r.multiMatchActiveTableAlias + "_" + cleanFieldName
+		newTableAlias2 := r.multiMatchActiveTableAlias + concatDelimiter + cleanFieldName
 		prefixedFieldName2 := r.multiMatchActiveTableAlias + "." + cleanFieldName
 
 		if !relField.IsMultiple() {
@@ -712,7 +719,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				},
 			)
 		} else {
-			jeAlias2 := r.multiMatchActiveTableAlias + "_" + cleanFieldName + "_je"
+			jeAlias2 := r.multiMatchActiveTableAlias + concatDelimiter + cleanFieldName + concatDelimiter + "je"
 			r.multiMatch.Joins = append(
 				r.multiMatch.Joins,
 				&search.Join{
@@ -783,7 +790,7 @@ func (r *runner) finalizeActivePropsProcessing(collection *Collection, prop stri
 	// -------------------------------------------------------
 	if modifier == eachModifier && isMultivaluer {
 		jePair := r.activeTableAlias + "." + cleanFieldName
-		jeAlias := "__je_" + r.activeTableAlias + "_" + cleanFieldName + r.resolver.joinAliasSuffix
+		jeAlias := "__je" + concatDelimiter + r.activeTableAlias + concatDelimiter + cleanFieldName + r.resolver.joinAliasSuffix
 
 		err := r.resolver.registerJoin(r.resolver.Dialect().JSONEach(jePair, multvaluer.IsMultiple()), jeAlias, nil)
 		if err != nil {
@@ -800,7 +807,7 @@ func (r *runner) finalizeActivePropsProcessing(collection *Collection, prop stri
 
 		if r.withMultiMatch {
 			jePair2 := r.multiMatchActiveTableAlias + "." + cleanFieldName
-			jeAlias2 := "__je_" + r.multiMatchActiveTableAlias + "_" + cleanFieldName + r.resolver.joinAliasSuffix
+			jeAlias2 := "__je" + concatDelimiter + r.multiMatchActiveTableAlias + concatDelimiter + cleanFieldName + r.resolver.joinAliasSuffix
 
 			r.multiMatch.Joins = append(r.multiMatch.Joins, &search.Join{
 				TableName:  r.resolver.Dialect().JSONEach(jePair2, multvaluer.IsMultiple()),

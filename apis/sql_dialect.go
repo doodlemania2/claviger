@@ -226,7 +226,7 @@ func runReadQuery(ctx context.Context, app core.App, query string) (rows *dbx.Ro
 		return rows, func() {}, err
 	}
 
-	dbxDB, ok := db.(*dbx.DB)
+	dbxDB, ok := db.Unwrap().(*dbx.DB)
 	if !ok {
 		rows, err = db.NewQuery(query).WithContext(ctx).Rows()
 		return rows, func() {}, err

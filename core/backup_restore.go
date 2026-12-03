@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -47,7 +46,7 @@ import (
 // Note that if your pb_data has custom network mounts as subdirectories, then
 // it is possible the restore to fail during the `os.Rename` operations
 // (see https://ganigeorgiev.com/pocketbase/discussions/4647).
-func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
+func (app *BaseApp) RestoreBackup(name string) error {
 	if app.Store().Has(StoreKeyActiveBackup) {
 		return errors.New("try again later - another backup/restore operation has already been started")
 	}
@@ -57,7 +56,6 @@ func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
 
 	event := new(BackupEvent)
 	event.App = app
-	event.Context = ctx
 	event.Name = name
 	// default root dir entries to exclude from the backup restore
 	event.Exclude = []string{LocalBackupsDirName, LocalTempDirName, LocalAutocertCacheDirName, lostFoundDirName}
@@ -86,8 +84,6 @@ func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
 		}
 		defer fsys.Close()
 
-		fsys.SetContext(e.Context)
-
 		if ok, _ := fsys.Exists(name); !ok {
 			return fmt.Errorf("missing or invalid backup file %q to restore", name)
 		}
@@ -114,7 +110,7 @@ func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
 			// fork (#78): decrypts an encrypted backup on the fly; the
 			// current pb_data is not touched until the whole archive was
 			// decrypted, authenticated and extracted
-			_, err = copyBackupAsZip(e.Context, e.App, br, tempZip)
+			_, err = copyBackupAsZip(e.App.Context(), e.App, br, tempZip)
 			if err != nil {
 				return err
 			}
@@ -147,7 +143,7 @@ func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
 			}
 
 			if encrypted {
-				tempZipPath, err := decryptLocalBackupToTemp(e.Context, e.App, zipPath, localTempDir, "pb_restore_zip")
+				tempZipPath, err := decryptLocalBackupToTemp(e.App.Context(), e.App, zipPath, localTempDir, "pb_restore_zip")
 				if err != nil {
 					return err
 				}

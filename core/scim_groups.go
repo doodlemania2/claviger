@@ -164,7 +164,7 @@ func SCIMSaveGroup(app App, ctx context.Context, org, group *Record, displayName
 	group.Set("members", finalMembers)
 
 	txErr := app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(ctx, group); err != nil {
+		if err := txApp.WithContext(ctx).Save(group); err != nil {
 			return scimErr(400, "invalidValue", err.Error())
 		}
 
@@ -211,7 +211,7 @@ func SCIMDeleteGroup(app App, ctx context.Context, org, group *Record) error {
 	members := group.GetStringSlice("members")
 
 	return app.RunInTransaction(func(txApp App) error {
-		if err := txApp.DeleteWithContext(ctx, group); err != nil {
+		if err := txApp.WithContext(ctx).Delete(group); err != nil {
 			return scimErr(500, "", "Failed to delete the group.")
 		}
 
@@ -232,7 +232,7 @@ func scimStripUserFromGroups(app App, ctx context.Context, org *Record, userId s
 		members := slices.DeleteFunc(slices.Clone(g.GetStringSlice("members")), func(id string) bool { return id == userId })
 		g.Set("members", members)
 
-		if err := app.SaveWithContext(ctx, g); err != nil {
+		if err := app.WithContext(ctx).Save(g); err != nil {
 			return scimErr(500, "", "Failed to update a group.")
 		}
 	}

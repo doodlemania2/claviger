@@ -329,7 +329,7 @@ func invitationsRegister(limiter *FixedWindowLimiter) func(e *core.RequestEvent)
 				user.Set("name", strings.TrimSpace(body.Name))
 			}
 
-			if err := txApp.SaveWithContext(auditContextForCreate(e, col), user); err != nil {
+			if err := txApp.WithContext(auditContextForCreate(e, col)).Save(user); err != nil {
 				return err
 			}
 
