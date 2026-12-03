@@ -333,9 +333,48 @@ func SetHTTPClient(c *http.Client) (restore func()) {
 
 func resolver() TXTResolver {
 	edgeMu.RLock()
-	defer edgeMu.RUnlock()
+	r := txtLookup
+	edgeMu.RUnlock()
 
-	return txtLookup
+	// an operator-chosen DNS server replaces the system resolver, never a stub
+	if r == TXTResolver(net.DefaultResolver) {
+		if addr := dnsServer(); addr != "" {
+			return dnsServerResolver(addr)
+		}
+	}
+
+	return r
+}
+
+// DNSServerEnv names one DNS server (host or host:port, port 53 by default)
+// that domain verification asks instead of the system resolver: for
+// split-horizon DNS, where the system resolver cannot see the public TXT
+// record, or a local test setup. Unset (the default), the system resolver is
+// used.
+const DNSServerEnv = "CLAVIGER_SSO_DNS_SERVER"
+
+func dnsServer() string {
+	v := strings.TrimSpace(os.Getenv(DNSServerEnv))
+	if v == "" {
+		return ""
+	}
+
+	if _, _, err := net.SplitHostPort(v); err != nil {
+		return net.JoinHostPort(strings.Trim(v, "[]"), "53")
+	}
+
+	return v
+}
+
+func dnsServerResolver(addr string) *net.Resolver {
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+
+			return d.DialContext(ctx, network, addr)
+		},
+	}
 }
 
 func idpClient() *http.Client {
