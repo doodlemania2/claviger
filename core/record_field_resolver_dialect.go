@@ -41,7 +41,7 @@ func (r *RecordFieldResolver) leftJoin(query *dbx.SelectQuery, join *search.Join
 
 var (
 	orderTermRegex = regexp.MustCompile(`(?is)^(.*?)\s+(ASC|DESC)(?:\s+NULLS\s+(FIRST|LAST))?\s*$`)
-	aliasRefRegex  = regexp.MustCompile(`\[\[(\w+)\.`)
+	aliasRefRegex  = regexp.MustCompile(`\[\[([^\[\]\.]+)\.`) // upstream v0.43.0 join aliases contain "-"
 )
 
 // groupJoinedOrderBy lets a query that is deduplicated and sorted by a column
