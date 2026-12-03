@@ -364,6 +364,25 @@ func ForDriver(driverName string) Dialect {
 	return SQLite
 }
 
+// unwrap returns the *dbx.DB or *dbx.Tx behind a builder wrapper (such as the
+// context builder of App.WithContext and of a transaction app), or b itself.
+func unwrap(b dbx.Builder) dbx.Builder {
+	if b == nil {
+		return nil
+	}
+	if u := b.Unwrap(); u != nil {
+		return u
+	}
+	return b
+}
+
+// IsTx reports whether the builder runs inside a transaction, looking through
+// builder wrappers.
+func IsTx(b dbx.Builder) bool {
+	_, ok := unwrap(b).(*dbx.Tx)
+	return ok
+}
+
 type dbHolder interface {
 	DB() *dbx.DB
 }
@@ -371,6 +390,7 @@ type dbHolder interface {
 // Of returns the dialect of the connection that the builder (a *dbx.DB,
 // a *dbx.Tx or a dbx builder) executes on.
 func Of(b dbx.Builder) Dialect {
+	b = unwrap(b)
 	if tx, ok := b.(*dbx.Tx); ok {
 		b = tx.Builder
 	}
