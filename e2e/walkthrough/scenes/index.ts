@@ -3,6 +3,7 @@ import type { World } from "../lib/world";
 import { firstRun } from "./dev-first-run";
 import { apiKeyScene, totpScene } from "./dev-security";
 import { oidcScene } from "./dev-oidc";
+import { ssoScene } from "./dev-sso";
 import { webhookScene } from "./dev-webhook";
 import { auditScene, backupScene, fieldEncryptionScene, telemetryScene } from "./dev-ops";
 import { orgsScene, staffScene } from "./parish-orgs";
@@ -25,6 +26,7 @@ export const SCENES: Record<string, SceneFn> = {
     "field-encryption": fieldEncryptionScene,
     backup: backupScene,
     telemetry: telemetryScene,
+    "inbound-sso": ssoScene,
     orgs: orgsScene,
     staff: staffScene,
     households: householdsScene,

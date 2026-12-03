@@ -37,8 +37,13 @@ export function pageOrgs(route) {
     const active = () => state.orgs.find((o) => o.id == state.activeId);
     const sso = ssoSection(active); // #92: inbound single sign-on
 
+    // Loads the list, then the sections of the active org. Two loads can overlap (the mount and the
+    // showArchived watcher both start one) and the SDK cancels the older, so the one that completes loads
+    // the sections; when the active org changed, the activeId watcher loads them instead.
     async function loadOrgs() {
         state.isLoading = true;
+        const before = state.activeId;
+        let loaded = false;
         try {
             const res = await app.pb.send("/api/orgs", {
                 query: { archived: state.showArchived ? "true" : "false", q: state.search, perPage: 200 },
@@ -47,12 +52,20 @@ export function pageOrgs(route) {
             if (!state.orgs.find((o) => o.id == state.activeId)) {
                 state.activeId = state.orgs[0]?.id || "";
             }
+            loaded = true;
         } catch (err) {
             if (!err.isAbort) {
                 app.checkApiError(err);
             }
         }
         state.isLoading = false;
+        if (loaded && state.activeId == before) {
+            await loadActive();
+        }
+    }
+
+    function loadActive() {
+        return Promise.all([loadMembers(), loadInvitations(), loadScim(), sso.load(), loadStatus()]);
     }
 
     async function loadMembers() {
@@ -649,15 +662,11 @@ export function pageOrgs(route) {
             className: "page page-orgs",
             onmount() {
                 loadConfig();
-                loadOrgs().then(loadMembers).then(loadInvitations).then(loadScim).then(sso.load).then(loadStatus);
+                loadOrgs();
                 watchers.push(
                     watch(() => state.activeId, () => {
                         app.utils.replaceHashQueryParams({ org: state.activeId });
-                        loadMembers();
-                        loadInvitations();
-                        loadScim();
-                        sso.load();
-                        loadStatus();
+                        loadActive();
                     }),
                     watch(() => state.showArchived, () => loadOrgs()),
                     watch(() => state.showRules, (v) => {
@@ -693,7 +702,7 @@ export function pageOrgs(route) {
                         }),
                         t.label({ htmlFor: "orgs_archived" }, "Archived"),
                     ),
-                    app.components.refreshButton({ onclick: () => loadOrgs().then(loadMembers) }),
+                    app.components.refreshButton({ onclick: () => loadOrgs() }),
                     t.button(
                         { type: "button", className: "btn expanded-lg", onclick: newOrg },
                         t.i({ className: "ri-add-line", ariaHidden: true }),

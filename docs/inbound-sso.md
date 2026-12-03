@@ -30,6 +30,8 @@ All three collections are hidden system collections with null rules (superusers 
    ```
 
    If the DNS host cannot hold a second TXT record at the apex, publish the same value at `_claviger.example.org` instead. Both names are checked.
+
+   The lookup uses the system resolver. Where that resolver cannot see the public record (split-horizon DNS), set `CLAVIGER_SSO_DNS_SERVER` to the DNS server to ask instead (`host` or `host:port`, port 53 by default; an operator setting).
 5. **Verify**: `POST .../domains/{did}/verify`. It answers `verified: true` once the record is visible; until then it answers `verified: false` and you can call it again as DNS propagates. Verification is not repeated for a claim that is already verified.
 6. **Enable** the connection: `PATCH .../connections/{cid}` with `{"enabled": true}`.
 
@@ -226,7 +228,7 @@ type Provider interface {
 - SAML: SP-initiated only (no IdP-initiated responses), HTTP-Redirect AuthnRequest and HTTP-POST response only (no artifact or SOAP binding); AuthnRequests are not signed and encrypted assertions are not supported (publish none of the encryption options at the identity provider; the SP metadata lists no keys). Single logout is not implemented.
 - The SAML assertion replay cache is in memory (per process, cleared on restart): the single-use sign-in state and the InResponseTo tie cover the restart case. A multi-replica deployment (PostgreSQL) shares the state through the database, so a replay would also have to match a live flow.
 - IdP metadata is not signature-verified, and a metadata URL is fetched at most every ten minutes.
-- No admin UI yet; the routes above are the interface.
+- The admin UI (Organizations, the "Single sign-on" section of an organization) is for superusers; organization owners and admins use the routes above.
 - Domain claims are verified once. A TXT record that is later removed does not revoke the claim (release it with `DELETE`).
 - The provider's groups are read from the ID token only (no userinfo or Graph lookup), so Entra's group overage and Google's missing groups are not bridged.
 - One connection per domain; an organization can hold several connections for different domains.

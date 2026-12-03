@@ -5,6 +5,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Mail } from "../../smtp";
+import type { DnsStub } from "./dns";
+import { Idp } from "./idp";
 
 export interface ParsedMail {
     index: number;
@@ -101,12 +103,17 @@ export class Rig {
     deliveries: Delivery[] = [];
     hookSecrets: string[] = [];
     oidc = { clientId: "", clientSecret: "", scope: "openid profile email" };
+    /** The invented identity provider of the enterprise single sign-on scene, under /idp. */
+    readonly idp: Idp;
+    /** The DNS stub the server's domain verification asks; the /dns page publishes to it. */
+    dns?: DnsStub;
     /** Who the sample app thinks is signed in, by the session cookie. */
     private sessions = new Map<string, { claims: Record<string, unknown> }>();
     private pending = new Map<string, { verifier: string }>();
 
     constructor(private readonly o: RigOptions) {
         this.url = `http://localhost:${o.port}`;
+        this.idp = new Idp(this.url);
         this.server = createServer((req, res) => {
             this.route(req, res).catch((e) => {
                 res.writeHead(500, { "Content-Type": "text/plain" }).end(String(e));
@@ -140,6 +147,15 @@ export class Rig {
     private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const u = new URL(req.url || "/", this.url);
         const html = (status: number, body: string) => res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" }).end(body);
+        if (u.pathname.startsWith("/idp/") && (await this.idp.handle(req, res, u, () => this.readBody(req)))) return;
+        if (u.pathname === "/dns" && req.method === "POST") {
+            const f = new URLSearchParams(await this.readBody(req));
+            const name = (f.get("name") || "").trim();
+            const value = (f.get("value") || "").trim().replace(/^"|"$/g, "");
+            if (name && value) this.dns?.publish(name, value);
+            return void res.writeHead(303, { Location: "/dns" }).end();
+        }
+        if (u.pathname === "/dns") return html(200, this.dnsPage(u.searchParams.get("name") || ""));
         if (u.pathname === "/mail") return html(200, this.mailPage(u.searchParams.get("to") || "", u.searchParams.get("n")));
         if (u.pathname === "/hook" && req.method === "POST") {
             const body = await this.readBody(req);
@@ -216,6 +232,24 @@ export class Rig {
             }
         }
         return false;
+    }
+
+    /** A stand-in for a DNS host's control panel: the TXT records of the stub, and a form to add one. */
+    private dnsPage(name: string): string {
+        const rows = [...(this.dns?.txt ?? new Map<string, string[]>()).entries()]
+            .flatMap(([n, vs]) => vs.map((v) => `<tr><td style="padding:8px 12px">${esc(n)}</td><td style="padding:8px 12px">TXT</td><td style="padding:8px 12px;font-family:ui-monospace,monospace">"${esc(v)}"</td></tr>`))
+            .join("");
+        const field = "display:block;width:100%;box-sizing:border-box;margin:6px 0 14px;padding:9px 11px;font-size:16px;border:1px solid #cbd5e1;border-radius:6px";
+        return PAGE(
+            "DNS records",
+            `<header style="background:#0f766e;color:#fff;padding:16px 28px;font-size:22px;font-weight:700">DNS records <span style="font-weight:400;font-size:14px;opacity:.85">a stand-in for a DNS host, on this demo only</span></header>
+<main style="max-width:820px;margin:30px auto;background:#fff;padding:24px 30px;border-radius:12px;font-size:17px">
+<table style="width:100%;border-collapse:collapse;margin-bottom:22px"><tr style="text-align:left;background:#f1f5f9"><th style="padding:8px 12px">Name</th><th style="padding:8px 12px">Type</th><th style="padding:8px 12px">Value</th></tr>${rows || `<tr><td colspan="3" style="padding:8px 12px;color:#64748b">No TXT records yet.</td></tr>`}</table>
+<form method="post" action="/dns"><h3 style="margin:0 0 10px">Add a TXT record</h3>
+<label>Name<input name="name" value="${esc(name)}" style="${field}"></label>
+<label>Value<input name="value" style="${field}"></label>
+<button type="submit" style="padding:10px 20px;font-size:16px;font-weight:600;background:#0f766e;color:#fff;border:0;border-radius:6px">Add record</button></form></main>`,
+        );
     }
 
     private appShell(inner: string): string {

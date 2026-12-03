@@ -38,6 +38,15 @@ node e2e/walkthrough/clip.mjs e2e/walkthrough/.out/<run> passkey-signin signin-s
 
 The passkey sign-in scene (scene 3 of the developer story) marks `signin-start` and `signin-done`: sign out, sign in with the passkey and the email, then with a discoverable passkey alone. `WALK_ONLY=1,2,3 WALK_STITCH=1 e2e/walkthrough/run.sh` records the three scenes it needs.
 
+The enterprise single sign-on scene (scene 12 of the developer story) marks `sso-start` and `sso-done` on the employee (the sign-in, about 30 s) and `setup-start` and `setup-done` on the developer (connection, domain proof, enable, about 47 s). It prepares what it needs by itself, so `WALK_ONLY=inbound-sso WALK_STITCH=1 e2e/walkthrough/run.sh` is enough:
+
+```sh
+node e2e/walkthrough/clip.mjs e2e/walkthrough/.out/<run> inbound-sso sso-start sso-done --name claviger-inbound-sso
+node e2e/walkthrough/clip.mjs e2e/walkthrough/.out/<run> inbound-sso setup-start setup-done --name claviger-inbound-sso-setup
+```
+
+For that scene the rig also serves an invented OpenID provider under `/idp` (`lib/idp.ts`) and a DNS stub on loopback UDP (`lib/dns.ts`, port `WALK_PORT + 950`); the server is started with `CLAVIGER_SSO_ALLOW_PRIVATE_NETWORKS=true` and `CLAVIGER_SSO_DNS_SERVER` pointing at the stub, so nothing reaches a real provider or real DNS.
+
 Output is in `e2e/walkthrough/.out/<timestamp>/` (git-ignored):
 
 | Path | What |
@@ -97,6 +106,7 @@ All people are invented and use `example.org`. Names and addresses are in `lib/s
 | 9 | field-encryption | An encrypted text field, its ciphertext in the SQL console, the encryption keys page and a key rotation |
 | 10 | backup | An encrypted backup, and the built-in restore verification |
 | 11 | telemetry | Skipped with a caption (see below); the metrics endpoint is shown |
+| 12 | inbound-sso | Enterprise single sign-on: an OIDC connection to Finch & Co's provider (Lanternfield ID, invented, served by the rig), a domain claim proven by a TXT record on the rig's DNS stub, verify, enable; then a Finch employee signs in to the sample app with a work email through "Continue with Lanternfield ID". Two actors side by side |
 
 ### `parish`: Diocese of Marlowe Vale and Holy Wayfarer Parish
 
