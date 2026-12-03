@@ -163,7 +163,7 @@ func (app *BaseApp) registerExternalAuthHooks() {
 					// delete all pre-existing external auths
 					// (fork #110: with the event context, so the unlinks keep the audit actor)
 					for _, ea := range externalAuths {
-						if err := txApp.DeleteWithContext(e.Context, ea); err != nil {
+						if err := txApp.WithContext(e.App.Context()).Delete(ea); err != nil {
 							return err
 						}
 					}

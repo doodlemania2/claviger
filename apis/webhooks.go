@@ -91,7 +91,7 @@ func webhookCreate(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to store the webhook secret.", err)
 	}
 
-	if err := e.App.SaveWithContext(auditContext(e), record); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(record); err != nil {
 		var vErr validation.Errors
 		if errors.As(err, &vErr) {
 			return e.BadRequestError("Failed to create the webhook endpoint.", vErr)
@@ -117,7 +117,7 @@ func webhookRotateSecret(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to rotate the webhook secret.", err)
 	}
 
-	if err := e.App.SaveNoValidateWithContext(auditContext(e), record); err != nil {
+	if err := e.App.WithContext(auditContext(e)).SaveNoValidate(record); err != nil {
 		return e.InternalServerError("Failed to rotate the webhook secret.", err)
 	}
 

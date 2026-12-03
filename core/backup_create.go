@@ -3,6 +3,7 @@ package core
 import (
 	"archive/zip"
 	"compress/flate"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -170,7 +171,7 @@ func createZip(be *BackupEvent, tempZipPath string, kekSource keys.KeySource) er
 		be.App.onFilesystemNewWriter().Unbind(tempFilesHookId)
 	}()
 
-	zipper, err := newZipWriter(be.Context, tempZipPath, kekSource)
+	zipper, err := newZipWriter(be.App.Context(), tempZipPath, kekSource)
 	if err != nil {
 		return err
 	}

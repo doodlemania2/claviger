@@ -110,7 +110,7 @@ func (app *BaseApp) RestoreBackup(name string) error {
 			// fork (#78): decrypts an encrypted backup on the fly; the
 			// current pb_data is not touched until the whole archive was
 			// decrypted, authenticated and extracted
-			_, err = copyBackupAsZip(e.Context, e.App, br, tempZip)
+			_, err = copyBackupAsZip(e.App.Context(), e.App, br, tempZip)
 			if err != nil {
 				return err
 			}
@@ -143,7 +143,7 @@ func (app *BaseApp) RestoreBackup(name string) error {
 			}
 
 			if encrypted {
-				tempZipPath, err := decryptLocalBackupToTemp(e.Context, e.App, zipPath, localTempDir, "pb_restore_zip")
+				tempZipPath, err := decryptLocalBackupToTemp(e.App.Context(), e.App, zipPath, localTempDir, "pb_restore_zip")
 				if err != nil {
 					return err
 				}

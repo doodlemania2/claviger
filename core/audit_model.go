@@ -103,7 +103,7 @@ type auditSuppressCtxKey struct{}
 // update guard (#110). It is meant for fork migrations that evolve the audit
 // schema:
 //
-//	txApp.SaveWithContext(core.WithAuditSchemaChange(context.Background()), auditCollection)
+//	txApp.WithContext(core.WithAuditSchemaChange(context.Background())).Save(auditCollection)
 //
 // It does not allow deleting the collection, and it does not allow writing,
 // changing or deleting entries (the record guards ignore it).
@@ -160,7 +160,7 @@ func NewAuditActorFromRecord(authRecord *Record) AuditActor {
 
 // WithAuditContext returns a copy of ctx carrying the actor and request IP
 // that will be attributed to audited changes saved with it
-// (e.g. app.SaveWithContext(ctx, record)).
+// (e.g. app.WithContext(ctx).Save(record)).
 func WithAuditContext(ctx context.Context, actor AuditActor, ip string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
@@ -251,7 +251,7 @@ func saveAuditEntry(app App, ctx context.Context, entry *AuditEntry) error {
 	// skipping them keeps the per-write overhead low and keeps internal
 	// writes from re-entering the audit hooks. The clone shares the same db or
 	// transaction, so rollbacks still discard the entry.
-	return app.UnsafeWithoutHooks().SaveNoValidateWithContext(writeCtx, record)
+	return app.UnsafeWithoutHooks().WithContext(writeCtx).SaveNoValidate(record)
 }
 
 // DeleteExpiredAuditEntries removes the audit entries created before the
@@ -294,13 +294,13 @@ func (app *BaseApp) registerAuditHooks() {
 			return me.Next()
 		}
 
-		if me.Type == ModelEventTypeCreate && me.Context != nil && me.Context.Value(auditWriterCtxKey{}) != nil {
+		if me.Type == ModelEventTypeCreate && me.App.Context() != nil && me.App.Context().Value(auditWriterCtxKey{}) != nil {
 			return me.Next()
 		}
 
 		// the one documented exception (#88, 88-4): ScrubAuditForErasure may
 		// null the personal columns of an entry, and nothing else
-		if me.Type == ModelEventTypeUpdate && me.Context != nil && me.Context.Value(auditScrubCtxKey{}) != nil && auditScrubAllowed(re.Record) {
+		if me.Type == ModelEventTypeUpdate && me.App.Context() != nil && me.App.Context().Value(auditScrubCtxKey{}) != nil && auditScrubAllowed(re.Record) {
 			return me.Next()
 		}
 
@@ -317,7 +317,7 @@ func (app *BaseApp) registerAuditHooks() {
 	app.OnCollectionUpdate().Bind(&hook.Handler[*CollectionEvent]{
 		Id: "__pbAuditCollectionGuard__",
 		Func: func(e *CollectionEvent) error {
-			if e.Collection.IsNew() || (e.Context != nil && e.Context.Value(auditSchemaCtxKey{}) != nil) {
+			if e.Collection.IsNew() || (e.App.Context() != nil && e.App.Context().Value(auditSchemaCtxKey{}) != nil) {
 				return e.Next()
 			}
 
@@ -406,7 +406,7 @@ func auditCollectionSignature(c *Collection) string {
 func auditRecordChange(e *RecordEvent, action string) error {
 	collection := e.Record.Collection()
 
-	if e.Context != nil && e.Context.Value(auditSuppressCtxKey{}) != nil {
+	if e.App.Context() != nil && e.App.Context().Value(auditSuppressCtxKey{}) != nil {
 		return e.Next()
 	}
 
@@ -455,7 +455,7 @@ func auditNextAndWrite(e *RecordEvent, action string) error {
 	auditOrgMeta(entry, e.Record)              // #79a: meta.orgId / meta.orgIds
 	auditHouseholdMeta(e.App, entry, e.Record) // #80: the org of a household member
 
-	if v, _ := e.Context.Value(auditCtxKey{}).(auditCtxValue); v.actor.Type != "" {
+	if v, _ := e.App.Context().Value(auditCtxKey{}).(auditCtxValue); v.actor.Type != "" {
 		entry.Actor = v.actor
 		entry.IP = v.ip
 		if v.actor.APIKeyId != "" {
@@ -473,7 +473,7 @@ func auditNextAndWrite(e *RecordEvent, action string) error {
 		return err
 	}
 
-	return WriteAuditEntry(e.App, e.Context, entry, e.Record)
+	return WriteAuditEntry(e.App, e.App.Context(), entry, e.Record)
 }
 
 // buildRecordAuditEntry computes the entry for the record change (without actor).

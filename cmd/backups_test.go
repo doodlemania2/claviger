@@ -55,7 +55,7 @@ func TestBackupsDecryptCommand(t *testing.T) {
 	defer app.Cleanup()
 
 	app.Settings().Backups.Encrypt = true
-	if err := app.CreateBackup(context.Background(), "off.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("off.zip"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -141,7 +141,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 			return err
 		}
 		for _, old := range existingRecords {
-			if err := txApp.DeleteWithContext(auditCtx, old); err != nil {
+			if err := txApp.WithContext(auditCtx).Delete(old); err != nil {
 				return err
 			}
 		}
@@ -154,7 +154,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		if form.Name != "" {
 			wcRecord.SetName(form.Name)
 		}
-		if err := txApp.SaveWithContext(auditCtx, wcRecord); err != nil {
+		if err := txApp.WithContext(auditCtx).Save(wcRecord); err != nil {
 			return err
 		}
 
@@ -162,7 +162,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		// (matches the behavior of password reset confirm via SetPassword).
 		record.RefreshTokenKey()
 
-		return txApp.SaveWithContext(auditCtx, record)
+		return txApp.WithContext(auditCtx).Save(record)
 	})
 	if txErr != nil {
 		return e.InternalServerError("Failed to reset the passkey.", txErr)

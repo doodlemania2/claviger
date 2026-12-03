@@ -8,8 +8,8 @@ import (
 	"io/fs"
 	"strings"
 
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/template"
-	"ganigeorgiev.com/pocketbase/pocketbase/ui"
+	"github.com/doodlemania2/claviger/tools/template"
+	"github.com/doodlemania2/claviger/ui"
 )
 
 //go:embed all:templates

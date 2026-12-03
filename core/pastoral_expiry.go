@@ -184,7 +184,7 @@ func RenewPastoralNote(app App, ctx context.Context, col *Collection, noteId str
 		note.Set("expiresAt", expires)
 		note.Set("archived", false)
 
-		if err := txApp.SaveWithContext(ctx, note); err != nil {
+		if err := txApp.WithContext(ctx).Save(note); err != nil {
 			return err
 		}
 

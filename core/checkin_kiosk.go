@@ -125,7 +125,7 @@ func RegisterKiosk(app App, ctx context.Context, org, admin *Record, name string
 	rec.Set("allowedEvents", events)
 
 	err = app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(ctx, rec); err != nil {
+		if err := txApp.WithContext(ctx).Save(rec); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -158,7 +158,7 @@ func RevokeKiosk(app App, ctx context.Context, org, by *Record, id string) (*Rec
 	rec.Set("revokedAt", types.NowDateTime())
 
 	err = app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(ctx, rec); err != nil {
+		if err := txApp.WithContext(ctx).Save(rec); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 

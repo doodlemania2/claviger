@@ -101,7 +101,7 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 		}); err == nil {
 			if u, err := tx.FindRecordById(col, ea.RecordRef()); err == nil {
 				out.User = u
-			} else if err := tx.DeleteWithContext(system(base, ip), ea); err != nil { // the account is gone
+			} else if err := tx.WithContext(system(base, ip)).Delete(ea); err != nil { // the account is gone
 				return err
 			}
 		}
@@ -119,7 +119,7 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 					u.SetRandomPassword()
 					u.RefreshTokenKey()
 
-					if err := tx.SaveWithContext(core.WithAuditContext(base, core.NewSelfAuditActor(u), ip), u); err != nil {
+					if err := tx.WithContext(core.WithAuditContext(base, core.NewSelfAuditActor(u), ip)).Save(u); err != nil {
 						return err
 					}
 				}
@@ -145,7 +145,7 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 			}
 
 			pctx := core.WithAuditContext(base, core.NewPendingSelfAuditActor(), ip)
-			if err := tx.SaveWithContext(pctx, u); err != nil {
+			if err := tx.WithContext(pctx).Save(u); err != nil {
 				return newErr(http.StatusUnprocessableEntity, "provision_failed", "The account could not be created: "+err.Error())
 			}
 
@@ -205,7 +205,7 @@ func linkExternalAuth(tx core.App, base context.Context, ip string, c *Connectio
 	ea.SetProvider(ExternalAuthProvider(c.Id))
 	ea.SetProviderId(subject)
 
-	return raw.SaveNoValidateWithContext(system(base, ip), ea)
+	return raw.WithContext(system(base, ip)).SaveNoValidate(ea)
 }
 
 func syncMembership(tx core.App, base context.Context, ip string, c *Connection, org, user *core.Record, id *Identity) (*core.Record, error) {

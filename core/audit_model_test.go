@@ -72,7 +72,7 @@ func TestAuditEntryForGoSavesUsesSystemActor(t *testing.T) {
 	// explicit actor through the context
 	ctx := core.WithAuditContext(context.Background(), core.AuditActor{Type: core.AuditActorTypeRecord, Collection: "users", Id: "abc"}, "10.0.0.1")
 	r.Set("title", "updated")
-	if err := app.SaveWithContext(ctx, r); err != nil {
+	if err := app.WithContext(ctx).Save(r); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ = app.FindAllRecords(core.CollectionNameAuditLog, dbx.HashExp{"action": "update"})
@@ -194,7 +194,7 @@ func TestAuditLogIsAppendOnlyForGoCallers(t *testing.T) {
 	if err := app.SaveNoValidate(forged); err == nil {
 		t.Fatal("Expected create (no validate) to be rejected")
 	}
-	if err := app.SaveWithContext(context.WithValue(context.Background(), forgedKey{}, true), forged); err == nil {
+	if err := app.WithContext(context.WithValue(context.Background(), forgedKey{}, true)).Save(forged); err == nil {
 		t.Fatal("Expected create with a forged context to be rejected")
 	}
 
@@ -646,18 +646,18 @@ func TestAuditSchemaChangeBypass(t *testing.T) {
 	if err := app.Save(col); err == nil {
 		t.Fatal("Expected the definition change to be rejected")
 	}
-	if err := app.SaveWithContext(context.Background(), col); err == nil {
+	if err := app.WithContext(context.Background()).Save(col); err == nil {
 		t.Fatal("Expected the definition change to be rejected with a plain context")
 	}
 	// ... and with the writer context of the entries (a different key)
-	if err := app.SaveWithContext(core.WithAuditContext(context.Background(), core.AuditActor{Type: core.AuditActorTypeSystem}, ""), col); err == nil {
+	if err := app.WithContext(core.WithAuditContext(context.Background(), core.AuditActor{Type: core.AuditActorTypeSystem}, "")).Save(col); err == nil {
 		t.Fatal("Expected the definition change to be rejected with an audit actor context")
 	}
 
 	// the explicit bypass lets it through
 	col, _ = app.FindCollectionByNameOrId(core.CollectionNameAuditLog)
 	col.Fields.Add(&core.TextField{Name: "extraNote"})
-	if err := app.SaveWithContext(core.WithAuditSchemaChange(context.Background()), col); err != nil {
+	if err := app.WithContext(core.WithAuditSchemaChange(context.Background())).Save(col); err != nil {
 		t.Fatalf("Expected the bypass to allow the schema change: %v", err)
 	}
 	stored, _ := app.FindCollectionByNameOrId(core.CollectionNameAuditLog)
@@ -666,7 +666,7 @@ func TestAuditSchemaChangeBypass(t *testing.T) {
 	}
 
 	// the bypass is not a way to delete the collection ...
-	if err := app.DeleteWithContext(core.WithAuditSchemaChange(context.Background()), stored); err == nil {
+	if err := app.WithContext(core.WithAuditSchemaChange(context.Background())).Delete(stored); err == nil {
 		t.Fatal("Expected the collection delete to stay blocked")
 	}
 
@@ -680,14 +680,14 @@ func TestAuditSchemaChangeBypass(t *testing.T) {
 		t.Fatalf("Expected 1 entry, got %d", len(entries))
 	}
 	bypass := core.WithAuditSchemaChange(context.Background())
-	if err := app.SaveWithContext(bypass, core.NewRecord(stored)); err == nil {
+	if err := app.WithContext(bypass).Save(core.NewRecord(stored)); err == nil {
 		t.Fatal("Expected creating an entry with the bypass context to be rejected")
 	}
 	entries[0].Set("action", "forged")
-	if err := app.SaveWithContext(bypass, entries[0]); err == nil {
+	if err := app.WithContext(bypass).Save(entries[0]); err == nil {
 		t.Fatal("Expected updating an entry with the bypass context to be rejected")
 	}
-	if err := app.DeleteWithContext(bypass, entries[0]); err == nil {
+	if err := app.WithContext(bypass).Delete(entries[0]); err == nil {
 		t.Fatal("Expected deleting an entry with the bypass context to be rejected")
 	}
 }

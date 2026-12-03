@@ -246,7 +246,7 @@ func DeleteOrg(app App, ctx context.Context, org *Record) error {
 		return orgErr(409, "Archive the organization before deleting it.")
 	}
 
-	if err := app.DeleteWithContext(withOrgDeletion(ctx), org); err != nil {
+	if err := app.WithContext(withOrgDeletion(ctx)).Delete(org); err != nil {
 		return orgErr(409, "The organization cannot be deleted: "+err.Error())
 	}
 
@@ -290,7 +290,7 @@ func (app *BaseApp) registerOrgHooks() {
 			}
 
 			if isActiveOrgOwner(orig) && !isActiveOrgOwner(e.Record) {
-				if err := guardLastOwner(e.App, e.Context, orig); err != nil {
+				if err := guardLastOwner(e.App, e.App.Context(), orig); err != nil {
 					return err
 				}
 			}
@@ -303,7 +303,7 @@ func (app *BaseApp) registerOrgHooks() {
 		Id: "__pbOrgLastOwnerDelete__",
 		Func: func(e *RecordEvent) error {
 			if isActiveOrgOwner(e.Record) {
-				if err := guardLastOwner(e.App, e.Context, e.Record); err != nil {
+				if err := guardLastOwner(e.App, e.App.Context(), e.Record); err != nil {
 					return err
 				}
 			}

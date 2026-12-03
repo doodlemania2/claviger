@@ -191,7 +191,7 @@ func apiKeyCreate(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to generate the API key.", nil)
 	}
 
-	if err := e.App.SaveWithContext(auditContext(e), record); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(record); err != nil {
 		return e.InternalServerError("Failed to save the API key.", err)
 	}
 
@@ -218,7 +218,7 @@ func apiKeyRevoke(e *core.RequestEvent) error {
 
 	if !record.GetBool("revoked") {
 		record.Set("revoked", true)
-		if err := e.App.SaveWithContext(auditContext(e), record); err != nil {
+		if err := e.App.WithContext(auditContext(e)).Save(record); err != nil {
 			return e.InternalServerError("Failed to revoke the API key.", err)
 		}
 	}

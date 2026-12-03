@@ -230,7 +230,7 @@ func writeCheckinLog(app App, ctx context.Context, e checkinLogEntry) error {
 
 	rec.Set("purgeAfter", checkinPurgeAfter(e.Org, time.Now()))
 
-	if err := app.SaveWithContext(ctx, rec); err != nil {
+	if err := app.WithContext(ctx).Save(rec); err != nil {
 		return err
 	}
 
@@ -397,7 +397,7 @@ func CheckIn(app App, ctx context.Context, in CheckinInput) (*CheckinResult, err
 			s.Set("failedAttempts", 0)
 			s.Set("purgeAfter", purge)
 
-			if err := txApp.SaveWithContext(auditCtx, s); err != nil {
+			if err := txApp.WithContext(auditCtx).Save(s); err != nil {
 				return wrapOrgSaveErr(err)
 			}
 
@@ -643,7 +643,7 @@ func ReleaseSession(app App, ctx context.Context, in ReleaseInput) (*Record, err
 	fresh.Set("lockedAt", "")
 
 	err = app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(auditCtx, fresh); err != nil {
+		if err := txApp.WithContext(auditCtx).Save(fresh); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -788,7 +788,7 @@ func SetCheckinFlag(app App, ctx context.Context, setter *Record, childId string
 	rec.Set("active", true)
 	rec.Set("setBy", setter.Id)
 
-	if err := app.SaveWithContext(ctx, rec); err != nil {
+	if err := app.WithContext(ctx).Save(rec); err != nil {
 		return nil, wrapOrgSaveErr(err)
 	}
 
@@ -813,7 +813,7 @@ func LiftCheckinFlag(app App, ctx context.Context, by *Record, id string) (*Reco
 
 	rec.Set("active", false)
 
-	if err := app.SaveWithContext(ctx, rec); err != nil {
+	if err := app.WithContext(ctx).Save(rec); err != nil {
 		return nil, wrapOrgSaveErr(err)
 	}
 
@@ -893,7 +893,7 @@ func PlaceCheckinIncidentHold(app App, ctx context.Context, by *Record, sessionI
 	err = app.RunInTransaction(func(txApp App) error {
 		s.Set("incident", true)
 
-		if err := txApp.SaveWithContext(ctx, s); err != nil {
+		if err := txApp.WithContext(ctx).Save(s); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 

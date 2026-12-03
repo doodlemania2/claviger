@@ -612,7 +612,7 @@ func RequestErasure(app App, in ErasureRequestInput) (*Record, error) {
 			req.Set("state", DataRequestStateGrace) // startErasureGrace sets the real state
 		}
 
-		if err := txApp.SaveWithContext(ctx, req); err != nil {
+		if err := txApp.WithContext(ctx).Save(req); err != nil {
 			return err
 		}
 
@@ -648,7 +648,7 @@ func RequestErasure(app App, in ErasureRequestInput) (*Record, error) {
 		req.Set("error", "the confirmation email could not be sent")
 		req.Set("cancelledAt", types.NowDateTime())
 
-		if err := app.SaveNoValidateWithContext(ctx, req); err != nil {
+		if err := app.WithContext(ctx).SaveNoValidate(req); err != nil {
 			app.Logger().Error("Failed to cancel an erasure request whose email failed", "request", req.Id, "error", err)
 		}
 
@@ -807,7 +807,7 @@ func startErasureGrace(app App, ctx context.Context, req, subject, actor *Record
 
 		req.Set("meta", meta)
 
-		if err := txApp.SaveWithContext(ctx, req); err != nil {
+		if err := txApp.WithContext(ctx).Save(req); err != nil {
 			return err
 		}
 
@@ -872,7 +872,7 @@ func applyErasureBan(app App, ctx context.Context, req, subject *Record) (bool, 
 		b.Set("until", nil)
 		b.Set("createdBy", "erasure:"+req.Id)
 
-		return true, app.SaveNoValidateWithContext(ctx, b)
+		return true, app.WithContext(ctx).SaveNoValidate(b)
 	}
 
 	col, err := app.FindCachedCollectionByNameOrId(CollectionNameBans)
@@ -886,7 +886,7 @@ func applyErasureBan(app App, ctx context.Context, req, subject *Record) (bool, 
 	b.Set("reason", BanReasonPendingErasure)
 	b.Set("createdBy", "erasure:"+req.Id)
 
-	return true, app.SaveNoValidateWithContext(ctx, b)
+	return true, app.WithContext(ctx).SaveNoValidate(b)
 }
 
 // erasureLockCtxKey marks the deletion of the lock an erasure placed itself.
@@ -905,7 +905,7 @@ func liftErasureBan(app App, subjectCollectionId, subjectId string) error {
 	ctx = context.WithValue(ctx, erasureLockCtxKey{}, true)
 
 	for _, b := range rows {
-		if err := app.DeleteWithContext(ctx, b); err != nil {
+		if err := app.WithContext(ctx).Delete(b); err != nil {
 			return err
 		}
 	}

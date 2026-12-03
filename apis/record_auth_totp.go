@@ -168,7 +168,7 @@ func recordTOTPBegin(e *core.RequestEvent) error {
 	t.SetLastStep(0)
 	t.SetBackupCodeHashes(nil)
 
-	if err := e.App.SaveWithContext(auditContext(e), t); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(t); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to store the TOTP secret.", err))
 	}
 
@@ -232,7 +232,7 @@ func recordTOTPConfirm(e *core.RequestEvent) error {
 	}
 	t.SetEnabled(true)
 	t.SetBackupCodeHashes(hashes)
-	if err := e.App.SaveWithContext(auditContext(e), t); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(t); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to activate TOTP.", err))
 	}
 
@@ -266,7 +266,7 @@ func recordTOTPDisable(e *core.RequestEvent) error {
 
 	if !t.Enabled() {
 		// a pending enrollment protects nothing yet, cancel it freely
-		if err := e.App.DeleteWithContext(auditContext(e), t); err != nil {
+		if err := e.App.WithContext(auditContext(e)).Delete(t); err != nil {
 			return e.InternalServerError("Failed to cancel the enrollment.", err)
 		}
 		return e.NoContent(http.StatusNoContent)
@@ -288,7 +288,7 @@ func recordTOTPDisable(e *core.RequestEvent) error {
 		}
 	}
 
-	if err := e.App.DeleteWithContext(auditContext(e), t); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Delete(t); err != nil {
 		return e.InternalServerError("Failed to disable TOTP.", err)
 	}
 
@@ -339,7 +339,7 @@ func recordTOTPRegenerateBackupCodes(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to load the TOTP state.", err)
 	}
 	t.SetBackupCodeHashes(hashes)
-	if err := e.App.SaveWithContext(auditContext(e), t); err != nil {
+	if err := e.App.WithContext(auditContext(e)).Save(t); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to store the backup codes.", err))
 	}
 
@@ -549,7 +549,7 @@ func consumeBackupCode(ctx context.Context, app core.App, t *core.TOTP, code str
 
 			remaining := append(append([]string{}, hashes[:i]...), hashes[i+1:]...)
 			fresh.SetBackupCodeHashes(remaining)
-			if err := txApp.SaveWithContext(ctx, fresh); err != nil {
+			if err := txApp.WithContext(ctx).Save(fresh); err != nil {
 				return err
 			}
 

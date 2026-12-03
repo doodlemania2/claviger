@@ -79,7 +79,7 @@ func registerAnonContext(ctx context.Context) context.Context {
 }
 
 func registerAnonAllowed(me *ModelEvent) bool {
-	return me.Context != nil && me.Context.Value(registerAnonCtxKey{}) != nil
+	return me.App.Context() != nil && me.App.Context().Value(registerAnonCtxKey{}) != nil
 }
 
 // anonymizableField reports whether an anonymization may write the field of a
@@ -361,7 +361,7 @@ func anonymizeEntry(app App, ctx context.Context, cfg *PermanentConfig, entry *R
 	entry.Set(registerAnonAtField, types.NowDateTime())
 	entry.Set(registerAnonDigestField, registerAnonDigest(prev, entry, cfg))
 
-	if err := app.SaveWithContext(registerAnonContext(ctx), entry); err != nil {
+	if err := app.WithContext(registerAnonContext(ctx)).Save(entry); err != nil {
 		return nil, wrapOrgSaveErr(err)
 	}
 
@@ -378,7 +378,7 @@ func anonymizeEntry(app App, ctx context.Context, cfg *PermanentConfig, entry *R
 		return nil, err
 	}
 
-	if err := app.SaveWithContext(ctx, note); err != nil {
+	if err := app.WithContext(ctx).Save(note); err != nil {
 		return nil, wrapOrgSaveErr(err)
 	}
 

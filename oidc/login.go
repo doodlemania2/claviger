@@ -612,7 +612,7 @@ func (m *module) saveConsent(account *core.Record, clientID string, scopes []str
 
 	rec.Set("scopes", granted)
 
-	return m.app.SaveWithContext(ctx, rec)
+	return m.app.WithContext(ctx).Save(rec)
 }
 
 // scopeDescriptions lists the scopes the consent page can describe; the texts

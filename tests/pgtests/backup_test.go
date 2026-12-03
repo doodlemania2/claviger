@@ -33,7 +33,7 @@ func TestBackupsOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := app.CreateBackup(context.Background(), "pg_test.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("pg_test.zip"); err != nil {
 		t.Fatalf("create backup: %v", err)
 	}
 
@@ -88,7 +88,7 @@ func TestBackupsOnPostgres(t *testing.T) {
 	}
 
 	// the zip restore is refused and changes nothing
-	err = app.RestoreBackup(context.Background(), "pg_test.zip")
+	err = app.WithContext(context.Background()).RestoreBackup("pg_test.zip")
 	if err == nil || !strings.Contains(err.Error(), "pg_restore") {
 		t.Fatalf("expected the restore to be refused, got %v", err)
 	}

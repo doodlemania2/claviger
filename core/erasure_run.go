@@ -498,7 +498,7 @@ func (rc *erasureRun) stepSCIM() error {
 
 		m.Set("status", OrgStatusSuspended)
 
-		if err := rc.app.SaveNoValidateWithContext(rc.ctx, m); err != nil {
+		if err := rc.app.WithContext(rc.ctx).SaveNoValidate(m); err != nil {
 			return err
 		}
 	}
@@ -710,7 +710,7 @@ func (rc *erasureRun) eraseRows(col *Collection, rows []*Record) error {
 
 		rc.touch(col.Name, r.Id)
 
-		if err := rc.app.DeleteWithContext(rc.ctx, fresh); err != nil {
+		if err := rc.app.WithContext(rc.ctx).Delete(fresh); err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
 
 			continue
@@ -772,7 +772,7 @@ func (rc *erasureRun) stepDataRequests(col *Collection, rows []*Record) error {
 		if r.GetString("type") == DataRequestTypeExport {
 			rc.touch(col.Name, r.Id)
 
-			if err := rc.app.DeleteWithContext(rc.ctx, r); err != nil {
+			if err := rc.app.WithContext(rc.ctx).Delete(r); err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
 
 				continue
@@ -859,7 +859,7 @@ func (rc *erasureRun) stepMembers(col *Collection, entry dataMapRow) error {
 
 		// the guards (a minor needs an adult guardian, ...) were checked by the
 		// preflight; a validated save would run them on a half-empty row
-		if err := rc.app.SaveNoValidateWithContext(rc.ctx, m); err != nil {
+		if err := rc.app.WithContext(rc.ctx).SaveNoValidate(m); err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, m.Id, errText(err)))
 
 			continue
@@ -1000,7 +1000,7 @@ func (rc *erasureRun) stepBreakGlass(col *Collection, rows []*Record) error {
 
 		rc.touch(col.Name, r.Id)
 
-		if err := rc.app.SaveNoValidateWithContext(rc.ctx, r); err != nil {
+		if err := rc.app.WithContext(rc.ctx).SaveNoValidate(r); err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, r.Id, errText(err)))
 
 			continue
@@ -1028,7 +1028,7 @@ func (rc *erasureRun) stepLegalHolds(col *Collection, rows []*Record) error {
 			h.Set("subject", ErasurePseudonym(rc.app, v))
 			rc.touch(col.Name, h.Id)
 
-			if err := rc.app.SaveNoValidateWithContext(legalHoldWriteContext(rc.ctx), h); err != nil {
+			if err := rc.app.WithContext(legalHoldWriteContext(rc.ctx)).SaveNoValidate(h); err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s %s: %s", col.Name, h.Id, errText(err)))
 
 				continue
@@ -1269,7 +1269,7 @@ func (rc *erasureRun) stepSubject() error {
 
 	rc.touch(fresh.Collection().Name, fresh.Id)
 
-	if err := rc.app.SaveNoValidateWithContext(rc.ctx, fresh); err != nil {
+	if err := rc.app.WithContext(rc.ctx).SaveNoValidate(fresh); err != nil {
 		return fmt.Errorf("anonymizing the account: %w", err)
 	}
 
@@ -1317,7 +1317,7 @@ func (rc *erasureRun) stepBan() error {
 	b.Set("until", nil)
 	b.Set("createdBy", "erasure")
 
-	return rc.app.SaveNoValidateWithContext(rc.ctx, b)
+	return rc.app.WithContext(rc.ctx).SaveNoValidate(b)
 }
 
 func (rc *erasureRun) stepAudit() error {

@@ -21,7 +21,7 @@ func (app *BaseApp) registerCheckinHooks() {
 			return me.Next()
 		}
 
-		if me.Type == ModelEventTypeDelete && me.Context != nil && me.Context.Value(retentionDeleteCtxKey{}) != nil {
+		if me.Type == ModelEventTypeDelete && me.App.Context() != nil && me.App.Context().Value(retentionDeleteCtxKey{}) != nil {
 			return me.Next()
 		}
 

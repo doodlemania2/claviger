@@ -363,7 +363,7 @@ func StartOrgTransfer(app App, ctx context.Context, actor *OrgActor, org *Record
 	t.Set("expiresAt", types.NowDateTime().Add(OrgTransferLifetime(org)))
 
 	err = app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(ctx, t); err != nil {
+		if err := txApp.WithContext(ctx).Save(t); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -459,7 +459,7 @@ func startMemberTransfer(app App, ctx context.Context, actor *OrgActor, org *Rec
 	t.Set("expiresAt", types.NowDateTime().Add(OrgTransferLifetime(org)))
 
 	err = app.RunInTransaction(func(txApp App) error {
-		if err := txApp.SaveWithContext(ctx, t); err != nil {
+		if err := txApp.WithContext(ctx).Save(t); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -584,7 +584,7 @@ func closeOrgTransfer(app App, ctx context.Context, t *Record, state, action, de
 		fresh.Set("decidedAt", types.NowDateTime())
 		fresh.Set("decidedBy", decidedBy)
 
-		if err := txApp.SaveWithContext(ctx, fresh); err != nil {
+		if err := txApp.WithContext(ctx).Save(fresh); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -794,7 +794,7 @@ func acceptMemberTransfer(app App, ctx context.Context, auth, t *Record, househo
 		fresh.Set("decidedAt", types.NowDateTime())
 		fresh.Set("decidedBy", auth.Id)
 
-		if err := txApp.SaveWithContext(ctx, fresh); err != nil {
+		if err := txApp.WithContext(ctx).Save(fresh); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 
@@ -916,7 +916,7 @@ func AcceptOrgTransferInto(app App, ctx context.Context, auth *Record, t *Record
 		fresh.Set("decidedAt", types.NowDateTime())
 		fresh.Set("decidedBy", auth.Id)
 
-		if err := txApp.SaveWithContext(ctx, fresh); err != nil {
+		if err := txApp.WithContext(ctx).Save(fresh); err != nil {
 			return wrapOrgSaveErr(err)
 		}
 

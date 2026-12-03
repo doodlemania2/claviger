@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -1492,7 +1493,7 @@ func onRecordDeleteExecute(e *RecordEvent) error {
 			return err
 		}
 
-		return cascadeRecordDelete(e.Context, txApp, e.Record, refs)
+		return cascadeRecordDelete(e.App.Context(), txApp, e.Record, refs)
 	})
 	e.App = originalApp
 
@@ -1608,7 +1609,7 @@ func deleteRefRecords(ctx context.Context, app App, mainRecord *Record, refColle
 		// cascade delete the reference
 		// (only if there are no other active references in case of multiple select)
 		if relField.CascadeDelete && len(ids) == 0 {
-			if err := app.DeleteWithContext(ctx, refRecord); err != nil {
+			if err := app.WithContext(ctx).Delete(refRecord); err != nil {
 				return err
 			}
 			// no further actions are needed (the reference is deleted)
@@ -1622,7 +1623,7 @@ func deleteRefRecords(ctx context.Context, app App, mainRecord *Record, refColle
 		// save the reference changes
 		// (without validation because it is possible that another relation field to have a reference to a previous deleted record)
 		refRecord.Set(relField.Name, ids)
-		if err := app.SaveNoValidateWithContext(ctx, refRecord); err != nil {
+		if err := app.WithContext(ctx).SaveNoValidate(refRecord); err != nil {
 			return err
 		}
 	}

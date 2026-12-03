@@ -82,7 +82,7 @@ func TestVerifyBackup(t *testing.T) {
 	app, _ := tests.NewTestApp()
 	defer app.Cleanup()
 
-	if err := app.CreateBackup(context.Background(), "good.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("good.zip"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -249,7 +249,7 @@ func TestRestoreIgnoresManifest(t *testing.T) {
 	if err := os.WriteFile(stale, []byte(`{"stale":true}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.CreateBackup(context.Background(), "a.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("a.zip"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -280,7 +280,7 @@ func TestVerifyBackupConcurrent(t *testing.T) {
 	app, _ := tests.NewTestApp()
 	defer app.Cleanup()
 
-	if err := app.CreateBackup(context.Background(), "c.zip"); err != nil {
+	if err := app.WithContext(context.Background()).CreateBackup("c.zip"); err != nil {
 		t.Fatal(err)
 	}
 
