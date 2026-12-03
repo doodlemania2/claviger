@@ -41,8 +41,13 @@ const (
 	// refresh response was lost (a timeout, a dropped connection), so it never
 	// got the new pair. Only the token's own client, only while the pair it
 	// was rotated into is unused; that pair is revoked and a new one issued.
-	// Anything else still revokes the whole chain.
+	// Anything else still revokes the whole chain. A client can widen it with
+	// refreshGraceSeconds, up to MaxRefreshReuseGrace.
 	RefreshReuseGrace = 10 * time.Second
+
+	// MaxRefreshReuseGrace caps a client's refreshGraceSeconds. A wider grace
+	// lets a copied rotated token be redeemed once while its child is unused.
+	MaxRefreshReuseGrace = 120 * time.Second
 
 	authRequestLifetime = 10 * time.Minute
 	authCodeLifetime    = time.Minute

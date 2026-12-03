@@ -262,6 +262,75 @@ func TestRefreshReuseGrace(t *testing.T) {
 		}
 	})
 
+	t.Run("a client's refreshGraceSeconds widens the grace, and only for that client", func(t *testing.T) {
+		e := newEnv(t)
+		wide, _ := e.createClient(map[string]any{"firstParty": true, "public": true, "refreshGraceSeconds": 60})
+		def, _ := e.createClient(map[string]any{"firstParty": true, "public": true})
+
+		age := func(clientID string, d time.Duration) {
+			t.Helper()
+			past := types.NowDateTime().Add(-d).String()
+			if _, err := e.app.NonconcurrentDB().NewQuery(
+				"UPDATE {{" + core.CollectionNameOAuthRefreshTokens + "}} SET [[usedAt]] = {:past} WHERE [[used]] = TRUE AND [[clientId]] = {:client}",
+			).Bind(dbx.Params{"past": past, "client": clientID}).Execute(); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		rotate := func(clientID string) string {
+			t.Helper()
+			tok := e.mustExchange(clientID, "", e.browser().login(clientID, authOpts{}))
+			old := tok["refresh_token"].(string)
+			if status, out := e.refresh(clientID, "", old); status != 200 {
+				t.Fatalf("refresh: %d %v", status, out)
+			}
+			return old
+		}
+
+		// 30 s after the rotation: inside the client's 60 s, outside the default 10 s
+		old := rotate(wide)
+		age(wide, 30*time.Second)
+		if status, out := e.refresh(wide, "", old); status != 200 {
+			t.Fatalf("retry at 30 s with a 60 s grace: %d %v", status, out)
+		}
+
+		old = rotate(def)
+		age(def, 30*time.Second)
+		if status, _ := e.refresh(def, "", old); status == 200 {
+			t.Fatal("a client without refreshGraceSeconds accepted a retry at 30 s")
+		}
+
+		// past the client's own grace it is reuse again
+		old = rotate(wide)
+		age(wide, 61*time.Second)
+		if status, _ := e.refresh(wide, "", old); status == 200 {
+			t.Fatal("a retry at 61 s was accepted with a 60 s grace")
+		}
+	})
+
+	t.Run("refreshGraceSeconds above 120 is refused", func(t *testing.T) {
+		e := newEnv(t)
+		col, err := e.app.FindCollectionByNameOrId(core.CollectionNameOAuthClients)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := core.NewRecord(col)
+		rec.Set("clientId", "too-wide")
+		rec.Set("name", "too wide")
+		rec.Set("authCollection", "users")
+		rec.Set("public", true)
+		rec.Set("redirectUris", []string{"https://app.example.com/cb"})
+		rec.Set("refreshGraceSeconds", 600)
+		err = e.app.Save(rec)
+		if err == nil || !strings.Contains(err.Error(), "refreshGraceSeconds") {
+			t.Fatalf("a 600 s refresh grace was not refused on that field: %v", err)
+		}
+		rec.Set("refreshGraceSeconds", 120)
+		if err := e.app.Save(rec); err != nil {
+			t.Fatalf("a 120 s refresh grace was refused: %v", err)
+		}
+	})
+
 	t.Run("another client cannot use the grace", func(t *testing.T) {
 		e, clientID, tok := setup(t)
 		otherID, _ := e.createClient(map[string]any{"firstParty": true, "public": true})

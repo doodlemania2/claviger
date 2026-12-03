@@ -200,6 +200,7 @@ test("OIDC: an admin sets a client's ID token lifetime, logo and accent color in
     await admin.goto("/_/#/oidc");
     await admin.getByRole("row", { name: /E2E first party/ }).getByRole("button", { name: "Edit" }).click();
     await admin.getByLabel("ID token lifetime (seconds)").fill("600");
+    await admin.getByLabel("Refresh retry grace (seconds)").fill("60");
     await admin.getByLabel("Logo URL").fill("https://cdn.example.test/logo.svg");
     await admin.getByLabel("Accent color").fill("#FFB627");
     await admin.getByRole("button", { name: "Save", exact: true }).click();
@@ -208,6 +209,7 @@ test("OIDC: an admin sets a client's ID token lifetime, logo and accent color in
     const found = await api("GET", `/api/collections/_oauthClients/records?filter=${encodeURIComponent(`clientId='${clients.first.id}'`)}&perPage=1`);
     const saved = found.items[0];
     expect(saved.idTokenSeconds).toBe(600);
+    expect(saved.refreshGraceSeconds).toBe(60);
     expect(saved.logoUri).toBe("https://cdn.example.test/logo.svg");
     expect(saved.accentColor).toBe("#FFB627");
 
