@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"context"
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -192,7 +191,6 @@ func ImportCollectionsWithContext(app App, ctx context.Context, toImport []map[s
 			}
 
 			validator := newCollectionValidator(
-				context.Background(),
 				txApp,
 				imported,
 				original,

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -47,7 +46,7 @@ func (app *BaseApp) registerAutobackupHooks() {
 
 			name := BackupStoredName(app, generateBackupName(app, autoPrefix)) // fork (#78): ".enc" when encrypting
 
-			if err := app.CreateBackup(context.Background(), name); err != nil {
+			if err := app.CreateBackup(name); err != nil {
 				app.Logger().Error(
 					"[Backup cron] Failed to create backup",
 					slog.String("name", name),
