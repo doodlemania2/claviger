@@ -27,6 +27,10 @@ test("SSO admin: connection from the Okta preset, domain claim, enable and delet
     await expect(connRow).toContainText("Okta");
     await expect(connRow).toContainText("disabled");
 
+    // a fresh load of the page shows the active org's sections (the list load used to be cancelled, #169)
+    await admin.reload();
+    await expect(admin.locator("tr[data-sso-connection]")).toContainText("Okta");
+
     // the secret is write-only
     const list = await api("GET", `/api/orgs/${org.id}/sso/connections`);
     expect(list.items[0].hasSecret).toBe(true);
