@@ -22,7 +22,7 @@ const DEVELOPER: Story = {
     id: "developer",
     title: "Claviger for developers: set up, sign in, ship",
     adminEmail: "tomas@example.org",
-    scenes: ["first-run", "users-passkeys", "passkey-signin", "totp", "api-key", "oidc", "webhook", "audit", "field-encryption", "backup", "telemetry"],
+    scenes: ["first-run", "users-passkeys", "passkey-signin", "totp", "api-key", "oidc", "webhook", "audit", "field-encryption", "backup", "telemetry", "inbound-sso"],
     cast: Object.fromEntries([person("priya", "Priya Raman"), person("jonas", "Jonas Weld")]),
 };
 
@@ -52,3 +52,10 @@ export const storyOf = (world: World): Story => STORIES[world.story];
 export const DIOCESE = { name: "Diocese of Marlowe Vale", slug: "marlowe-vale" };
 export const PARISH_ORG = { name: "Holy Wayfarer Parish", slug: "holy-wayfarer" };
 export const SECOND_PARISH = { name: "Wayside Chapel Parish", slug: "wayside-chapel" };
+
+/** The enterprise single sign-on scene: a customer of the sample app with its own (invented) identity provider. */
+export const FINCH = {
+    org: { name: "Finch & Co", slug: "finch-co" },
+    domain: "finch.example.org",
+    person: { sub: "lf-7731-wren", name: "Wren Okafor", email: "wren@finch.example.org", password: "walk-wren-lanternfield-2026", groups: ["staff"] },
+};

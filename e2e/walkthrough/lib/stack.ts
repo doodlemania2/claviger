@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { startSmtp } from "../../smtp";
+import { DnsStub } from "./dns";
 import { Rig } from "./rig";
 import { saveWorld, type Person, type World } from "./world";
 
@@ -19,6 +20,8 @@ export interface Stack {
     smtp: Awaited<ReturnType<typeof startSmtp>>;
     child: ChildProcess | null;
     metricsToken: string;
+    /** The DNS stub that domain verification asks (CLAVIGER_SSO_DNS_SERVER). */
+    dns: DnsStub;
 }
 
 let current: Stack | null = null;
@@ -48,8 +51,14 @@ export function serverEnv(world: World): NodeJS.ProcessEnv {
         // lets the webhook endpoint be the rig's receiver on localhost (the rig is the only target)
         CLAVIGER_WEBHOOKS_ALLOW_LOCALHOST: "true",
         CLAVIGER_METRICS_TOKEN: "walkthrough-metrics-token",
+        // the enterprise single sign-on scene: the rig's invented provider is on localhost over http, and
+        // domain verification asks the rig's DNS stub, never real DNS
+        CLAVIGER_SSO_ALLOW_PRIVATE_NETWORKS: "true",
+        CLAVIGER_SSO_DNS_SERVER: `127.0.0.1:${String(dnsPort(world))}`,
     };
 }
+
+const dnsPort = (world: World): number => world.port + 950;
 
 /** Builds the binary unless E2E_SKIP_BUILD is set and it already exists (the same rule as global-setup.ts). */
 export function ensureBinary(): void {
@@ -102,6 +111,8 @@ export async function startStack(world: World): Promise<Stack> {
 
     const logFile = join(world.dir, "server.log");
     const out = openSync(logFile, "a");
+    const dns = new DnsStub(dnsPort(world));
+    await dns.listen();
     const child = spawn(BIN, ["serve", "--http", `127.0.0.1:${world.port}`, ...flags], { env, cwd: sandbox, stdio: ["ignore", out, out] });
     child.on("exit", (code) => {
         if (code) console.error(`walkthrough: claviger exited with ${code}, see ${logFile}`);
@@ -111,8 +122,9 @@ export async function startStack(world: World): Promise<Stack> {
     const smtpPort = world.port + 400;
     const smtp = await startSmtp(smtpPort);
     const rig = new Rig({ port: world.port + 900, base: world.base, mails: () => smtp.mails });
+    rig.dns = dns;
     await rig.listen();
-    current = { world, rig, smtp, child, metricsToken: "walkthrough-metrics-token" };
+    current = { world, rig, smtp, child, metricsToken: "walkthrough-metrics-token", dns };
     return current;
 }
 
@@ -122,6 +134,7 @@ export async function stopStack(): Promise<void> {
     current = null;
     await s.rig.close();
     await s.smtp.close();
+    await s.dns.close();
     s.child?.kill("SIGTERM");
     await new Promise((r) => setTimeout(r, 500));
 }
