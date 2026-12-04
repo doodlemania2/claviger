@@ -3,6 +3,7 @@ import { mfaAccordion } from "./mfaAccordion";
 import { oauth2Accordion } from "./oauth2Accordion";
 import { otpAccordion } from "./otpAccordion";
 import { passwordAuthAccordion } from "./passwordAuthAccordion";
+import { smsOtpAccordion } from "./smsOtpAccordion";
 import { tokenOptionsAccordion } from "./tokenOptionsAccordion";
 import { webauthnAccordion } from "./webauthnAccordion";
 
@@ -50,6 +51,13 @@ export function collectionAuthOptionsTab(upsertData) {
                     }
 
                     return webauthnAccordion(upsertData.collection);
+                },
+                () => {
+                    if (upsertData.originalCollection?.name == "_superusers") {
+                        return;
+                    }
+
+                    return smsOtpAccordion(upsertData.collection);
                 },
                 mfaAccordion(upsertData.collection),
             ),
