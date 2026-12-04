@@ -193,6 +193,33 @@ jobs:
   # /orgs/*) driven in Chromium against a real binary. Master pushes and manual runs only:
   # never on a PR (a PR does not need ~10 minutes of browser time per push).
   #
+  # ui/dist is committed, and release.yaml rebuilds it exactly like this before GoReleaser,
+  # whose dirty-tree check then refuses a stale dist (v1.0.0, #173). Catch that here instead.
+  ui-dist:
+    name: ui/dist is current
+    timeout-minutes: 15
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci')
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || (vars.RUNNER_LIGHT || 'tdp-k3s-claviger') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Rebuild ui/dist as the release job does
+        run: npm --prefix=./ui ci --no-audit --no-fund && npm --prefix=./ui run build
+
+      - name: Fail if the committed ui/dist differs
+        run: |
+          if [ -n "$(git status --porcelain -- ui)" ]; then
+            git status --porcelain -- ui
+            echo "::error::ui/dist is stale: run 'npm ci && npm run build' in ui/ with Node 24 and commit ui/dist"
+            exit 1
+          fi
+
   # The Playwright version is pinned in e2e/package.json; `playwright install` fetches the
   # matching Chromium build (about 150 MB), so a runner that cannot reach the Playwright CDN
   # fails here with the download error.
