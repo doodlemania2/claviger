@@ -8,6 +8,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/tools/hook"
+	"github.com/doodlemania2/claviger/tools/sms"
 )
 
 // Fork-local (Claviger #178): sign in with a one-time code sent by text
@@ -234,4 +235,10 @@ func (app *BaseApp) registerSMSOTPHooks() {
 		},
 		Priority: 99,
 	})
+}
+
+// SignInSMSSender returns the sender for sign-in codes: the configured one,
+// or a test's fake from [SMSSenderStoreKey], like [RecoverySMSSender].
+func SignInSMSSender(app App) (sms.Sender, error) {
+	return RecoverySMSSender(app)
 }

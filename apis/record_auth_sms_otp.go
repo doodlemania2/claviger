@@ -106,7 +106,7 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		})
 	}
 
-	sender, err := core.NewSMSSender(e.App)
+	sender, err := core.SignInSMSSender(e.App)
 	if err != nil {
 		return e.Error(http.StatusServiceUnavailable, "Text messages are not configured.", err)
 	}
