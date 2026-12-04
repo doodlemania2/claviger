@@ -4,10 +4,12 @@ project_name: claviger
 
 dist: .builds
 
+# Upstream also runs `go test ./...` here. The fork's suite outgrows that hook's 10-minute
+# per-package default, and release.yaml already requires a green test.yml run on the tagged
+# master commit (#172), so the hook would only repeat it (#175).
 before:
   hooks:
     - go mod tidy
-    - go test ./...
 
 builds:
   - id: build_noncgo
