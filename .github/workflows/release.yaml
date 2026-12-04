@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   goreleaser:
@@ -32,6 +33,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # A tag releases a master commit that test.yml already tested, in shards (#171). Running the
+      # whole suite again here, serially, does not fit: apis alone takes over an hour unsharded.
+      - name: Require a green CI run on the tagged master commit
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on master"
+            exit 1
+          fi
+          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&branch=master&event=push&status=success&per_page=1"
+          count=$(curl -sSf -m 30 --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$url" \
+            | grep -oE '"total_count": *[0-9]+' | grep -oE '[0-9]+$')
+          if [ "${count:-0}" -lt 1 ]; then
+            echo "::error::no successful test.yml run on master for $GITHUB_SHA: wait for it (or rerun it), then re-run this job"
+            exit 1
+          fi
+          echo "test.yml passed on master for $GITHUB_SHA"
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -56,9 +78,6 @@ jobs:
       # - name: Generate jsvm types
       #   run: go run ./plugins/jsvm/internal/types/types.go
 
-      - name: Run tests
-        run: go test -timeout 60m ./...
-
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -72,7 +91,7 @@ jobs:
   # Production builds its own image elsewhere: this one is for everyone else.
   image:
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
-    timeout-minutes: 40
+    timeout-minutes: 80
     permissions:
       contents: read
       packages: write
