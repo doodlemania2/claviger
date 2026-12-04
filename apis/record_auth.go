@@ -50,6 +50,15 @@ func bindRecordAuthApi(app core.App, rg *router.RouterGroup[*core.RequestEvent])
 		collectionPathRateLimit("", "authWithOTP", "auth"),
 	)
 
+	// fork-local (#178): sign in with a code sent by text message
+	sub.POST("/request-sms-otp", recordRequestSMSOTP).Bind(
+		collectionPathRateLimit("", "requestOTP"),
+		requireCaptcha(core.CaptchaActionOTPRequest),
+	)
+	sub.POST("/auth-with-sms-otp", recordAuthWithSMSOTP).Bind(
+		collectionPathRateLimit("", "authWithOTP", "auth"),
+	)
+
 	sub.POST("/auth-with-webauthn/register-begin", recordWebAuthnRegisterBegin).Bind(
 		collectionPathRateLimit("", "webauthnRegisterBegin"),
 		RequireSameCollectionContextAuth(""),

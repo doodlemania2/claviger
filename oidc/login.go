@@ -94,6 +94,20 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <label>{{.Text.T "js.totpLabel"}}<input name="code" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.verify"}}</button>
 </form>
+<div id="smsBox" hidden>
+<div class="or" id="smsOr"><span>{{.Text.T "js.or"}}</span></div>
+<form id="smsPhone">
+<label>{{.Text.T "js.sms.phoneLabel"}}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="status"></label>
+<button type="submit">{{.Text.T "js.sms.send"}}</button>
+</form>
+<form id="smsCode" hidden>
+<p id="smsSent" class="muted" role="status"></p>
+<label>{{.Text.T "js.sms.codeLabel"}}<input name="code" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="status"></label>
+<button type="submit">{{.Text.T "js.verify"}}</button>
+<button id="smsResend" type="button" class="secondary">{{.Text.T "js.sms.resend"}}</button>
+<button id="smsChange" type="button" class="secondary">{{.Text.T "js.sms.change"}}</button>
+</form>
+</div>
 <div id="captchaBox" hidden></div>
 <div id="oauthBox" hidden>
 <div class="or"><span>{{.Text.T "js.or"}}</span></div>
@@ -542,6 +556,8 @@ func authnContext(sessionMethod string, freshPasskey bool) ([]string, string) {
 		amr = []string{"pwd", "mfa"}
 	case core.MFAMethodOTP:
 		amr = []string{"otp"}
+	case core.SessionAuthMethodSMS:
+		amr = []string{"sms"}
 	default:
 		amr = []string{"pwd"}
 	}
@@ -555,6 +571,8 @@ func authnContext(sessionMethod string, freshPasskey bool) ([]string, string) {
 		return amr, ACRPasskey
 	case slices.Contains(amr, "mfa"):
 		return amr, ACRMFA
+	case slices.Contains(amr, "sms"):
+		return amr, ACRSMS
 	}
 
 	return amr, ACRPassword
@@ -619,6 +637,7 @@ func (m *module) saveConsent(account *core.Record, clientID string, scopes []str
 // are the catalog keys "oidc.scope.<scope>.label" and ".detail".
 var scopeDescriptions = map[string]struct{}{
 	oidc.ScopeOpenID: {}, oidc.ScopeProfile: {}, oidc.ScopeEmail: {}, oidc.ScopeOfflineAccess: {}, ScopeOrgs: {},
+	oidc.ScopePhone: {},
 }
 
 func (m *module) consentPage(e *core.RequestEvent) error {

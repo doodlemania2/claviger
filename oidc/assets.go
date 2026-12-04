@@ -61,6 +61,9 @@ const oauthBox = root.querySelector("#oauthBox");
 const oauthList = root.querySelector("#oauthList");
 const passkeyBtn = root.querySelector("#passkey");
 const statusEl = root.querySelector("#status");
+const smsBox = root.querySelector("#smsBox");
+const smsPhone = root.querySelector("#smsPhone");
+const smsCode = root.querySelector("#smsCode");
 
 let mfaId = "";
 
@@ -70,7 +73,7 @@ if (root.dataset.loginHint) pw.elements.identity.value = root.dataset.loginHint;
 function fail(text) {
   statusEl.textContent = text;
   statusEl.hidden = !text;
-  for (const f of root.querySelectorAll("#pw input, #totp input")) {
+  for (const f of root.querySelectorAll("#pw input, #totp input, #smsPhone input, #smsCode input")) {
     if (text) f.setAttribute("aria-invalid", "true");
     else f.removeAttribute("aria-invalid");
   }
@@ -164,6 +167,7 @@ function secondFactor(body) {
     mfaId = body.mfaId;
     pw.hidden = true;
     passkeyBox.hidden = true;
+    smsBox.hidden = true;
     totp.hidden = false;
     totp.elements.code.focus();
     fail("");
@@ -323,6 +327,82 @@ totp.addEventListener("submit", async (ev) => {
   fail(r.status === 429 ? t("js.tooMany") : t("js.signin.codeRejected"));
 });
 
+// ---- sign in with a code sent by text message (#178) -------------------------
+let smsOtpId = "";
+let smsAbort = null;
+
+// Web OTP: a phone that received "@host #code" can offer the code to this page
+function smsAutofill() {
+  if (!("OTPCredential" in window)) return;
+  if (smsAbort) smsAbort.abort();
+  smsAbort = new AbortController();
+  navigator.credentials.get({ otp: { transport: ["sms"] }, signal: smsAbort.signal })
+    .then((cred) => {
+      if (cred && cred.code && !smsCode.hidden) {
+        smsCode.elements.code.value = cred.code;
+        smsCode.requestSubmit();
+      }
+    })
+    .catch(() => { /* typed by hand instead */ });
+}
+
+async function smsRequest() {
+  fail("");
+  const headers = {};
+  try {
+    const captcha = await getCaptchaToken("otp_request");
+    if (captcha) headers["X-Captcha-Token"] = captcha;
+  } catch (err) {
+    fail(err.message || t("js.captcha.incomplete"));
+    return;
+  }
+  const phone = smsPhone.elements.phone.value.trim();
+  const r = await post("/request-sms-otp", { phone }, headers);
+  if (r.status === 200 && r.body.otpId) {
+    smsOtpId = r.body.otpId;
+    smsPhone.hidden = true;
+    smsCode.hidden = false;
+    root.querySelector("#smsSent").textContent = fmt("js.sms.sent", { phone });
+    smsCode.elements.code.value = "";
+    smsCode.elements.code.focus();
+    smsAutofill();
+    return;
+  }
+  if (isCaptchaFailure(r)) return fail(t("js.captcha.checkFailed"));
+  if (r.status === 429) return fail(t("js.sms.tooMany"));
+  const phoneErr = r.status === 400 && r.body && r.body.data && r.body.data.phone;
+  if (phoneErr) return fail(t(phoneErr.code === "validation_sms_otp_region" ? "js.sms.regionRefused" : "js.sms.badNumber"));
+  fail(t("js.sms.sendFailed"));
+}
+
+smsPhone.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  smsRequest();
+});
+
+root.querySelector("#smsResend").addEventListener("click", () => smsRequest());
+
+root.querySelector("#smsChange").addEventListener("click", () => {
+  if (smsAbort) smsAbort.abort();
+  fail("");
+  smsOtpId = "";
+  smsCode.hidden = true;
+  smsPhone.hidden = false;
+  smsPhone.elements.phone.focus();
+});
+
+smsCode.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  fail("");
+  const r = await post("/auth-with-sms-otp", { otpId: smsOtpId, code: smsCode.elements.code.value.trim() });
+  if (r.status === 200 && r.body.token) {
+    if (smsAbort) smsAbort.abort();
+    return finish(r.body.token);
+  }
+  if (r.status === 401 && secondFactor(r.body)) return;
+  fail(r.status === 429 ? t("js.tooMany") : t("js.signin.codeRejected"));
+});
+
 passkeyBtn.addEventListener("click", async () => {
   fail("");
   const client = new PasskeysClient({ baseUrl: window.location.origin, collection, getCaptchaToken });
@@ -440,6 +520,16 @@ async function ssoReturn() {
     captchaCfg = methods.captcha || null;
     const passwordOn = !methods.password || methods.password.enabled !== false;
     pw.hidden = !passwordOn;
+    const smsOn = !!(methods.smsOtp && methods.smsOtp.enabled);
+    if (smsOn) {
+      smsBox.hidden = false;
+      root.querySelector("#smsOr").hidden = !passwordOn;
+      const hint = root.dataset.loginHint || "";
+      if (/^\+?[0-9][0-9 ().-]{6,}$/.test(hint)) {
+        smsPhone.elements.phone.value = hint;
+        if (passwordOn) pw.elements.identity.value = "";
+      }
+    }
     const oauthOn = renderOAuth(methods);
     if (window.PublicKeyCredential && methods.webauthn && methods.webauthn.enabled) {
       passkeyBox.hidden = false;
@@ -450,7 +540,7 @@ async function ssoReturn() {
         pw.querySelector("button").hidden = true;
       }
     }
-    if (pw.hidden && passkeyBox.hidden && !oauthOn) fail(t("js.oidc.noMethod"));
+    if (pw.hidden && passkeyBox.hidden && !oauthOn && !smsOn) fail(t("js.oidc.noMethod"));
   } catch (err) {
     pw.hidden = false;
   }

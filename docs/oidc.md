@@ -2,7 +2,7 @@
 
 Claviger can sign users in to other applications (Grafana, oauth2-proxy, Outline, your own apps) with
 OpenID Connect. Users sign in on a Claviger-hosted page with the same methods they use everywhere else:
-password, passkey, and an authenticator-app code where the account has one.
+password, passkey, a code by text message where the collection allows it, and an authenticator-app code where the account has one.
 
 It is built on [zitadel/oidc](https://github.com/zitadel/oidc) (`pkg/op`), with Claviger-owned storage,
 sign-in pages and key management. Design notes: `docs/spikes/71-oidc-provider.md`.
@@ -46,7 +46,7 @@ only a hash is stored. `POST /api/oidc/clients/{id}/secret` replaces it.
 | `public` | No secret (single-page and native apps). PKCE is always required for public clients. |
 | `redirectUris` | **Exact match**, no wildcards. `https` only; `http` only for `localhost`/`127.0.0.1`. Native apps may use a loopback URI (any port, RFC 8252) or a reverse-domain scheme. |
 | `postLogoutUris` | Allowed `post_logout_redirect_uri` values for RP-initiated logout. |
-| `scopes` | Allowed scopes. Empty means `openid profile email offline_access`. |
+| `scopes` | Allowed scopes. Empty means `openid profile email offline_access`. Add `phone` for the phone number claims ([sms-sign-in.md](sms-sign-in.md)). |
 | `firstParty` | Skips the consent screen. Leave it off for anything you do not run yourself. |
 | `requirePkce` | Defaults to on; confidential clients are asked for PKCE too (OAuth 2.1). |
 | `accessTokenType` | `jwt` (default, 5 minutes) or `opaque` (use introspection). |
@@ -324,8 +324,9 @@ failing is a `Warn`).
 | `name`, `preferred_username`, `updated_at` | With the `profile` scope, when the collection has `name` / `username` fields. |
 | `sid` | The Claviger session id (#93). Revoking the session ends the refresh chain. |
 | `auth_time` | When the user signed in. |
-| `acr` | `urn:claviger:acr:passkey` (fresh passkey assertion), `urn:claviger:acr:mfa` (TOTP or MFA completed), else `urn:claviger:acr:password`. Kept across refreshes. |
-| `amr` | `["hwk","user"]` for a passkey; `["pwd"]`; `["pwd","otp","mfa"]` for password plus authenticator app; `["pwd","mfa"]` for collection MFA; `["otp"]` for email OTP. |
+| `acr` | `urn:claviger:acr:passkey` (fresh passkey assertion), `urn:claviger:acr:mfa` (TOTP or MFA completed), `urn:claviger:acr:sms` (a code sent by text message), else `urn:claviger:acr:password`. Kept across refreshes. |
+| `amr` | `["hwk","user"]` for a passkey; `["pwd"]`; `["pwd","otp","mfa"]` for password plus authenticator app; `["pwd","mfa"]` for collection MFA; `["otp"]` for email OTP; `["sms"]` for a code sent by text message ([sms-sign-in.md](sms-sign-in.md)). |
+| `phone_number`, `phone_number_verified` | With the `phone` scope, for a collection that signs in by text message ([sms-sign-in.md](sms-sign-in.md)). |
 
 Access tokens are not revocable offline: a revoked session or ban stops refresh, userinfo and introspection at
 once, but a JWT already issued stays valid until its 5 minutes are up. Use an opaque token plus introspection
@@ -394,7 +395,7 @@ account, so every account of the browser signs out, and the redirect happens.
   pages only).
 - The device flow has no notification of the device when the person cancels (it polls and reads `access_denied`),
   and a confidential client must authenticate with HTTP Basic when it polls.
-- The hosted pages are localized like the other hosted pages ([localization.md](localization.md)). Email OTP is not offered on the hosted page.
+- The hosted pages are localized like the other hosted pages ([localization.md](localization.md)). Email OTP is not offered on the hosted page; a code by text message is ([sms-sign-in.md](sms-sign-in.md)).
 - The library logs through the process-global `slog` default (it ignores its `WithLogger` option), and the only
   way to route that into the application logger is to replace the global default, which would also capture every
   other package's `slog` output. Claviger does not do that: the library's lines (protocol errors such as a bad

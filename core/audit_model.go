@@ -74,6 +74,7 @@ var auditExcludedCollections = []string{
 	CollectionNameLegalHolds,        // #88: explicit gdpr_hold* entries (the reason stays out of the log)
 	CollectionNameErasureLog,        // #88: written by the erasure job; the gdpr_erase entry describes it
 	CollectionNameSSOFlows,          // #92: ephemeral sign-in state; the sso_login entries describe the outcome
+	CollectionNameSMSOTPs,           // #178: ephemeral text-message codes; the session and sms_signup entries describe the outcome
 	CheckinLogCollection,            // #82: the check-in log is its own append-only record; the session rows carry the audit entries
 }
 

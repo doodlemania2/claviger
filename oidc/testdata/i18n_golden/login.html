@@ -33,6 +33,20 @@
 <label>Code from your authenticator app, or a backup code<input name="code" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="status"></label>
 <button type="submit">Verify</button>
 </form>
+<div id="smsBox" hidden>
+<div class="or" id="smsOr"><span>or</span></div>
+<form id="smsPhone">
+<label>Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="status"></label>
+<button type="submit">Text me a code</button>
+</form>
+<form id="smsCode" hidden>
+<p id="smsSent" class="muted" role="status"></p>
+<label>Code from the text message<input name="code" inputmode="numeric" autocomplete="one-time-code" required aria-describedby="status"></label>
+<button type="submit">Verify</button>
+<button id="smsResend" type="button" class="secondary">Send a new code</button>
+<button id="smsChange" type="button" class="secondary">Use a different number</button>
+</form>
+</div>
 <div id="captchaBox" hidden></div>
 <div id="oauthBox" hidden>
 <div class="or"><span>or</span></div>

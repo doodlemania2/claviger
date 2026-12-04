@@ -1,6 +1,6 @@
 # SMS sender
 
-Claviger can send transactional text messages through a small provider interface (`tools/sms`). It is off by default. Features that need to text someone (for example delivering an account recovery link, #83) ask for the configured sender; nothing is sent unless one of them does, or a superuser uses the test button.
+Claviger can send transactional text messages through a small provider interface (`tools/sms`). It is off by default. Features that need to text someone (delivering an account recovery link, #83; [sign-in codes](sms-sign-in.md), #178) ask for the configured sender; nothing is sent unless one of them does, or a superuser uses the test button.
 
 Two providers are built in: **Twilio** and a **generic webhook**. Both use the standard library only, with no vendor SDK.
 

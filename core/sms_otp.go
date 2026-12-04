@@ -1,0 +1,244 @@
+package core
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+	"github.com/doodlemania2/claviger/tools/hook"
+	"github.com/doodlemania2/claviger/tools/sms"
+)
+
+// Fork-local (Claviger #178): sign in with a one-time code sent by text
+// message. The switch lives on the auth collection, so every property on a
+// shared instance decides for its own collection. The codes are kept in the
+// _smsOtps system collection (not upstream's _otps, whose rows need an existing
+// account: a code sent to a new number may create the account when it is used).
+
+const (
+	// CollectionNameSMSOTPs holds the outstanding text-message codes.
+	CollectionNameSMSOTPs = "_smsOtps"
+
+	// SessionAuthMethodSMS is the session auth method of a text-message code
+	// sign-in (OIDC amr "sms", RFC 8176).
+	SessionAuthMethodSMS = "sms"
+
+	// DefaultSMSOTPTemplate is the message when the collection sets none.
+	DefaultSMSOTPTemplate = "{OTP} is your {APP_NAME} sign-in code."
+
+	smsOTPMaxTemplate = 300
+)
+
+// SMSOTPConfig is the "smsOtp" auth collection option.
+type SMSOTPConfig struct {
+	Enabled bool `form:"enabled" json:"enabled"`
+
+	// PhoneField is the text field that holds the E.164 number. It must have a
+	// unique index: the number finds the account.
+	PhoneField string `form:"phoneField" json:"phoneField"`
+
+	// VerifiedField is an optional bool field. A successful code sign-in sets
+	// it, a change of the number clears it, and it becomes the
+	// phone_number_verified claim.
+	VerifiedField string `form:"verifiedField" json:"verifiedField,omitempty"`
+
+	// AllowedRegions are the ISO 3166 codes (for example "US") a code may be
+	// sent to. Within +1, US, CA and the other NANP regions are told apart by
+	// area code, so allowing US does not allow the Caribbean.
+	AllowedRegions []string `form:"allowedRegions" json:"allowedRegions"`
+
+	// SignUp lets an unknown number create an account when its code is used.
+	// It bypasses the collection's createRule: turning it on is the decision.
+	SignUp bool `form:"signUp" json:"signUp,omitempty"`
+
+	// Duration is how long a code is valid, in seconds (default 300).
+	Duration int64 `form:"duration" json:"duration,omitempty"`
+
+	// Length is the number of digits (default 6).
+	Length int `form:"length" json:"length,omitempty"`
+
+	// Template is the message text; {OTP} is required, {APP_NAME} optional.
+	Template string `form:"template" json:"template,omitempty"`
+}
+
+// CodeDuration returns the validity of a code in seconds.
+func (c SMSOTPConfig) CodeDuration() int64 {
+	if c.Duration <= 0 {
+		return 300
+	}
+	return c.Duration
+}
+
+// CodeLength returns the number of digits of a code.
+func (c SMSOTPConfig) CodeLength() int {
+	if c.Length <= 0 {
+		return 6
+	}
+	return c.Length
+}
+
+// MessageTemplate returns the template, or the default one.
+func (c SMSOTPConfig) MessageTemplate() string {
+	if strings.TrimSpace(c.Template) == "" {
+		return DefaultSMSOTPTemplate
+	}
+	return c.Template
+}
+
+// AllowsRegion reports whether region is in AllowedRegions (case-insensitive).
+func (c SMSOTPConfig) AllowsRegion(region string) bool {
+	if region == "" {
+		return false
+	}
+	return slices.ContainsFunc(c.AllowedRegions, func(r string) bool {
+		return strings.EqualFold(strings.TrimSpace(r), region)
+	})
+}
+
+// Validate checks the values that do not depend on the collection's fields.
+func (c SMSOTPConfig) Validate() error {
+	return validation.ValidateStruct(&c,
+		validation.Field(&c.PhoneField, validation.When(c.Enabled, validation.Required), validation.Length(0, 100)),
+		validation.Field(&c.AllowedRegions,
+			validation.When(c.Enabled, validation.Required),
+			validation.Each(validation.By(func(v any) error {
+				if s, _ := v.(string); !IsPhoneRegion(s) {
+					return errors.New("must be a supported ISO 3166 country code, for example US")
+				}
+				return nil
+			})),
+		),
+		validation.Field(&c.Duration, validation.When(c.Duration != 0, validation.Min(int64(60)), validation.Max(int64(1800)))),
+		validation.Field(&c.Length, validation.When(c.Length != 0, validation.Min(4), validation.Max(10))),
+		validation.Field(&c.Template, validation.Length(0, smsOTPMaxTemplate), validation.By(func(v any) error {
+			if s, _ := v.(string); strings.TrimSpace(s) != "" && !strings.Contains(s, "{OTP}") {
+				return errors.New("must contain {OTP}")
+			}
+			return nil
+		})),
+	)
+}
+
+// validateSMSOTP checks the option against the collection's own fields.
+func (o *collectionAuthOptions) validateSMSOTP(cv *collectionValidator) error {
+	c := o.SMSOTP
+	if !c.Enabled || cv.new == nil {
+		return nil
+	}
+
+	fail := func(field, code, msg string) error {
+		return validation.Errors{"smsOtp": validation.Errors{field: validation.NewError(code, msg)}}
+	}
+
+	phone, ok := cv.new.Fields.GetByName(c.PhoneField).(*TextField)
+	if !ok || phone == nil {
+		return fail("phoneField", "validation_sms_otp_phone_field", "Must be the name of a text field of the collection.")
+	}
+
+	if !smsOTPHasUniqueIndex(cv.new, c.PhoneField) {
+		return fail("phoneField", "validation_sms_otp_phone_unique",
+			"The phone field needs a unique index (one account per number).")
+	}
+
+	if c.VerifiedField != "" {
+		if f, ok := cv.new.Fields.GetByName(c.VerifiedField).(*BoolField); !ok || f == nil {
+			return fail("verifiedField", "validation_sms_otp_verified_field", "Must be the name of a bool field of the collection.")
+		}
+	}
+
+	if c.SignUp {
+		if f, ok := cv.new.Fields.GetByName(FieldNameEmail).(*EmailField); ok && f != nil && f.Required {
+			return fail("signUp", "validation_sms_otp_signup_email",
+				"Sign-up by phone creates accounts without an email address, so the email field must not be required.")
+		}
+	}
+
+	return nil
+}
+
+func smsOTPHasUniqueIndex(c *Collection, field string) bool {
+	for _, idx := range c.Indexes {
+		if indexIsUniqueOnColumn(idx, field) {
+			return true
+		}
+	}
+	return false
+}
+
+// indexIsUniqueOnColumn reports whether a CREATE INDEX statement is a unique
+// index on exactly that one column (with or without quoting, any collation).
+func indexIsUniqueOnColumn(idx, column string) bool {
+	s := strings.ToUpper(strings.Join(strings.Fields(idx), " "))
+	if !strings.HasPrefix(s, "CREATE UNIQUE INDEX") {
+		return false
+	}
+
+	open := strings.Index(idx, "(")
+	end := strings.LastIndex(idx, ")")
+	if open < 0 || end <= open {
+		return false
+	}
+
+	cols := strings.Split(idx[open+1:end], ",")
+	if len(cols) != 1 {
+		return false
+	}
+
+	name := strings.Fields(strings.TrimSpace(cols[0]))
+	if len(name) == 0 {
+		return false
+	}
+
+	return strings.Trim(name[0], "`\"[]") == column
+}
+
+// registerSMSOTPHooks clears the verified flag when the number changes
+// (unless the same save sets the flag on purpose) and drops the codes of a
+// deleted account.
+func (app *BaseApp) registerSMSOTPHooks() {
+	app.OnRecordUpdate().Bind(&hook.Handler[*RecordEvent]{
+		Id: "__clavigerSMSOTPVerified__",
+		Func: func(e *RecordEvent) error {
+			col := e.Record.Collection()
+			if col == nil || !col.IsAuth() {
+				return e.Next()
+			}
+
+			c := col.SMSOTP
+			if c.PhoneField == "" || c.VerifiedField == "" {
+				return e.Next()
+			}
+
+			original := e.Record.Original()
+			if original.GetString(c.PhoneField) != e.Record.GetString(c.PhoneField) &&
+				original.GetBool(c.VerifiedField) == e.Record.GetBool(c.VerifiedField) {
+				e.Record.Set(c.VerifiedField, false)
+			}
+
+			return e.Next()
+		},
+		Priority: -99,
+	})
+
+	app.OnRecordAfterDeleteSuccess().Bind(&hook.Handler[*RecordEvent]{
+		Id: "__clavigerSMSOTPCleanup__",
+		Func: func(e *RecordEvent) error {
+			if col := e.Record.Collection(); col != nil && col.IsAuth() && col.SMSOTP.PhoneField != "" {
+				_, _ = e.App.NonconcurrentDB().Delete(CollectionNameSMSOTPs, dbx.HashExp{
+					"collectionRef": col.Id, "recordRef": e.Record.Id,
+				}).Execute()
+			}
+
+			return e.Next()
+		},
+		Priority: 99,
+	})
+}
+
+// SignInSMSSender returns the sender for sign-in codes: the configured one,
+// or a test's fake from [SMSSenderStoreKey], like [RecoverySMSSender].
+func SignInSMSSender(app App) (sms.Sender, error) {
+	return RecoverySMSSender(app)
+}

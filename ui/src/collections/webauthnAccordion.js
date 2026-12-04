@@ -20,7 +20,8 @@ export function webauthnAccordion(collection) {
                 !!collection.webauthn?.enabled &&
                 !collection.passwordAuth?.enabled &&
                 !collection.oauth2?.enabled &&
-                !collection.otp?.enabled
+                !collection.otp?.enabled &&
+                !collection.smsOtp?.enabled
             );
         },
     });

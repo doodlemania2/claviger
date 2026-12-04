@@ -7,11 +7,11 @@ import (
 // IsPasskeyOnly reports whether WebAuthn/passkeys is the only sign-in method
 // the auth options enable (no password, OAuth2 or OTP).
 func (o *collectionAuthOptions) IsPasskeyOnly() bool {
-	return o.WebAuthn.Enabled && !o.PasswordAuth.Enabled && !o.OAuth2.Enabled && !o.OTP.Enabled
+	return o.WebAuthn.Enabled && !o.PasswordAuth.Enabled && !o.OAuth2.Enabled && !o.OTP.Enabled && !o.SMSOTP.Enabled
 }
 
 func (o *collectionAuthOptions) hasSignInMethod() bool {
-	return o.PasswordAuth.Enabled || o.OAuth2.Enabled || o.OTP.Enabled || o.WebAuthn.Enabled
+	return o.PasswordAuth.Enabled || o.OAuth2.Enabled || o.OTP.Enabled || o.WebAuthn.Enabled || o.SMSOTP.Enabled
 }
 
 // validateSignInMethods guards two things:
