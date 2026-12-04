@@ -62,6 +62,15 @@ type providerInfo struct {
 	CodeChallengeMethod string `json:"codeChallengeMethod"`
 }
 
+// smsOTPResponse describes sign-in by text message (#178).
+type smsOTPResponse struct {
+	Enabled  bool     `json:"enabled"`
+	Regions  []string `json:"regions"`
+	Duration int64    `json:"duration"`
+	Length   int      `json:"length"`
+	SignUp   bool     `json:"signUp"`
+}
+
 type authMethodsResponse struct {
 	Password passwordResponse `json:"password"`
 	OAuth2   oauth2Response   `json:"oauth2"`
@@ -71,6 +80,9 @@ type authMethodsResponse struct {
 
 	// Captcha is present only when an action requires a captcha (#91).
 	Captcha *captchaInfo `json:"captcha,omitempty"`
+
+	// SMSOTP is present only when sign-in by text message is on (#178).
+	SMSOTP *smsOTPResponse `json:"smsOtp,omitempty"`
 
 	// legacy fields
 	// @todo remove after dropping v0.22 support
@@ -123,6 +135,16 @@ func recordAuthMethods(e *core.RequestEvent) error {
 	}
 
 	result.Captcha = publicCaptchaInfo(e.App)
+
+	if collection.SMSOTP.Enabled {
+		result.SMSOTP = &smsOTPResponse{
+			Enabled:  true,
+			Regions:  collection.SMSOTP.AllowedRegions,
+			Duration: collection.SMSOTP.CodeDuration(),
+			Length:   collection.SMSOTP.CodeLength(),
+			SignUp:   collection.SMSOTP.SignUp,
+		}
+	}
 
 	if collection.PasswordAuth.Enabled {
 		result.Password.Enabled = true

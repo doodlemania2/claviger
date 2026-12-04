@@ -1615,6 +1615,7 @@ func (app *BaseApp) registerBaseHooks() {
 	app.registerFieldEncryptionHooks() // fork-local (#75)
 	app.registerOrgHooks()             // fork-local (#79a)
 	app.registerInvitationHooks()      // fork-local (#79b)
+	app.registerSMSOTPHooks()          // fork-local (#178)
 	app.registerDataMapHooks()         // fork-local (#88)
 	app.registerCredentialHooks()      // fork-local (#81)
 	app.registerHouseholdHooks()       // fork-local (#80)

@@ -148,3 +148,89 @@ func NormalizePhoneRegion(s, region string) string {
 
 	return out
 }
+
+// ---- region of an E.164 number (Claviger #178) ------------------------------
+//
+// The +1 group shares one calling code, so the area code tells the region
+// apart. Anything not listed below is a US area code. Service codes that can
+// cost money or reach no person (toll-free, 900 premium, personal 5XX,
+// government 710) belong to no region, so no allowlist admits them. That is
+// what keeps a "US only" text-message sign-in away from Caribbean and premium
+// numbers, the usual SMS pumping (toll fraud) targets.
+
+var nanpAreaRegions = func() map[string]string {
+	m := map[string]string{
+		// Caribbean, Atlantic and Pacific NANP members and US territories
+		"242": "BS", "246": "BB", "264": "AI", "268": "AG", "284": "VG", "340": "VI",
+		"345": "KY", "441": "BM", "473": "GD", "649": "TC", "658": "JM", "876": "JM",
+		"664": "MS", "670": "MP", "671": "GU", "684": "AS", "721": "SX", "758": "LC",
+		"767": "DM", "784": "VC", "787": "PR", "939": "PR", "809": "DO", "829": "DO",
+		"849": "DO", "868": "TT", "869": "KN",
+	}
+
+	for _, ac := range []string{
+		"204", "226", "236", "249", "250", "257", "263", "289", "306", "343", "354", "365", "367",
+		"368", "382", "387", "403", "416", "418", "428", "431", "437", "438", "450", "460", "468",
+		"474", "506", "514", "519", "548", "579", "581", "584", "587", "604", "613", "639", "647",
+		"672", "683", "705", "709", "742", "753", "778", "780", "782", "807", "819", "825", "867",
+		"873", "879", "902", "905", "942",
+	} {
+		m[ac] = "CA"
+	}
+
+	// no region: toll-free, premium, non-geographic and service codes
+	for _, ac := range []string{
+		"800", "833", "844", "855", "866", "877", "888", "822", "880", "881", "882", "883", "884",
+		"885", "886", "887", "889", "900", "976", "500", "521", "522", "523", "524", "525", "526",
+		"527", "528", "529", "532", "533", "535", "538", "542", "543", "544", "545", "546", "547",
+		"549", "550", "552", "553", "554", "556", "558", "566", "569", "577", "578", "588", "589",
+		"600", "622", "700", "710", "456", "555", "950", "958", "959",
+	} {
+		m[ac] = ""
+	}
+
+	return m
+}()
+
+// PhoneRegionOf returns the ISO 3166 region of an E.164 number among the
+// supported regions, or "" when it is not one of them (or is a +1 service
+// number). Only the country calling code (and the +1 area code) is read.
+func PhoneRegionOf(e164 string) string {
+	if !strings.HasPrefix(e164, "+") || !phoneDigitsOnly(e164[1:]) {
+		return ""
+	}
+
+	digits := e164[1:]
+
+	if strings.HasPrefix(digits, "1") {
+		national := digits[1:]
+		if len(national) != 10 || national[0] < '2' || national[3] < '2' {
+			return ""
+		}
+
+		if r, ok := nanpAreaRegions[national[:3]]; ok {
+			return r
+		}
+
+		// an N11 code (211, 311, ... 911) is not an area code
+		if national[1] == '1' && national[2] == '1' {
+			return ""
+		}
+
+		return "US"
+	}
+
+	// the longest calling code that matches wins (+353 before +35)
+	best := ""
+	bestLen := 0
+	for region, r := range phoneRegions {
+		if r.nanp {
+			continue
+		}
+		if strings.HasPrefix(digits, r.code) && len(r.code) > bestLen {
+			best, bestLen = region, len(r.code)
+		}
+	}
+
+	return best
+}

@@ -141,7 +141,7 @@ func (m *module) ready() (http.Handler, string) {
 		AuthMethodPost:           true,
 		GrantTypeRefreshToken:    true,
 		SupportedClaims:          SupportedClaims,
-		SupportedScopes:          []string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail, oidc.ScopeOfflineAccess, ScopeOrgs},
+		SupportedScopes:          []string{oidc.ScopeOpenID, oidc.ScopeProfile, oidc.ScopeEmail, oidc.ScopePhone, oidc.ScopeOfflineAccess, ScopeOrgs},
 		DeviceAuthorization: op.DeviceAuthorizationConfig{
 			Lifetime:     deviceLifetime,
 			PollInterval: devicePollInterval,

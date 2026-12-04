@@ -16,6 +16,8 @@ const (
 	ACRPassword = "urn:claviger:acr:password"
 	ACRMFA      = "urn:claviger:acr:mfa"
 	ACRPasskey  = "urn:claviger:acr:passkey"
+	// ACRSMS is a sign-in with a code sent by text message (#178).
+	ACRSMS = "urn:claviger:acr:sms"
 
 	claimCollection = "collection"
 	claimSid        = "sid"
@@ -26,6 +28,7 @@ const (
 var SupportedClaims = []string{
 	"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "azp", "at_hash", "c_hash",
 	claimCollection, "email", "email_verified", "name", "preferred_username", "updated_at",
+	"phone_number", "phone_number_verified",
 }
 
 // accountOf loads the end user behind a grant.
@@ -58,6 +61,16 @@ func (s *Store) fillUserInfo(ui *oidc.UserInfo, rec *core.Record, scopes []strin
 	if has(oidc.ScopeEmail) {
 		ui.Email = rec.Email()
 		ui.EmailVerified = oidc.Bool(rec.Verified())
+	}
+
+	// fork-local (#178): the number the collection signs in by text message
+	if has(oidc.ScopePhone) {
+		if c := rec.Collection().SMSOTP; c.PhoneField != "" {
+			if phone := rec.GetString(c.PhoneField); phone != "" {
+				ui.PhoneNumber = phone
+				ui.PhoneNumberVerified = oidc.Bool(c.VerifiedField != "" && rec.GetBool(c.VerifiedField))
+			}
+		}
 	}
 
 	if has(oidc.ScopeProfile) {

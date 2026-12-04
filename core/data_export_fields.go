@@ -98,7 +98,9 @@ var builtinDataExport = map[string]dataExportSpec{
 	// #82: the kiosks the admin registered or revoked; never the token hash
 	// #92: in-progress inbound SSO sign-in state; existence and dates only, never the hashes or the verifier.
 	CollectionNameSSOFlows: {Fields: []string{"id", "phase", "expires", "created"}},
-	CollectionNameKiosks:   {Fields: []string{"id", "org", "name", "status", "registeredBy", "revokedBy", "revokedAt", "created"}},
+	// #178: outstanding text-message codes; the number and dates, never the code hash.
+	CollectionNameSMSOTPs: {Fields: []string{"id", "phone", "expires", "created"}},
+	CollectionNameKiosks:  {Fields: []string{"id", "org", "name", "status", "registeredBy", "revokedBy", "revokedAt", "created"}},
 	// #88 88-2: the whole evidence trail of the person, including the text
 	// they were shown; no secrets. Purposes are not about a person (none).
 	CollectionNameConsents: {Fields: []string{

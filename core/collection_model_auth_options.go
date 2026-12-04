@@ -145,6 +145,10 @@ type collectionAuthOptions struct {
 	// WebAuthn defines options related to the WebAuthn/Passkey authentication.
 	WebAuthn WebAuthnConfig `form:"webauthn" json:"webauthn"`
 
+	// SMSOTP is the fork-local text-message code sign-in (Claviger #178).
+	// omitzero: collections without it serialize exactly as before.
+	SMSOTP SMSOTPConfig `form:"smsOtp" json:"smsOtp,omitzero"`
+
 	// Various token configurations
 	// ---
 	AuthToken          TokenConfig `form:"authToken" json:"authToken"`
@@ -180,6 +184,7 @@ func (o *collectionAuthOptions) validate(cv *collectionValidator) error {
 		validation.Field(&o.OAuth2),
 		validation.Field(&o.OTP),
 		validation.Field(&o.WebAuthn),
+		validation.Field(&o.SMSOTP),
 		validation.Field(&o.MFA),
 		validation.Field(&o.AuthToken),
 		validation.Field(&o.PasswordResetToken),
@@ -200,6 +205,10 @@ func (o *collectionAuthOptions) validate(cv *collectionValidator) error {
 		return err
 	}
 
+	if err := o.validateSMSOTP(cv); err != nil {
+		return err
+	}
+
 	if o.MFA.Enabled {
 		// if MFA is enabled require at least 2 auth methods
 		//
@@ -216,6 +225,9 @@ func (o *collectionAuthOptions) validate(cv *collectionValidator) error {
 			authsEnabled++
 		}
 		if o.WebAuthn.Enabled {
+			authsEnabled++
+		}
+		if o.SMSOTP.Enabled {
 			authsEnabled++
 		}
 		if authsEnabled < 2 {
