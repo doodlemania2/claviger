@@ -17,10 +17,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Runners: trusted runs (pushes, workflow_dispatch, PRs from branches of this repo) use
-# our k3s pool. A PR from a fork runs code we have not reviewed, so it never reaches our
-# runners, which sit inside our network: it runs on GitHub-hosted runners instead.
-# Outside contributors' runs also need approval first (repo setting).
+# Runners: this repo is public, so every job runs on GitHub-hosted runners. The older jobs read
+# vars.RUNNER_LIGHT (set to ubuntu-latest); PRs from forks always get ubuntu-latest. The quality-gate jobs
+# (#191) name ubuntu-latest directly. Outside contributors' runs also need approval first (repo setting).
 
 jobs:
   # The SQLite suites, as three parallel shards. The apis package alone ran 26-36 minutes on the
@@ -53,15 +52,32 @@ jobs:
 
       - name: Run apis tests (${{ matrix.shard.id }})
         if: matrix.shard.id != 'rest'
-        run: go test -timeout 45m ./apis -run '${{ matrix.shard.run }}' -v --cover
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        # The coverage profile and the -v log feed the gates below and the coverage job (#191).
+        run: go test -timeout 45m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
 
       - name: Run the other packages
         if: matrix.shard.id == 'rest'
-        run: go test -timeout 40m $(go list ./... | grep -v '/apis$') -v --cover
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -timeout 40m $(go list ./... | grep -v '/apis$') -v -coverprofile=cover-rest.out | tee test-rest.log
 
       - name: Run KMS key source tests (AWS KMS and Google Cloud KMS build tags)
         if: matrix.shard.id == 'rest'
-        run: go test -tags kms_aws,kms_gcp -count=1 ./tools/keys/...
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -tags kms_aws,kms_gcp -count=1 ./tools/keys/... -v -coverprofile=cover-kms.out | tee test-kms.log
+
+      # A green run that ran no tests is a failure (fleet quality standard, section 1).
+      - name: Tests ran
+        run: go run ./scripts/ci/testsran test-*.log
+
+      - name: Keep the coverage profiles for the coverage job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard.id }}
+          path: cover-*.out
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Run linter
         if: matrix.shard.id == 'rest'
@@ -189,10 +205,6 @@ jobs:
         if: matrix.shard.id == 'rest'
         run: scripts/test_migrate_db_smoke.sh
 
-  # Browser end-to-end tests (e2e/): the admin UI and the hosted pages (/passkeys, /oidc/*,
-  # /orgs/*) driven in Chromium against a real binary. Master pushes and manual runs only:
-  # never on a PR (a PR does not need ~10 minutes of browser time per push).
-  #
   # ui/dist is committed, and release.yaml rebuilds it exactly like this before GoReleaser,
   # whose dirty-tree check then refuses a stale dist (v1.0.0, #173). Catch that here instead.
   ui-dist:
@@ -220,13 +232,21 @@ jobs:
             exit 1
           fi
 
+  # Browser end-to-end tests (e2e/): the admin UI and the hosted pages (/passkeys, /oidc/*,
+  # /orgs/*) driven in Chromium against a real binary. Runs on pushes, manual runs and every PR (#190).
+  #
   # The Playwright version is pinned in e2e/package.json; `playwright install` fetches the
   # matching Chromium build (about 150 MB), so a runner that cannot reach the Playwright CDN
   # fails here with the download error.
   e2e:
-    if: github.event_name != 'pull_request'
+    # On every PR too (#190): the job only ran on master pushes, so a runner image change broke it for four
+    # merges while every PR stayed green. Pinned to ubuntu-24.04, the newest image Playwright 1.58.2 has a
+    # Chromium build for; move both together.
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci')
     timeout-minutes: 30
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -388,14 +408,221 @@ jobs:
           docker rm -f pb-old pb-new
           docker volume rm pb-handover-test
 
+  # Fleet quality standard (#191), applied to the code this fork owns (.github/owned-paths.json), never to
+  # upstream PocketBase's. Gate tools live in scripts/ci and each has tests that prove it can go red.
+
+  # Coverage floors on owned code (.github/coverage-floors.json: they only rise), and on PRs 85% of the changed
+  # statements. Reads the profiles the test shards upload.
+  coverage:
+    needs: test
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: cov
+          merge-multiple: true
+
+      - name: Coverage floors on fork-owned code
+        run: go run ./scripts/ci/coverfloor $(for f in cov/*.out; do printf -- '-profile %s ' "$f"; done)
+
+      - name: Floors only rise
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if git cat-file -e "$BASE:.github/coverage-floors.json" 2>/dev/null; then
+            git show "$BASE:.github/coverage-floors.json" > "$RUNNER_TEMP/base-floors.json"
+            go run ./scripts/ci/coverfloor lowered --base "$RUNNER_TEMP/base-floors.json" --head .github/coverage-floors.json
+          else
+            go run ./scripts/ci/coverfloor lowered --base "$RUNNER_TEMP/none.json" --head .github/coverage-floors.json
+          fi
+
+      - name: Changed-line coverage (85% of changed statements)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          # The sync/ exemption (upstream merges) is for branches of this repo only: a fork can name its branch anything.
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          skip=()
+          if [ "$SAME_REPO" = true ]; then skip=(-skip-branch-prefix sync/); fi
+          profiles=()
+          for f in cov/*.out; do profiles+=(-profile "$f"); done
+          go run ./scripts/ci/changedlines -base "$BASE" -min 85 "${skip[@]}" "${profiles[@]}"
+
+      # After a merge: say when a run beat the record. The raise rides the next real change (never its own PR).
+      - name: Is the floor record behind?
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        run: |
+          cp .github/coverage-floors.json "$RUNNER_TEMP/floors.json"
+          go run ./scripts/ci/coverfloor --write -floors "$RUNNER_TEMP/floors.json" $(for f in cov/*.out; do printf -- '-profile %s ' "$f"; done) >/dev/null
+          if ! diff -q .github/coverage-floors.json "$RUNNER_TEMP/floors.json" >/dev/null; then
+            echo "::notice::Coverage beat the floor record. Run coverfloor --write with this run's profiles in your next change."
+            diff .github/coverage-floors.json "$RUNNER_TEMP/floors.json" || true
+          fi
+
+  # Owned-code checks that need no test run: the owned list is current for new files (changedlines checks that on
+  # PRs), size and complexity caps with a grandfather list that only shrinks, and committed personal data.
+  owned-checks:
+    name: owned code (caps, PII)
+    timeout-minutes: 10
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Size and complexity caps (function 80 lines, complexity 10, file 500 lines)
+        run: go run ./scripts/ci/lintcaps -owned .github/owned-paths.json -grandfather .github/lint-grandfather.json
+
+      - name: Committed personal data
+        run: go run ./scripts/ci/piiscan -allow .github/pii-allowlist.json -owned .github/owned-paths.json
+
+      # The escape lists only shrink: no new grandfathered offenders, PII allowlist entries or gitleaks ignores.
+      # A sync/ branch of this repo (an upstream merge) is exempt; a fork's branch name never is.
+      - name: Escape lists only shrink
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == sync/* ]]; then
+            echo "sync/ branch of this repository: escape lists not compared."
+            exit 0
+          fi
+          check() { # kind path
+            local base
+            base="$RUNNER_TEMP/base-$(basename "$2")"
+            rm -f "$base"
+            git show "$BASE:$2" > "$base" 2>/dev/null || rm -f "$base"
+            go run ./scripts/ci/shrink -kind "$1" -base "$base" -head "$2"
+          }
+          check grandfather .github/lint-grandfather.json
+          check pii .github/pii-allowlist.json
+          check lines .gitleaksignore
+
+  # Secrets, SAST and dependency audit. Secrets and Semgrep look at what the change adds; the weekly full scans
+  # are in security-weekly.yml.
+  security:
+    timeout-minutes: 20
+    if: >-
+      github.event.pull_request.user.login != 'dependabot[bot]' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci')
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      SEMGREP_VERSION: 1.188.0
+      GOVULNCHECK_VERSION: v1.10.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # govulncheck needs a toolchain with the fixed standard library
+          go-version: '>=1.27.4'
+          check-latest: true
+
+      - name: Work out the range this run adds
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then range="origin/$BASE_REF..HEAD"
+          elif [ -n "$BEFORE" ] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE" 2>/dev/null; then range="$BEFORE..HEAD"
+          else range="HEAD~1..HEAD"; fi
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+          base=${range%%..*}
+          git diff --name-only --diff-filter=ACMR "$base...HEAD" -- '*.go' > "$RUNNER_TEMP/changed-all.txt"
+          grep -v '_test\.go$' "$RUNNER_TEMP/changed-all.txt" > "$RUNNER_TEMP/changed-go.txt" || true
+          echo "Range $range; $(wc -l < "$RUNNER_TEMP/changed-go.txt") changed non-test Go file(s)."
+
+      - name: Secret scan (gitleaks, the commits this run adds)
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+        run: |
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git --config .github/gitleaks-pr.toml --log-opts="$RANGE" --redact --no-banner --exit-code 1 .
+
+      - name: Semgrep p/golang on the changed Go files (blocks on ERROR)
+        run: |
+          if [ ! -s "$RUNNER_TEMP/changed-go.txt" ]; then echo "No changed Go files."; exit 0; fi
+          pipx install "semgrep==${SEMGREP_VERSION}"
+          xargs semgrep scan --config p/golang --metrics=off --severity ERROR --error --quiet < "$RUNNER_TEMP/changed-go.txt"
+          echo "Advisory findings below ERROR:"
+          xargs semgrep scan --config p/golang --metrics=off --severity WARNING --quiet < "$RUNNER_TEMP/changed-go.txt" || true
+
+      - name: Go vulnerabilities (govulncheck, code that is actually called)
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+      - name: npm audit, high and critical (admin UI and e2e lockfiles)
+        run: |
+          (cd ui && npm audit --audit-level=high)
+          (cd e2e && npm audit --audit-level=high)
+
+      # Report only: it also fails on moderate advisories, which the standard does not block on. The blocking
+      # dependency gates are govulncheck and npm audit above.
+      - name: OSV-Scanner (report only)
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=go.mod
+            --lockfile=ui/package-lock.json
+            --lockfile=e2e/package-lock.json
+
+  # The one required check: every needed job succeeded. A skipped needed job counts as a failure.
+  ci-ok:
+    name: ci-ok
+    if: >-
+      always() && (github.event.pull_request.user.login != 'dependabot[bot]' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci'))
+    needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json,sys
+          bad={k:v["result"] for k,v in json.load(sys.stdin).items() if v["result"]!="success"}
+          print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
+          sys.exit(1 if bad else 0)'
+
   # Master is the one trunk and the source of deploy/azure: a red push
   # there means the next sync or deploy starts broken. PR failures already show on the
   # PR, so only push events notify.
   notify-failure:
-    # Push events only, so always trusted.
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [test, docker-build]
+    needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
     if: >-
       always() && github.event_name == 'push' && contains(needs.*.result, 'failure') &&
       (github.event.pull_request.user.login != 'dependabot[bot]' ||

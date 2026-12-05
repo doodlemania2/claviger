@@ -217,8 +217,7 @@ func (m *module) bindPages(se *core.ServeEvent) {
 
 	se.Router.GET(mountPath+"/assets/accent.css", m.serveAccent)
 	se.Router.GET(mountPath+"/assets/brand/{name}", serveBrandSVG)
-	// One route per embedded asset, from the same map the pages' versioned URLs
-	// come from, so the two cannot drift.
+	// One route per asset, from the map the pages' versioned URLs use.
 	for name, body := range assetBodies {
 		se.Router.GET(mountPath+"/assets/"+name, asset(assetContentType(name), body))
 	}

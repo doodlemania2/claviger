@@ -1,0 +1,29 @@
+# Config for the WEEKLY whole-tree gitleaks scan (security-weekly.yml passes it with --config). The per-PR scan
+# of the commits a change adds uses the narrower .github/gitleaks-pr.toml (test files and the built UI bundle
+# only). This file also quiets the e2e scenes, docs and deploy-template placeholders in the existing tree.
+title = "claviger weekly"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test files, fixtures and walkthrough scenes: tokens and keys made for tests"
+paths = [
+  '''_test\.go$''',
+  '''(^|/)testdata/''',
+  '''^tests/data/''',
+  '''^e2e/''',
+  '''^scripts/test_[^/]+\.sh$''',
+]
+
+[[allowlists]]
+description = "API docs examples in the admin UI and docs (placeholder tokens in sample curl commands)"
+paths = [
+  '''^ui/src/apiPreview/''',
+  '''^ui/dist/assets/''',
+  '''^docs/''',
+]
+
+[[allowlists]]
+description = "Documented placeholders in deploy templates"
+regexes = ['''REPLACE_WITH_[A-Z0-9_]+''']

@@ -1,0 +1,22 @@
+# gitleaks config for the per-PR scan (test.yml, security job).
+# The weekly full-history scan uses gitleaks-weekly.toml and is unchanged.
+#
+# Keep the default ruleset and skip only paths that legitimately hold
+# token-shaped strings: upstream test JWTs, Go test fixtures, test data, and the
+# rebuilt admin UI bundle and its docs samples. e2e/, docs/ and scripts/ are
+# deliberately NOT allowlisted here.
+
+title = "claviger per-PR gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "test fixtures, test data, rebuilt UI bundle and API preview samples"
+paths = [
+  '''_test\.go$''',
+  '''(^|/)testdata/''',
+  '''^tests/data/''',
+  '''^ui/dist/assets/''',
+  '''^ui/src/apiPreview/''',
+]

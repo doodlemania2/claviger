@@ -21,7 +21,7 @@ import (
 func TestE164AndMask(t *testing.T) {
 	t.Parallel()
 
-	for _, ok := range []string{"+14155550123", "+442071838750", "+1234567"} {
+	for _, ok := range []string{"+14155550123", "+442079460123", "+1234567"} {
 		if !sms.IsE164(ok) || sms.ValidateE164(ok) != nil {
 			t.Errorf("%q should be valid", ok)
 		}

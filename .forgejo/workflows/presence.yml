@@ -1,0 +1,30 @@
+# Fleet presence (#134, #192): on every push to master, tell the Claviger site which features the push touched
+# (presence/features.json `sources`), so the marketing and docs pages rebuild.
+#
+# This file runs only on the repo's Forgejo pull mirror. GitHub ignores .forgejo/, and Forgejo runs only
+# .forgejo/workflows/ when that folder exists, so the mirror runs this and release-signals.yml and none of the
+# GitHub CI. The site repo is on Forgejo, which GitHub-hosted runners cannot reach, and a Forgejo token must
+# never be stored on GitHub: SOCIALS_TOKEN is a secret on the mirror only.
+name: presence
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: presence
+  cancel-in-progress: false
+
+jobs:
+  presence:
+    uses: doodlemania2/fleet-presence-dispatch/.github/workflows/presence-dispatch.yml@03a6a8ce5653d26611b84e8a643a55ebbd5fbf2e # main 2026-12-05
+    with:
+      property: claviger
+      targets: '["doodlemania2/claviger-site"]'
+      runner: tdp-linux
+      kit_ref: 03a6a8ce5653d26611b84e8a643a55ebbd5fbf2e
+    secrets:
+      site_dispatch_token: ${{ secrets.SOCIALS_TOKEN }}
