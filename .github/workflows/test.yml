@@ -224,9 +224,14 @@ jobs:
   # matching Chromium build (about 150 MB), so a runner that cannot reach the Playwright CDN
   # fails here with the download error.
   e2e:
-    if: github.event_name != 'pull_request'
+    # On every PR too (#190): the job only ran on master pushes, so a runner image change broke it for four
+    # merges while every PR stayed green. Pinned to ubuntu-24.04, the newest image Playwright 1.58.2 has a
+    # Chromium build for; move both together.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.user.login != 'dependabot[bot]'
     timeout-minutes: 30
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
