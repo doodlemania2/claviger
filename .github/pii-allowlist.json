@@ -14,6 +14,11 @@
       "pattern": "claviger@p\\.iam\\.gserviceaccount\\.com",
       "reason": "Fake GCP service account for project 'p' served by the in-process fake KMS in tools/keys/gcpkmstest; no such project exists",
       "file": "tools/keys/gcpkmstest/*"
+    },
+    {
+      "pattern": "\\+442079460\\d{3}",
+      "reason": "Ofcom's range for drama and fiction (+44 20 7946 0000 to 0999), never assigned to a person; a valid-format UK case in the sms tests",
+      "file": "tools/sms/*"
     }
   ]
 }
