@@ -50,6 +50,11 @@ func oauth2RedirectHandler(e *core.RequestEvent) error {
 		return oauth2FailureRedirect(e)
 	}
 
+	// fork-local (#186): a hosted page's same-window sign-in (oauth2_same_window.go)
+	if strings.HasPrefix(data.State, oauth2SameWindowStatePrefix) {
+		return oauth2SameWindowRedirect(e, data)
+	}
+
 	client, err := e.App.SubscriptionsBroker().ClientById(data.State)
 	if err != nil || client.IsDiscarded() || !client.HasSubscription(oauth2SubscriptionTopic) {
 		// several replicas (#106 M7): the realtime connection may be on another one.

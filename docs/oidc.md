@@ -72,14 +72,38 @@ the vendor survey are in [docs/sso](sso/README.md). **None of the guides has bee
 
 When the client's auth collection has OAuth2 enabled, the hosted sign-in page shows one "Continue with
 <provider>" button per configured provider (Microsoft, Google, a generic OpenID Connect provider, and the
-rest), next to the password form and the passkey button. The button opens the provider's sign-in in a pop-up
-and exchanges the result for the same Claviger token as the other methods, so second factors, bans, org
-membership and consent behave exactly as for a password sign-in.
+rest), next to the password form and the passkey button. The button takes the same window to the provider
+and back (no pop-up), then exchanges the result for the same Claviger token as the other methods, so second
+factors, bans, org membership and consent behave exactly as for a password sign-in. Working in one window is
+what lets a native app sign in through the system's auth session (iOS `ASWebAuthenticationSession`, Android
+Custom Tabs), which has no second window.
 
 Set it up on the auth collection (Collections, Options, OAuth2) and register
 `<application URL>/api/oauth2-redirect` as the redirect URI at the provider. Nothing is shown when OAuth2 is
-off or no provider is configured. If the browser blocks the pop-up, the page says so; it must be opened
-from the click, so allow pop-ups for the site.
+off or no provider is configured.
+
+How the round trip is protected: before leaving, the page registers the attempt with
+`POST /api/oauth2-same-window/start` (JSON only: collection, provider, PKCE verifier, the hosted page to come
+back to, which must be `/oidc/login` or `/oidc/device/verify`, and, when connecting a provider, the account's
+token, which must be a live sign-in of that collection). The server keeps it in memory under a random state
+starting with `clvsw_` (at most 20 live attempts per IP; a 21st replaces that IP's oldest unanswered one if it
+is at least a minute old, and is refused otherwise; behind a proxy, set the trusted proxy headers so that each
+person has their own IP here),
+and ties it to the browser with an HttpOnly, SameSite=Lax cookie per attempt (`__Host-claviger_oauth2b_<id>`
+over https; only its hash is kept). Start and finish take same-origin JSON requests only. `/api/oauth2-redirect`
+records the provider's answer for that state once (GET, or Apple's `form_post`), gives the browser that came
+back a one-time ticket as a second HttpOnly cookie (`__Host-claviger_oauth2t_<id>`, two minutes), and sends it
+back with only `#oauth2=<state>`. If a browser ever arrives at finish with the binding but without the ticket
+cookie, the server logs a WARN with `reason=ticket_cookie_missing`. The page then redeems the answer once with `POST /api/oauth2-same-window/finish`,
+which needs both cookies and deletes the attempt whatever happens. So the answer only counts in the browser that
+both started the attempt and came back from the provider: someone who starts an attempt and gets another person
+to sign in with its state never sees the ticket, which stays a cookie in that person's browser and is never in a
+URL (so no redirect can carry it on). The code is never in the URL of a page either (a provider that answers
+with a query string puts it in the `/api/oauth2-redirect` request, as upstream does). An expired or repeated
+answer goes back to the page, which says the sign-in did not complete; an unknown one gets a short page that says
+to start again. Any other state (the JS SDK's realtime pop-up flow) is handled as before. Start, the provider's
+answer and finish must reach the same server process: with several replicas (`CLAVIGER_MULTI_REPLICA`) that
+needs sticky routing, otherwise the person is asked to start again.
 
 
 A provider identity that matches no account, in a collection that does not create accounts, can be connected after a password sign-in. The page also has "Forgot your password?". See [account-pages.md](account-pages.md).
