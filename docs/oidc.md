@@ -81,6 +81,9 @@ Set it up on the auth collection (Collections, Options, OAuth2) and register
 off or no provider is configured. If the browser blocks the pop-up, the page says so; it must be opened
 from the click, so allow pop-ups for the site.
 
+
+A provider identity that matches no account, in a collection that does not create accounts, can be connected after a password sign-in. The page also has "Forgot your password?". See [account-pages.md](account-pages.md).
+
 ## Endpoints
 
 All under the issuer `https://<host>/oidc`:

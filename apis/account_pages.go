@@ -1,0 +1,257 @@
+package apis
+
+import (
+	"html/template"
+	"net/http"
+
+	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/hook"
+	"github.com/doodlemania2/claviger/tools/security"
+)
+
+// Fork-local: the public pages behind the links of the auth emails of app users
+// (mails/hosted_links.go):
+//
+//	GET /auth/confirm-password-reset/{token}  choose a new password
+//	GET /auth/confirm-verification/{token}    verify the email address
+//	GET /auth/confirm-email-change/{token}    confirm a new email address
+//
+// Upstream opens these in the admin UI (/_/#/auth/confirm-...), which an edge
+// gateway that guards /_ hides behind its own login. These pages have no
+// dependency on the admin UI: they post the token to the ordinary confirm
+// endpoints of the token's collection. Like the other hosted pages they carry
+// no inline script or style, so the policy can forbid both.
+
+const accountPagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+	"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+type accountPageKind struct {
+	tokenType string
+	title     string // catalog key of the heading
+}
+
+var accountPageKinds = map[string]accountPageKind{
+	"confirm-password-reset": {core.TokenTypePasswordReset, "js.account.reset.title"},
+	"confirm-verification":   {core.TokenTypeVerification, "js.account.verify.title"},
+	"confirm-email-change":   {core.TokenTypeEmailChange, "js.account.emailChange.title"},
+}
+
+func bindAccountPages(app core.App) {
+	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
+		Priority: 9998,
+		Func: func(se *core.ServeEvent) error {
+			for kind := range accountPageKinds {
+				se.Router.GET("/auth/"+kind+"/{token}", accountPage(kind))
+			}
+
+			se.Router.GET("/api/account-pages.js", accountAsset("application/javascript; charset=utf-8", accountPagesJS))
+			se.Router.GET("/api/account-pages.css", accountAsset("text/css; charset=utf-8", accountPagesCSS))
+
+			return se.Next()
+		},
+	})
+}
+
+func accountAsset(contentType, body string) func(e *core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		h := e.Response.Header()
+		h.Set("Content-Type", contentType)
+		h.Set("Cache-Control", "public, max-age=300")
+		h.Set("X-Content-Type-Options", "nosniff")
+		_, err := e.Response.Write([]byte(body))
+
+		return err
+	}
+}
+
+// accountTokenCollection returns the auth collection a token of the kind was
+// issued for, or nil. The claims are read without verifying the signature: they
+// only choose which endpoint the page posts to, and that endpoint verifies the
+// token. A token of another kind, or of an unknown collection, gets nothing.
+func accountTokenCollection(app core.App, token, tokenType string) *core.Collection {
+	claims, err := security.ParseUnverifiedJWT(token)
+	if err != nil {
+		return nil
+	}
+
+	if t, _ := claims[core.TokenClaimType].(string); t != tokenType {
+		return nil
+	}
+
+	id, _ := claims[core.TokenClaimCollectionId].(string)
+	if id == "" {
+		return nil
+	}
+
+	col, err := app.FindCachedCollectionByNameOrId(id)
+	if err != nil || !col.IsAuth() {
+		return nil
+	}
+
+	return col
+}
+
+func accountPage(kind string) func(e *core.RequestEvent) error {
+	k := accountPageKinds[kind]
+
+	return func(e *core.RequestEvent) error {
+		text := NewPageText(e, "")
+		token := e.Request.PathValue("token")
+
+		d := accountPageData{Text: text, Kind: kind, Title: text.T(k.title)}
+
+		status := http.StatusOK
+		if col := accountTokenCollection(e.App, token, k.tokenType); col != nil {
+			d.Collection = col.Name
+			d.Token = token
+		} else {
+			status = http.StatusBadRequest
+			d.Invalid = true
+		}
+
+		h := e.Response.Header()
+		h.Set("Content-Security-Policy", accountPagesCSP)
+		h.Set("Cache-Control", "no-store")
+		h.Set("Referrer-Policy", "no-referrer") // the token is in the URL
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Robots-Tag", "noindex")
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		e.Response.WriteHeader(status)
+
+		return accountPageTemplate.Execute(e.Response, d)
+	}
+}
+
+type accountPageData struct {
+	Text              *PageText
+	Kind, Title       string
+	Collection, Token string
+	Invalid           bool
+}
+
+var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype html>
+<html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>{{.Title}}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/api/account-pages.css">
+{{.Text.DataBlock}}</head>
+<body>
+<main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}">
+<h1>{{.Title}}</h1>
+{{if .Invalid}}<p class="msg err" role="alert">{{.Text.T "js.account.invalidLink"}}</p>
+{{else if eq .Kind "confirm-password-reset"}}<form id="form">
+<label>{{.Text.T "js.account.newPassword"}}<input name="password" type="password" autocomplete="new-password" required aria-describedby="status"></label>
+<label>{{.Text.T "js.account.confirmPassword"}}<input name="passwordConfirm" type="password" autocomplete="new-password" required aria-describedby="status"></label>
+<button type="submit">{{.Text.T "js.account.reset.button"}}</button>
+</form>
+{{else if eq .Kind "confirm-verification"}}<form id="form">
+<button type="submit">{{.Text.T "js.account.verify.button"}}</button>
+</form>
+{{else}}<form id="form">
+<p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
+<label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
+<button type="submit">{{.Text.T "js.account.emailChange.button"}}</button>
+</form>
+{{end}}<p id="status" class="msg" role="status" hidden></p>
+</main>
+{{if not .Invalid}}<script type="module" src="/api/account-pages.js"></script>{{end}}
+</body>
+</html>`))
+
+const accountPagesJS = `// posts the token of the email link to the confirm endpoint of its collection
+let MESSAGES = {};
+try { MESSAGES = JSON.parse(document.getElementById("i18n").textContent); } catch (e) { /* English keys show */ }
+const t = (key) => (Object.prototype.hasOwnProperty.call(MESSAGES, key) ? MESSAGES[key] : key);
+
+const root = document.getElementById("app");
+const form = root.querySelector("#form");
+const statusEl = root.querySelector("#status");
+const { kind, collection, token } = root.dataset;
+
+function show(text, ok) {
+  statusEl.textContent = text;
+  statusEl.className = "msg " + (ok ? "ok" : "err");
+  statusEl.setAttribute("role", ok ? "status" : "alert");
+  statusEl.hidden = !text;
+}
+
+// the first field message of an API error, if it has one
+function fieldMessage(body) {
+  const data = body && body.data;
+  if (!data) return "";
+  for (const k of Object.keys(data)) {
+    if (k !== "token" && data[k] && data[k].message) return data[k].message;
+  }
+  return "";
+}
+
+form.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  show("");
+  const payload = { token };
+  if (kind === "confirm-password-reset") {
+    payload.password = form.elements.password.value;
+    payload.passwordConfirm = form.elements.passwordConfirm.value;
+    if (payload.password !== payload.passwordConfirm) return show(t("js.account.mismatch"), false);
+  } else if (kind === "confirm-email-change") {
+    payload.password = form.elements.password.value;
+  }
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const res = await fetch("/api/collections/" + encodeURIComponent(collection) + "/" + kind, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      form.hidden = true;
+      return show(t(kind === "confirm-password-reset" ? "js.account.reset.done"
+        : kind === "confirm-verification" ? "js.account.verify.done" : "js.account.emailChange.done"), true);
+    }
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 429) return show(t("js.tooMany"), false);
+    if (body && body.data && body.data.token) return show(t("js.account.invalidLink"), false);
+    if (kind === "confirm-email-change" && body && body.data && body.data.password) return show(t("js.account.wrongPassword"), false);
+    show(fieldMessage(body) || t("js.account.failed"), false);
+  } catch (e) {
+    show(t("js.account.failed"), false);
+  } finally {
+    button.disabled = false;
+  }
+});
+`
+
+const accountPagesCSS = `:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7; --card: #ffffff; --fg: #1b1e23; --muted: #646b77; --line: #d5d9e0;
+  --accent: #2f5fd0; --accent-fg: #ffffff; --err-bg: #fdecea; --err-fg: #5a1410; --ok-bg: #e6f4ea; --ok-fg: #14532d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14161a; --card: #1d2026; --fg: #eceff4; --muted: #9aa3b2; --line: #343944;
+    --accent: #6c93f0; --accent-fg: #0c1220; --err-bg: #3b1d1b; --err-fg: #ffd4cf; --ok-bg: #163322; --ok-fg: #c6f0d4;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
+  background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, system-ui, "Segoe UI", sans-serif; }
+.card { width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; }
+h1 { margin: 0 0 4px; font-size: 1.4rem; }
+.sub { color: var(--muted); margin: 8px 0 0; }
+label { display: block; margin-top: 14px; font-weight: 500; }
+input { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inherit; color: inherit;
+  background: transparent; border: 1px solid var(--line); border-radius: 8px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { width: 100%; margin-top: 16px; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer;
+  color: var(--accent-fg); background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }
+button[disabled] { opacity: .55; cursor: not-allowed; }
+.msg { margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; }
+.msg.err { background: var(--err-bg); color: var(--err-fg); } .msg.ok { background: var(--ok-bg); color: var(--ok-fg); }
+[hidden] { display: none !important; }
+`

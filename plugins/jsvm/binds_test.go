@@ -856,17 +856,17 @@ func TestBindMails(t *testing.T) {
 
 	_, vmErr := vm.RunString(`
 		$mails.sendRecordPasswordReset($app, record);
-		if (!$app.testMailer.lastMessage().html.includes("/_/#/auth/confirm-password-reset/")) {
+		if (!$app.testMailer.lastMessage().html.includes("/auth/confirm-password-reset/") || $app.testMailer.lastMessage().html.includes("/_/#/auth/confirm-password-reset/")) {
 			throw new Error("Expected record password reset email, got:" + JSON.stringify($app.testMailer.lastMessage()))
 		}
 
 		$mails.sendRecordVerification($app, record);
-		if (!$app.testMailer.lastMessage().html.includes("/_/#/auth/confirm-verification/")) {
+		if (!$app.testMailer.lastMessage().html.includes("/auth/confirm-verification/") || $app.testMailer.lastMessage().html.includes("/_/#/auth/confirm-verification/")) {
 			throw new Error("Expected record verification email, got:" + JSON.stringify($app.testMailer.lastMessage()))
 		}
 
 		$mails.sendRecordChangeEmail($app, record, "new@example.com");
-		if (!$app.testMailer.lastMessage().html.includes("/_/#/auth/confirm-email-change/")) {
+		if (!$app.testMailer.lastMessage().html.includes("/auth/confirm-email-change/") || $app.testMailer.lastMessage().html.includes("/_/#/auth/confirm-email-change/")) {
 			throw new Error("Expected record email change email, got:" + JSON.stringify($app.testMailer.lastMessage()))
 		}
 

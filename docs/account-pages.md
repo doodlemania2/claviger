@@ -1,0 +1,51 @@
+# Hosted account pages: confirm links, forgot password, connecting a provider
+
+These are the public pages and endpoints that let the people in an app collection recover and confirm their accounts without the admin UI. The admin UI (`/_/`) is often behind an edge gateway, because it is the dashboard.
+
+## The links in the auth emails
+
+For every collection except `_superusers`, the verification, password reset and email change emails link to public pages:
+
+| Email | Page |
+| --- | --- |
+| Verification | `{APP_URL}/auth/confirm-verification/{TOKEN}` |
+| Password reset | `{APP_URL}/auth/confirm-password-reset/{TOKEN}` |
+| Email change | `{APP_URL}/auth/confirm-email-change/{TOKEN}` |
+
+This holds for the built-in templates, and for a stored template that still contains the old `{APP_URL}/_/#/auth/confirm-...` link: that link is rewritten when the email is sent. A template that links elsewhere is left alone. Superusers, and the passkey reset email, keep the admin UI links.
+
+The pages read the collection from the token, and post the token to the ordinary endpoints (`confirm-verification`, `confirm-password-reset`, `confirm-email-change`), which verify it. A token of the wrong kind or an unknown collection shows "This link is invalid or has expired" with status 400. The pages have no inline script or style, send `Referrer-Policy: no-referrer` (the token is in the URL), and are not indexed.
+
+`meta.appURL` must be the public address of the instance, and SMTP must be configured, or no email arrives.
+
+## Forgot password with a username
+
+```
+POST /api/collections/{collection}/request-password-reset-by-identity   {"identity": "parent1"}   -> 204
+```
+
+This is `request-password-reset` for the value the person signs in with: any of the collection's password identity fields (email first, as `auth-with-password` does). The reset email goes to the account's email address. The answer is always 204: it never says whether the account exists or has an address. An account without an email address gets nothing; whoever manages it has to set a new password. It shares `request-password-reset`'s rate limit rule (`requestPasswordReset`), its CAPTCHA action (`reset_request`) and its two-minute resend throttle, and it fires `OnRecordRequestPasswordResetRequest`.
+
+The hosted sign-in page (`/oidc/login`) has a "Forgot your password?" link under the password form, which uses this endpoint and shows the same answer whatever happened.
+
+## Connecting an Apple or Microsoft sign-in that matches no account
+
+`auth-with-oauth2` signs in an existing account when the provider identity is already linked, or when the provider's email matches the account's email. Otherwise it creates an account, and a collection whose `createRule` refuses that answers 403. This happens with Apple's Hide My Email, with a provider account under another address, and with accounts that have no email at all.
+
+The status and message of that answer are upstream's (403 "Only superusers can perform this action." for a create rule that is null, 400 for a rule or validation that refuses), and the error data carries a marker a client can test:
+
+```json
+{"status": 403, "message": "Only superusers can perform this action.", "data": {"oauth2": {"code": "oauth2_no_account", "message": "..."}}}
+```
+
+On the hosted sign-in page that answer now reads "No account uses this {provider} sign-in yet. Sign in with your username and password once, and you can connect it." After the person signs in another way, the page asks "Connect {provider} to this account?" **Connect** runs the provider's sign-in again with the account's token, and `auth-with-oauth2` links the identity to the signed-in account (upstream's behaviour for an authenticated request). **Not now** continues without linking. The page keeps the pending provider in memory only, never in the URL. Linking needs the person's own password sign-in and their own provider sign-in in the same page, so a link cannot attach someone else's identity.
+
+If the account needs a second factor (collection MFA or an enrolled authenticator app), the linking call answers 401 with an `mfaId`; the link is already saved at that point, and the page continues with the account's own sign-in.
+
+An app that calls the API itself (a native app, say) does the same: after the password sign-in, call `auth-with-oauth2` with `Authorization: <the account's token>`, and the provider identity is linked to that account.
+
+Linking by email (no token) to an account that is **not verified** resets its password, which is upstream's guard against account pre-hijacking. Let people verify their address (the verification page above) before they use a provider whose email matches, or link with a token as above, which does not touch the password.
+
+## Email changes made with an API key drop the links
+
+When an app changes an account's email with a `manage:<collection>` API key, the account is marked unverified, its token key is rotated and its OAuth2 links are removed (`apis/apikey_provision.go`), so the new address has to be proven and nobody keeps access through an old link. This also applies to an account that had no email before. So if a person connects Apple and the app then sets their email, they connect Apple again the next time: the hosted page shows the same "sign in once, then connect" step. Set the email first, then connect, to avoid that.

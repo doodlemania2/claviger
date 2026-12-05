@@ -28,6 +28,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); ou
 button { width: 100%; margin-top: 16px; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer;
   color: var(--accent-fg); background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }
 button.secondary { color: var(--fg); background: transparent; border-color: var(--line); }
+button.link { width: auto; margin-top: 10px; padding: 0; font-weight: 500; color: var(--accent); background: none; border: 0; text-decoration: underline; }
 button[disabled] { opacity: .55; cursor: not-allowed; }
 .row { display: flex; gap: 8px; } .row button { margin-top: 20px; }
 .or { display: flex; align-items: center; gap: 10px; margin-top: 18px; color: var(--muted); font-size: .85rem; }
@@ -71,15 +72,64 @@ if (root.dataset.loginHint) pw.elements.identity.value = root.dataset.loginHint;
 
 // the message sits right under the forms and the fields point at it (aria-describedby in the page)
 function fail(text) {
+  statusEl.className = "msg err";
+  statusEl.setAttribute("role", "alert");
   statusEl.textContent = text;
   statusEl.hidden = !text;
-  for (const f of root.querySelectorAll("#pw input, #totp input, #smsPhone input, #smsCode input")) {
+  for (const f of root.querySelectorAll("#pw input, #totp input, #smsPhone input, #smsCode input, #forgot input")) {
     if (text) f.setAttribute("aria-invalid", "true");
     else f.removeAttribute("aria-invalid");
   }
 }
 
+// a note in the status line (a confirmation, not an error)
+function note(text) {
+  fail(text);
+  statusEl.className = "msg ok";
+  statusEl.setAttribute("role", "status");
+  for (const f of root.querySelectorAll("input[aria-invalid]")) f.removeAttribute("aria-invalid");
+}
+
+// ---- connect an Apple / Microsoft / ... sign-in that has no account yet ------
+// A provider identity that matches no account (another address, or Apple's Hide
+// My Email) cannot sign in on its own when the collection does not create
+// accounts. The page remembers which provider it was (in memory only, never in
+// the URL) and, after the person has signed in another way, offers to connect
+// it: the provider's sign-in runs again with the account's token, and
+// auth-with-oauth2 links that identity to the signed-in account.
+let pendingLink = null;
+
+// the record id in a Claviger token (the payload is not secret; the server verifies the token)
+function tokenRecordId(token) {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part + "===".slice((part.length + 3) % 4))).id || "";
+  } catch (e) {
+    return "";
+  }
+}
+
 async function finish(token) {
+  if (pendingLink) return askLink(token);
+  return finishWith(token);
+}
+
+function askLink(token) {
+  const p = pendingLink;
+  for (const el of [pw, totp, smsBox, oauthBox, passkeyBox, root.querySelector("#forgot"), root.querySelector("#ssoBox")]) el.hidden = true;
+  fail("");
+  root.querySelector("#linkAsk").textContent = fmt("js.oidc.linkAsk", { provider: p.label });
+  const yes = root.querySelector("#linkYes");
+  yes.textContent = fmt("js.oidc.linkConnect", { provider: p.label });
+  yes.onclick = async () => {
+    yes.disabled = true;
+    try { await oauthSignIn(p.name, p.label, token); } finally { yes.disabled = false; }
+  };
+  root.querySelector("#linkNo").onclick = () => finishWith(token);
+  root.querySelector("#linkBox").hidden = false;
+}
+
+async function finishWith(token) {
   const res = await fetch(root.dataset.finish || "/oidc/login/finish", {
     method: "POST",
     credentials: "same-origin",
@@ -228,7 +278,7 @@ function oauthEvents() {
   return { es, ready };
 }
 
-async function oauthSignIn(name, label) {
+async function oauthSignIn(name, label, linkToken) {
   fail("");
   const popup = window.open("", "claviger-oauth", "popup,width=520,height=720");
   if (!popup) return fail(t("js.oidc.popupBlocked"));
@@ -282,12 +332,29 @@ async function oauthSignIn(name, label) {
       code: data.code,
       codeVerifier: provider.codeVerifier,
       redirectURL,
-    });
+    }, linkToken ? { Authorization: linkToken } : undefined);
+    if (linkToken) {
+      // linked to the account that just signed in: 200 with that account, or
+      // 401 with an mfaId when the account needs a second factor (the link is
+      // saved before that check); the sign-in itself continues with linkToken
+      const linked = (r.status === 200 && r.body.record && r.body.record.id === tokenRecordId(linkToken)) ||
+        (r.status === 401 && r.body && r.body.mfaId);
+      if (linked) { pendingLink = null; return await finishWith(linkToken); }
+      fail(fmt("js.oidc.linkFailed", { provider: label }));
+      return;
+    }
     if (r.status === 200 && r.body.token) return await finish(r.body.token);
     if (r.status === 401 && secondFactor(r.body)) return;
+    if (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code === "oauth2_no_account") {
+      // no account uses this identity and the collection does not create one
+      pendingLink = { name, label };
+      fail(fmt("js.oidc.noAccountLink", { provider: label }));
+      if (!pw.hidden) pw.elements.identity.focus();
+      return;
+    }
     fail(r.status === 429 ? t("js.tooMany") : fmt("js.oidc.oauthFailed", { provider: label }));
   } catch (err) {
-    fail(fmt("js.oidc.oauthFailed", { provider: label }));
+    fail(fmt(linkToken ? "js.oidc.linkFailed" : "js.oidc.oauthFailed", { provider: label }));
   } finally {
     clearInterval(watcher);
     oauthWait.hidden = true;
@@ -429,6 +496,53 @@ passkeyBtn.addEventListener("click", async () => {
   }
 });
 
+// ---- forgot password ------------------------------------------------------------
+// The reset email goes to the account's address; a username works too. The
+// answer is the same whether or not the account exists or has an address.
+const forgot = root.querySelector("#forgot");
+const forgotRow = root.querySelector("#forgotRow");
+let forgotHid = [];
+
+root.querySelector("#forgotBtn").addEventListener("click", () => {
+  fail("");
+  forgotHid = [pw, oauthBox, passkeyBox, smsBox, root.querySelector("#ssoBox")].filter((el) => !el.hidden);
+  for (const el of forgotHid) el.hidden = true;
+  forgot.elements.identity.value = pw.elements.identity.value.trim();
+  forgot.hidden = false;
+  forgot.elements.identity.focus();
+});
+
+root.querySelector("#forgotBack").addEventListener("click", () => {
+  fail("");
+  forgot.hidden = true;
+  for (const el of forgotHid) el.hidden = false;
+  forgotHid = [];
+});
+
+forgot.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  fail("");
+  const headers = {};
+  try {
+    const captcha = await getCaptchaToken("reset_request");
+    if (captcha) headers["X-Captcha-Token"] = captcha;
+  } catch (err) {
+    fail(err.message || t("js.captcha.incomplete"));
+    return;
+  }
+  const button = forgot.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    const r = await post("/request-password-reset-by-identity", { identity: forgot.elements.identity.value.trim() }, headers);
+    if (r.status === 429) return fail(t("js.tooMany"));
+    if (isCaptchaFailure(r)) return fail(t("js.captcha.checkFailed"));
+    if (r.status >= 500) return fail(t("js.oidc.finishFailed"));
+    note(t("js.forgot.sent"));
+  } finally {
+    button.disabled = false;
+  }
+});
+
 // ---- single sign-on of an organization (home-realm discovery) ----------------
 // An address at a verified domain of an organization with a connection is sent to
 // that organization's identity provider. The provider's answer comes back to this
@@ -520,6 +634,7 @@ async function ssoReturn() {
     captchaCfg = methods.captcha || null;
     const passwordOn = !methods.password || methods.password.enabled !== false;
     pw.hidden = !passwordOn;
+    forgotRow.hidden = !passwordOn;
     const smsOn = !!(methods.smsOtp && methods.smsOtp.enabled);
     if (smsOn) {
       smsBox.hidden = false;
