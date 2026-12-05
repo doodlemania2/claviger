@@ -1,6 +1,8 @@
 package dialect_test
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -40,8 +42,8 @@ func TestCockroachDefinitions(t *testing.T) {
 	if got := d.HiddenColumns()[dialect.RowIDColumn]; !strings.Contains(got, "CACHE 1") {
 		t.Fatalf("row id column: %q", got)
 	}
-	if !d.Retries() || dialect.Postgres.Retries() || dialect.SQLite.Retries() {
-		t.Fatal("only CockroachDB (and MySQL) retry transactions")
+	if !d.Retries() || !dialect.Postgres.Retries() || dialect.SQLite.Retries() {
+		t.Fatal("SQLite must not retry transactions, the server engines do")
 	}
 }
 
@@ -57,8 +59,39 @@ func TestCockroachRetryableError(t *testing.T) {
 	if dialect.Cockroach.IsRetryable(sqlStateErr{"23505"}) || dialect.Cockroach.IsRetryable(nil) {
 		t.Fatal("other errors are not retryable")
 	}
-	if dialect.Postgres.IsRetryable(sqlStateErr{"40001"}) {
-		t.Fatal("PostgreSQL does not retry")
+}
+
+func TestPostgresRetryableError(t *testing.T) {
+	for _, d := range []dialect.Dialect{dialect.Postgres} {
+		for _, code := range []string{"40001", "40P01"} {
+			if !d.IsRetryable(sqlStateErr{code}) {
+				t.Fatalf("%s: %s must be retryable", d.Name(), code)
+			}
+			// wrapped by the caller
+			if !d.IsRetryable(fmt.Errorf("wrapped: %w", sqlStateErr{code})) {
+				t.Fatalf("%s: wrapped %s must be retryable", d.Name(), code)
+			}
+		}
+		for _, code := range []string{"23505", "23503", "55P03", "57014", "40002", ""} {
+			if d.IsRetryable(sqlStateErr{code}) {
+				t.Fatalf("%s: %q must not be retryable", d.Name(), code)
+			}
+		}
+		if d.IsRetryable(nil) || d.IsRetryable(errors.New("plain")) {
+			t.Fatalf("%s: errors without a SQLSTATE are not retryable", d.Name())
+		}
+	}
+	if dialect.Cockroach.IsRetryable(sqlStateErr{"40P01"}) {
+		t.Fatal("CockroachDB retries 40001 only")
+	}
+	if dialect.SQLite.IsRetryable(sqlStateErr{"40001"}) {
+		t.Fatal("SQLite never retries")
+	}
+	if got := dialect.SQLState(fmt.Errorf("x: %w", sqlStateErr{"40P01"})); got != "40P01" {
+		t.Fatalf("SQLState = %q", got)
+	}
+	if dialect.SQLState(nil) != "" || dialect.SQLState(errors.New("x")) != "" {
+		t.Fatal("no SQLSTATE expected")
 	}
 }
 
