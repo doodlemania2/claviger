@@ -204,29 +204,30 @@ func Cyclomatic(fd *ast.FuncDecl) int {
 	return c
 }
 
-// Scan analyzes every owned file under root.
-func Scan(root string, o *Owned) ([]Entry, error) {
+// Scan analyzes every owned file under root. missing lists owned files that
+// do not exist: a stale owned-paths entry, which the caller must fail on.
+func Scan(root string, o *Owned) (out []Entry, missing []string, err error) {
 	files, err := OwnedGoFiles(root, o)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []Entry
 	for _, f := range files {
 		src, err := os.ReadFile(filepath.Join(root, f))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				continue // listed but gone: nothing to cap
+				missing = append(missing, f)
+				continue
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		es, err := Analyze(f, src)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
+			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
 		out = append(out, es...)
 	}
 	sortEntries(out)
-	return out, nil
+	return out, missing, nil
 }
 
 func sortEntries(es []Entry) {
@@ -361,7 +362,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	offenders, err := Scan(*root, o)
+	offenders, missing, err := Scan(*root, o)
 	if err != nil {
 		fmt.Fprintln(stderr, "lintcaps:", err)
 		return 2
@@ -384,6 +385,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	problems, notes := Check(offenders, gf)
+	for _, m := range missing {
+		problems = append(problems, "stale entry: "+m+" is listed in the owned-paths file but does not exist; regenerate owned-paths.json")
+	}
 	for _, n := range notes {
 		fmt.Fprintln(stdout, "lintcaps: note:", n)
 	}

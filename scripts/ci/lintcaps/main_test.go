@@ -275,3 +275,15 @@ func TestMalformedGrandfatherRejected(t *testing.T) {
 		t.Fatalf("code %d", code)
 	}
 }
+
+func TestRunFailsOnOwnedFileThatIsGone(t *testing.T) {
+	root := writeTree(t)
+	if code, _, errs := runIn(root, "-bootstrap"); code != 0 {
+		t.Fatalf("bootstrap: %d %s", code, errs)
+	}
+	os.WriteFile(filepath.Join(root, "owned.json"), []byte(`{"packages":["own"],"files":["own/ghost.go"]}`), 0o644)
+	code, _, errs := runIn(root)
+	if code != 1 || !strings.Contains(errs, "stale entry: own/ghost.go") || !strings.Contains(errs, "regenerate owned-paths.json") {
+		t.Fatalf("gone file: %d %s", code, errs)
+	}
+}

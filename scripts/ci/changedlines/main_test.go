@@ -263,3 +263,26 @@ func TestRunUsage(t *testing.T) {
 		t.Fatalf("code %d", c)
 	}
 }
+
+func TestGitArgsDisableRenameDetection(t *testing.T) {
+	for name, args := range map[string][]string{
+		"added": addedArgs("origin/master...HEAD"),
+		"diff":  diffArgs("origin/master...HEAD"),
+	} {
+		found := false
+		for _, a := range args {
+			if a == "--no-renames" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s args lack --no-renames: %v", name, args)
+		}
+		if args[len(args)-1] != "origin/master...HEAD" {
+			t.Errorf("%s args must end with the range: %v", name, args)
+		}
+	}
+	if addedArgs("r")[1] != "--diff-filter=A" || diffArgs("r")[1] != "-U0" {
+		t.Error("fixture-visible argument positions changed")
+	}
+}

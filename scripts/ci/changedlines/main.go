@@ -223,7 +223,7 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 	failed := false
 
 	// New fork files must be registered.
-	addedOut, err := env.Git("diff", "--diff-filter=A", "--name-only", rng)
+	addedOut, err := env.Git(addedArgs(rng)...)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -243,7 +243,7 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 	}
 
 	// Coverage of the changed statements.
-	diff, err := env.Git("diff", "-U0", "--no-color", "--no-ext-diff", rng)
+	diff, err := env.Git(diffArgs(rng)...)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -274,6 +274,20 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 		return 1
 	}
 	return 0
+}
+
+// addedArgs lists the files a range adds. --no-renames makes git report a
+// rename as a delete plus an add, so a renamed owned file must be registered
+// under its new path like any other new file.
+func addedArgs(rng string) []string {
+	return []string{"diff", "--diff-filter=A", "--no-renames", "--name-only", rng}
+}
+
+// diffArgs is the per-line diff. --no-renames keeps it consistent with
+// addedArgs: a renamed file counts as entirely new, so all its statements are
+// measured.
+func diffArgs(rng string) []string {
+	return []string{"diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", rng}
 }
 
 func orDefault(s, d string) string {
