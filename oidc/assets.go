@@ -99,6 +99,16 @@ function note(text) {
 // auth-with-oauth2 links that identity to the signed-in account.
 let pendingLink = null;
 
+// the record id in a Claviger token (the payload is not secret; the server verifies the token)
+function tokenRecordId(token) {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(atob(part + "===".slice((part.length + 3) % 4))).id || "";
+  } catch (e) {
+    return "";
+  }
+}
+
 async function finish(token) {
   if (pendingLink) return askLink(token);
   return finishWith(token);
@@ -111,7 +121,10 @@ function askLink(token) {
   root.querySelector("#linkAsk").textContent = fmt("js.oidc.linkAsk", { provider: p.label });
   const yes = root.querySelector("#linkYes");
   yes.textContent = fmt("js.oidc.linkConnect", { provider: p.label });
-  yes.onclick = () => oauthSignIn(p.name, p.label, token);
+  yes.onclick = async () => {
+    yes.disabled = true;
+    try { await oauthSignIn(p.name, p.label, token); } finally { yes.disabled = false; }
+  };
   root.querySelector("#linkNo").onclick = () => finishWith(token);
   root.querySelector("#linkBox").hidden = false;
 }
@@ -321,14 +334,18 @@ async function oauthSignIn(name, label, linkToken) {
       redirectURL,
     }, linkToken ? { Authorization: linkToken } : undefined);
     if (linkToken) {
-      // connected: continue as the account that just signed in
-      if (r.status === 200) { pendingLink = null; return await finishWith(linkToken); }
+      // linked to the account that just signed in: 200 with that account, or
+      // 401 with an mfaId when the account needs a second factor (the link is
+      // saved before that check); the sign-in itself continues with linkToken
+      const linked = (r.status === 200 && r.body.record && r.body.record.id === tokenRecordId(linkToken)) ||
+        (r.status === 401 && r.body && r.body.mfaId);
+      if (linked) { pendingLink = null; return await finishWith(linkToken); }
       fail(fmt("js.oidc.linkFailed", { provider: label }));
       return;
     }
     if (r.status === 200 && r.body.token) return await finish(r.body.token);
     if (r.status === 401 && secondFactor(r.body)) return;
-    if (r.status === 403) {
+    if (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code === "oauth2_no_account") {
       // no account uses this identity and the collection does not create one
       pendingLink = { name, label };
       fail(fmt("js.oidc.noAccountLink", { provider: label }));

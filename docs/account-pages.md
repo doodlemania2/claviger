@@ -32,8 +32,20 @@ The hosted sign-in page (`/oidc/login`) has a "Forgot your password?" link under
 
 `auth-with-oauth2` signs in an existing account when the provider identity is already linked, or when the provider's email matches the account's email. Otherwise it creates an account, and a collection whose `createRule` refuses that answers 403. This happens with Apple's Hide My Email, with a provider account under another address, and with accounts that have no email at all.
 
-On the hosted sign-in page that 403 now reads "No account uses this {provider} sign-in yet. Sign in with your username and password once, and you can connect it." After the person signs in another way, the page asks "Connect {provider} to this account?" **Connect** runs the provider's sign-in again with the account's token, and `auth-with-oauth2` links the identity to the signed-in account (upstream's behaviour for an authenticated request). **Not now** continues without linking. The page keeps the pending provider in memory only, never in the URL. Linking needs the person's own password sign-in and their own provider sign-in in the same page, so a link cannot attach someone else's identity.
+The status and message of that answer are upstream's (403 "Only superusers can perform this action." for a create rule that is null, 400 for a rule or validation that refuses), and the error data carries a marker a client can test:
+
+```json
+{"status": 403, "message": "Only superusers can perform this action.", "data": {"oauth2": {"code": "oauth2_no_account", "message": "..."}}}
+```
+
+On the hosted sign-in page that answer now reads "No account uses this {provider} sign-in yet. Sign in with your username and password once, and you can connect it." After the person signs in another way, the page asks "Connect {provider} to this account?" **Connect** runs the provider's sign-in again with the account's token, and `auth-with-oauth2` links the identity to the signed-in account (upstream's behaviour for an authenticated request). **Not now** continues without linking. The page keeps the pending provider in memory only, never in the URL. Linking needs the person's own password sign-in and their own provider sign-in in the same page, so a link cannot attach someone else's identity.
+
+If the account needs a second factor (collection MFA or an enrolled authenticator app), the linking call answers 401 with an `mfaId`; the link is already saved at that point, and the page continues with the account's own sign-in.
 
 An app that calls the API itself (a native app, say) does the same: after the password sign-in, call `auth-with-oauth2` with `Authorization: <the account's token>`, and the provider identity is linked to that account.
 
 Linking by email (no token) to an account that is **not verified** resets its password, which is upstream's guard against account pre-hijacking. Let people verify their address (the verification page above) before they use a provider whose email matches, or link with a token as above, which does not touch the password.
+
+## Email changes made with an API key drop the links
+
+When an app changes an account's email with a `manage:<collection>` API key, the account is marked unverified, its token key is rotated and its OAuth2 links are removed (`apis/apikey_provision.go`), so the new address has to be proven and nobody keeps access through an old link. This also applies to an account that had no email before. So if a person connects Apple and the app then sets their email, they connect Apple again the next time: the hosted page shows the same "sign in once, then connect" step. Set the email first, then connect, to avoid that.
