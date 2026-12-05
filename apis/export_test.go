@@ -47,3 +47,12 @@ func PasskeysPageCSPForTest(cfg core.CaptchaConfig) string { return passkeysPage
 func AdminUICSPForTest(app core.App) string { return adminUICSP(app) }
 
 const DefaultCSPForTest = defaultCSP
+
+// CheckCaptchaForTest runs the captcha check of an action.
+func CheckCaptchaForTest(e *core.RequestEvent, action string) error { return checkCaptcha(e, action) }
+
+// AttachCaptchaCacheForTest attaches the batch captcha cache to e and returns
+// the function that starts a new attempt.
+func AttachCaptchaCacheForTest(e *core.RequestEvent) func() {
+	return attachCaptchaCache(e).beginAttempt
+}
