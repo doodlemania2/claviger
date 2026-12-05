@@ -105,6 +105,8 @@ var APIKeyForbiddenCollections = []string{
 	CollectionNameOrgTransfers,  // #84: consent records; no machine access
 	CollectionNameBreakGlass,    // #86: grants of access to pastoral notes
 	CollectionNamePastoralHolds, // #86
+	// #86-6: wrapped vault keys
+	CollectionNamePastoralVaultKeys,
 
 	CollectionNameHouseholds,       // #80: families and children; no machine access
 	CollectionNameHouseholdMembers, // #80

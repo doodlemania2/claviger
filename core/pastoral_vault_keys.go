@@ -1,0 +1,228 @@
+package core
+
+import (
+	"context"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+)
+
+// Fork-local (Claviger #86, 86-6 stage 2): the wrapped vault keys.
+//
+// One row per person and org in _pastoralVaultKeys holds the person's vault
+// key sealed twice, each time under a key only the person can make:
+//
+//   - recoveryWrap, under a key derived from the printed recovery key. Always
+//     present: lose both unlock methods and the notes are gone.
+//   - prfWrap, under a key derived from the WebAuthn PRF output of one passkey
+//     (prfCredentialId). Optional: not every browser or authenticator has PRF.
+//
+// The rows are written by the author's own request only (SaveVaultKey), and
+// staff-vouched recovery never touches them: recovery removes the passkeys,
+// so the PRF slot goes dead, the recovery slot still opens the vault, and the
+// person replaces the PRF slot from the vault page.
+
+// VaultKeyInput is what an author sends to enroll or replace their slots.
+type VaultKeyInput struct {
+	Org             string
+	RecoveryWrap    string
+	PRFWrap         string
+	PRFCredentialId string
+}
+
+// VaultStatus is what the vault page needs to unlock: the wrapped keys of the
+// caller (never anybody else's), and where the notes live.
+type VaultStatus struct {
+	Org                  string
+	Enabled              bool
+	Enrolled             bool
+	KeyId                string
+	Collection           string
+	CollectionId         string
+	RecoveryWrap         string
+	PRFWrap              string
+	PRFCredentialId      string
+	PRFCredentialPresent bool
+}
+
+// FindVaultKey returns the vault key row of the person in the org, or nil.
+func FindVaultKey(app App, orgId, userId string) *Record {
+	if _, err := app.FindCachedCollectionByNameOrId(CollectionNamePastoralVaultKeys); err != nil {
+		return nil
+	}
+
+	rec, err := app.FindFirstRecordByFilter(CollectionNamePastoralVaultKeys, "org={:org} && user={:user}",
+		dbx.Params{"org": orgId, "user": userId})
+	if err != nil {
+		return nil
+	}
+
+	return rec
+}
+
+func vaultOrgFor(app App, auth *Record, ref string) (*Record, error) {
+	if auth == nil || auth.IsSuperuser() {
+		return nil, orgErr(403, "Only a member of the org has a vault.")
+	}
+
+	org, err := FindOrg(app, ref)
+	if err != nil || ActiveOrgMember(app, org, auth.Id) == nil {
+		return nil, orgErr(404, "Org not found.")
+	}
+
+	return org, nil
+}
+
+// PastoralVaultStatus returns the vault state of the caller in the org. It is
+// a 404 when the org has not opted in and the caller has no vault: the
+// feature does not exist for that org.
+func PastoralVaultStatus(app App, auth *Record, orgRef string) (*VaultStatus, error) {
+	org, err := vaultOrgFor(app, auth, orgRef)
+	if err != nil {
+		return nil, err
+	}
+
+	row := FindVaultKey(app, org.Id, auth.Id)
+	if !PastoralVaultEnabled(org) && row == nil {
+		return nil, orgErr(404, "The author vault is not enabled for this org.")
+	}
+
+	st := &VaultStatus{Org: org.Id, Enabled: PastoralVaultEnabled(org)}
+	st.Collection, st.CollectionId = vaultNotesCollection(app)
+
+	if row == nil {
+		return st, nil
+	}
+
+	st.Enrolled = true
+	st.KeyId = row.Id
+	st.RecoveryWrap = row.GetString("recoveryWrap")
+	st.PRFWrap = row.GetString("prfWrap")
+	st.PRFCredentialId = row.GetString("prfCredentialId")
+
+	if st.PRFCredentialId != "" {
+		_, err := app.FindFirstRecordByFilter(CollectionNameWebAuthnCredentials, "recordRef={:u} && credentialId={:c}",
+			dbx.Params{"u": auth.Id, "c": st.PRFCredentialId})
+		st.PRFCredentialPresent = err == nil
+	}
+
+	return st, nil
+}
+
+// vaultNotesCollection names the pastoral collection that can hold vault
+// notes (it has the vault field).
+func vaultNotesCollection(app App) (name, id string) {
+	cols, err := app.FindAllCollections(CollectionTypeBase)
+	if err != nil {
+		return "", ""
+	}
+
+	for _, c := range cols {
+		if IsPastoralCollection(c) && c.Fields.GetByName("vault") != nil {
+			return c.Name, c.Id
+		}
+	}
+
+	return "", ""
+}
+
+func validateVaultKeyInput(in VaultKeyInput) error {
+	if err := ValidateVaultWrap(in.RecoveryWrap); err != nil {
+		return orgErr(400, "recoveryWrap: "+err.Error())
+	}
+
+	if (in.PRFWrap == "") != (in.PRFCredentialId == "") {
+		return orgErr(400, "prfWrap and prfCredentialId go together.")
+	}
+
+	if in.PRFWrap == "" {
+		return nil
+	}
+
+	if err := ValidateVaultWrap(in.PRFWrap); err != nil {
+		return orgErr(400, "prfWrap: "+err.Error())
+	}
+
+	if err := ValidateVaultCredentialId(in.PRFCredentialId); err != nil {
+		return orgErr(400, "prfCredentialId: "+err.Error())
+	}
+
+	return nil
+}
+
+// SaveVaultKey stores the caller's own wrapped keys (enroll the first time,
+// replace afterwards) and writes an audit entry. Nobody can write another
+// person's row through it. The route also needs a fresh passkey. The
+// recovery slot is required; the note envelopes name the row by its id, which
+// never changes, so replacing the slots keeps every note readable as long as
+// the new slots wrap the same vault key (the page unlocks it first).
+func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) (*Record, bool, error) {
+	org, err := vaultOrgFor(app, auth, in.Org)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if !PastoralVaultEnabled(org) {
+		return nil, false, orgErr(404, "The author vault is not enabled for this org.")
+	}
+
+	if err := validateVaultKeyInput(in); err != nil {
+		return nil, false, err
+	}
+
+	col, err := app.FindCachedCollectionByNameOrId(CollectionNamePastoralVaultKeys)
+	if err != nil {
+		return nil, false, orgErr(404, "The author vault is not available.")
+	}
+
+	row := FindVaultKey(app, org.Id, auth.Id)
+	created := row == nil
+
+	if created {
+		row = NewRecord(col)
+		row.Set("org", org.Id)
+		row.Set("user", auth.Id)
+	}
+
+	row.Set("recoveryWrap", in.RecoveryWrap)
+	row.Set("prfWrap", in.PRFWrap)
+	row.Set("prfCredentialId", in.PRFCredentialId)
+
+	err = app.RunInTransaction(func(txApp App) error {
+		if err := txApp.Save(row); err != nil {
+			return wrapOrgSaveErr(err)
+		}
+
+		return writeVaultAudit(txApp, ctx, row, created)
+	})
+	if err != nil {
+		return nil, false, err
+	}
+
+	return row, created, nil
+}
+
+func writeVaultAudit(app App, ctx context.Context, row *Record, created bool) error {
+	if !auditAvailable(app) {
+		return nil
+	}
+
+	action := AuditActionVaultReplace
+	if created {
+		action = AuditActionVaultEnroll
+	}
+
+	entry := &AuditEntry{
+		Action:         action,
+		CollectionId:   row.Collection().Id,
+		CollectionName: CollectionNamePastoralVaultKeys,
+		RecordId:       row.Id,
+		// no key material in the log: ids and which slots exist
+		Meta: map[string]any{
+			"orgId": row.GetString("org"), "keyId": row.Id, "prfSlot": row.GetString("prfWrap") != "",
+		},
+	}
+
+	applyAuditContext(ctx, entry)
+
+	return WriteAuditEntry(app, ctx, entry, nil)
+}

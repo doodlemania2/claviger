@@ -26,10 +26,12 @@ import (
 //	GET  /api/gdpr/pastoral-holds/{id}              the hold with the note (a logged read)
 //	POST /api/gdpr/pastoral-holds/{id}/release      {note?}; the next export of the person includes the note
 //	POST /api/gdpr/pastoral-holds/{id}/withhold     {note}; the reason is required
+//	GET|PUT /api/pastoral-vault                    the author vault (pastoral_vault.go)
 //
 // API keys are refused on the routes: every act here is by a named person.
 func bindPastoralApi(app core.App, rg *router.RouterGroup[*core.RequestEvent]) {
 	bindPastoralRealtimeGuard(app)
+	bindPastoralVaultApi(rg)
 
 	rg.POST("/pastoral", pastoralCreate).Bind(RequireAuth(), RequireSuperuserAuth())
 
@@ -232,6 +234,7 @@ func pastoralHoldReview(e *core.RequestEvent) error {
 	out := pastoralHoldJSON(v.Hold)
 	out["note"] = v.Note.PublicExport()
 	out["decisionNote"] = v.Hold.GetString("note")
+	pastoralVaultHoldInfo(out, v.Note)
 
 	return e.JSON(http.StatusOK, out)
 }

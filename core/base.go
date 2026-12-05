@@ -1624,6 +1624,7 @@ func (app *BaseApp) registerBaseHooks() {
 	app.registerDataRequestHooks()     // fork-local (#88, 88-1)
 	app.registerPastoralHooks()        // fork-local (#86)
 	app.registerPastoralExpiryHooks()  // fork-local (#86, 86-5)
+	app.registerPastoralVaultHooks()   // fork-local (#86, 86-6)
 	app.registerRetentionHooks()       // fork-local (#88, 88-3)
 	app.registerErasureHooks()         // fork-local (#88, 88-4)
 	app.registerCheckinHooks()         // fork-local (#82)

@@ -266,7 +266,7 @@ func createPastoralNotes(app App, opts PastoralNotesOpts) (*Collection, error) {
 		// the person the note is about (optional); the data export holds these notes for review
 		&RelationField{Name: "subject", CollectionId: userCol.Id, MaxSelect: 1},
 		&SelectField{Name: "visibility", Required: true, MaxSelect: 1, Values: PastoralVisibilities},
-		&BoolField{Name: "sealed"},
+		&BoolField{Name: "sealed"}, &BoolField{Name: "vault"}, // 86-6: a vault note is encrypted in its author's browser
 		&EncryptedTextField{Name: "body", Required: true, Max: pastoralBodyMax},
 		// 86-5: a prayer request expires (kind prayer defaults to the org's
 		// prayerExpiryDays, 90); the retention job archives it at expiresAt
