@@ -15,6 +15,13 @@
     }
   ],
   "floors": {
+    "owned:apis": 78,
+    "owned:cmd": 38,
+    "owned:core": 57,
+    "owned:core/validators": 10,
+    "owned:mails": 44,
+    "owned:tools/search": 65,
+    "owned:tools/security": 93,
     "pkg:oidc": 84,
     "pkg:sso": 35,
     "pkg:tools/backupenc": 80,
