@@ -64,7 +64,7 @@ func TestSignInAndConsentPagesAreLocalized(t *testing.T) {
 				t.Errorf("unexpected CSP %q", csp)
 			}
 
-			if !pageDataRe.MatchString(body) || strings.Contains(strings.ReplaceAll(strings.ReplaceAll(pageDataRe.ReplaceAllString(body, ""), `<script type="module" src=`, ""), `<script src="/a11y/a11y-mode.js">`, ""), "<script") {
+			if !pageDataRe.MatchString(body) || strings.Contains(strings.ReplaceAll(strings.ReplaceAll(pageDataRe.ReplaceAllString(body, ""), `<script type="module" src=`, ""), `<script src="/a11y/a11y-mode.js?v=`, ""), "<script") {
 				t.Error("the strings must travel as a JSON data block and nothing else may be inline script")
 			}
 		})
@@ -158,7 +158,7 @@ func assertLocalizedExtPage(t *testing.T, rec *httptest.ResponseRecorder, lang s
 		t.Errorf("unexpected CSP %q", csp)
 	}
 
-	if strings.Contains(strings.ReplaceAll(strings.ReplaceAll(pageDataRe.ReplaceAllString(body, ""), `<script type="module" src=`, ""), `<script src="/a11y/a11y-mode.js">`, ""), "<script") {
+	if strings.Contains(strings.ReplaceAll(strings.ReplaceAll(pageDataRe.ReplaceAllString(body, ""), `<script type="module" src=`, ""), `<script src="/a11y/a11y-mode.js?v=`, ""), "<script") {
 		t.Error("nothing but the JSON data block and the module script may be a script")
 	}
 

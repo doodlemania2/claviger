@@ -23,6 +23,8 @@ const oauth2DoneJS = `// closes the sign-in window; the page text is the fallbac
 try { window.close(); } catch (e) { /* the text stays */ }
 `
 
+var oauth2DoneHash = AssetHash(oauth2DoneJS)
+
 var oauth2DoneTemplate = template.Must(template.New("done").Parse(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
@@ -37,7 +39,7 @@ var oauth2DoneTemplate = template.Must(template.New("done").Parse(`<!doctype htm
 <main id="app">
 <p role="status">{{.Message}}</p>
 </main>
-<script src="/api/oauth2-done.js"></script>
+<script src="/api/oauth2-done.js?v=` + oauth2DoneHash + `"></script>
 </body>
 </html>`))
 
@@ -65,7 +67,7 @@ func oauth2DonePage(e *core.RequestEvent) error {
 func oauth2DoneScript(e *core.RequestEvent) error {
 	h := e.Response.Header()
 	h.Set("Content-Type", "application/javascript; charset=utf-8")
-	h.Set("Cache-Control", "public, max-age=86400")
+	h.Set("Cache-Control", AssetCacheControl(e.Request.URL.Query().Get("v"), oauth2DoneHash))
 	h.Set("X-Content-Type-Options", "nosniff")
 	_, err := e.Response.Write([]byte(oauth2DoneJS))
 

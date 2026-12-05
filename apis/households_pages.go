@@ -22,7 +22,7 @@ import (
 // The page is a shell: it looks nothing up, so it reveals nothing to a
 // stranger. It only answers 404 when households are not available at all.
 
-var householdsPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(`
+var householdsPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(versionOrgsAssetRefs(`
 {{define "households"}}{{template "head" .}}
 <main class="card wide" id="app" data-page="households" data-collection="{{.Collection}}">
 <p id="hstatus" class="msg err" role="alert" tabindex="-1" hidden></p>
@@ -41,7 +41,7 @@ var householdsPageTemplates = template.Must(template.Must(orgsPageTemplates.Clon
 </main>
 <script type="module" src="/orgs/assets/households.js"></script>
 </body></html>{{end}}
-`))
+`)))
 
 func bindHouseholdsPages(app core.App) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{

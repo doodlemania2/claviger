@@ -383,7 +383,7 @@ export function withPasskeys(pb) {
 export default { withPasskeys, PasskeysClient, helpers };
 `
 
-var passkeysMarkerRe = regexp.MustCompile(`@\{([A-Za-z0-9_.]+)\}`)
+var passkeysMarkerRe = regexp.MustCompile(`@\{([A-Za-z0-9_.-]+)\}`)
 
 // renderPasskeysPage fills the page template with the messages of the language.
 // Messages are HTML-escaped; the English result is byte-identical to the
@@ -393,6 +393,14 @@ func renderPasskeysPage(text *PageText) string {
 		key := m[2 : len(m)-1]
 
 		switch key {
+		case "asset.a11y-mode.css":
+			return a11yModeCSSURL()
+		case "asset.a11y-mode.js":
+			return a11yModeJSURL()
+		case "asset.passkeys-page.css":
+			return hostedAssetURL(passkeysMount, "passkeys-page.css")
+		case "asset.passkeys-page.js":
+			return hostedAssetURL(passkeysMount, "passkeys-page.js")
 		case "lang":
 			return text.LangAttr()
 		case "datablock":
@@ -415,9 +423,9 @@ const passkeysPageHTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/passkeys/assets/passkeys-page.css">
-<link rel="stylesheet" href="/a11y/a11y-mode.css">
-<script src="/a11y/a11y-mode.js"></script>
+<link rel="stylesheet" href="@{asset.passkeys-page.css}">
+<link rel="stylesheet" href="@{asset.a11y-mode.css}">
+<script src="@{asset.a11y-mode.js}"></script>
 @{datablock}</head>
 <body>
 <a class="skip" href="#app">@{a11y.skip}</a>
@@ -473,7 +481,7 @@ const passkeysPageHTML = `<!DOCTYPE html>
 </section>
 </main>
 
-<script type="module" src="/passkeys/assets/passkeys-page.js"></script>
+<script type="module" src="@{asset.passkeys-page.js}"></script>
 </body>
 </html>
 `

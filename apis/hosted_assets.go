@@ -31,10 +31,50 @@ const (
 // (after the page's own stylesheet). The script is not a module and not deferred:
 // it applies the saved choice before the first paint.
 func (p *PageText) A11yHead() template.HTML {
-	return `<link rel="stylesheet" href="/a11y/a11y-mode.css">
-<script src="/a11y/a11y-mode.js"></script>
-`
+	return template.HTML(`<link rel="stylesheet" href="` + a11yModeCSSURL() + `">
+<script src="` + a11yModeJSURL() + `"></script>
+`) //nolint:gosec // constants and content hashes
 }
+
+// hostedAssetBodies are the embedded files as served, keyed by file name. The
+// passkeys page script imports the passkeys client by its versioned URL, so a
+// release that changes both cannot pair new with old.
+var hostedAssetBodies = func() map[string]string {
+	m := map[string]string{}
+
+	for _, name := range []string{"a11y-mode.css", "a11y-mode.js", "passkeys-page.css", "passkeys-page.js"} {
+		raw, err := hostedAssetsFS.ReadFile("hosted_assets/" + name)
+		if err != nil {
+			panic("apis: hosted asset " + name + ": " + err.Error())
+		}
+
+		m[name] = rewritePasskeysClientImport(string(raw))
+	}
+
+	return m
+}()
+
+var hostedAssetHashes = func() map[string]string {
+	m := make(map[string]string, len(hostedAssetBodies))
+	for name, body := range hostedAssetBodies {
+		m[name] = AssetHash(body)
+	}
+
+	return m
+}()
+
+// rewritePasskeysClientImport points a module's import of the passkeys client
+// at its versioned URL.
+func rewritePasskeysClientImport(body string) string {
+	return strings.ReplaceAll(body, `from "/api/passkeys-client.js"`, `from "`+PasskeysClientURL()+`"`)
+}
+
+func hostedAssetURL(mount, name string) string {
+	return mount + "/" + name + "?v=" + hostedAssetHashes[name]
+}
+
+func a11yModeCSSURL() string { return hostedAssetURL(a11yMount, "a11y-mode.css") }
+func a11yModeJSURL() string  { return hostedAssetURL(a11yMount, "a11y-mode.js") }
 
 // A11yBar is the skip link and the toggle, for the start of <body>. The target
 // of the skip link is the element with id "app" (the <main> of each page). The
@@ -77,8 +117,8 @@ func serveHostedAsset(e *core.RequestEvent, file string, allowed ...string) erro
 		return e.NotFoundError("", nil)
 	}
 
-	raw, err := hostedAssetsFS.ReadFile("hosted_assets/" + name)
-	if err != nil {
+	body, found := hostedAssetBodies[name]
+	if !found {
 		return e.NotFoundError("", nil)
 	}
 
@@ -89,10 +129,10 @@ func serveHostedAsset(e *core.RequestEvent, file string, allowed ...string) erro
 
 	h := e.Response.Header()
 	h.Set("Content-Type", contentType)
-	h.Set("Cache-Control", "public, max-age=300")
+	h.Set("Cache-Control", AssetCacheControl(e.Request.URL.Query().Get("v"), hostedAssetHashes[name]))
 	h.Set("X-Content-Type-Options", "nosniff")
 
-	_, err = e.Response.Write(raw)
+	_, err := e.Response.Write([]byte(body))
 
 	return err
 }

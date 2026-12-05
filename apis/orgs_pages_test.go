@@ -81,7 +81,7 @@ func TestInvitationPage(t *testing.T) {
 
 	for _, sc := range []tests.ApiScenario{
 		page("shows the org, role and email, and offers sign-in for an existing account", invTokenFrank, 200,
-			[]string{"Join Parish One", "<strong>admin</strong>", "frank@orgs.test", `data-has-account="true"`, `id="pw"`, `src="/orgs/assets/invite.js"`},
+			[]string{"Join Parish One", "<strong>admin</strong>", "frank@orgs.test", `data-has-account="true"`, `id="pw"`, `src="/orgs/assets/invite.js?v=`},
 			nil),
 		page("offers sign-up when there is no account", invTokenNewbie, 200,
 			[]string{"Join Parish One", `data-has-account="false"`, `id="toSignUp"`, `id="signupForm"`}, nil),

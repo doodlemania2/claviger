@@ -21,7 +21,7 @@ import (
 // it looks nothing up, so it reveals nothing to a stranger. It answers 404 only
 // when credentials are not available at all.
 
-var credentialsPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(`
+var credentialsPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(versionOrgsAssetRefs(`
 {{define "credentials"}}{{template "head" .}}
 <main class="card wide" id="app" data-page="credentials" data-collection="{{.Collection}}">
 <p id="cstatus" class="msg err" role="alert" tabindex="-1" hidden></p>
@@ -40,7 +40,7 @@ var credentialsPageTemplates = template.Must(template.Must(orgsPageTemplates.Clo
 </main>
 <script type="module" src="/orgs/assets/credentials.js"></script>
 </body></html>{{end}}
-`))
+`)))
 
 func bindCredentialsPages(app core.App) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{

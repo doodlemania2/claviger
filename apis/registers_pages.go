@@ -20,7 +20,7 @@ import (
 // goes through the register routes (registers.go, registers_list.go), so the
 // rules of the server apply: the page only shows them.
 
-var registersPagesTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(`
+var registersPagesTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(versionOrgsAssetRefs(`
 {{define "registers"}}{{template "head" .}}
 <main class="card wide" id="app" data-page="registers" data-slug="{{.Slug}}" data-collection="{{.Collection}}">
 <p id="pstatus" class="msg err" role="alert" tabindex="-1" hidden></p>
@@ -108,7 +108,7 @@ var registersPagesTemplates = template.Must(template.Must(orgsPageTemplates.Clon
 </main>
 <script type="module" src="/orgs/assets/registers.js"></script>
 </body></html>{{end}}
-`))
+`)))
 
 func bindRegistersPages(app core.App) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{

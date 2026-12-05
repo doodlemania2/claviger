@@ -25,7 +25,7 @@ import (
 // Unlike /orgs/{slug}, the staff page is not reachable as /orgs/{slug}/recovery:
 // that shape would clash with /orgs/assets/{file} in the router.
 
-var recoveryPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(`
+var recoveryPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(versionOrgsAssetRefs(`
 {{define "recovery"}}{{template "head" .}}
 <main class="card" id="app" data-page="recovery">
 <h1>{{.Text.T "orgs.recovery.title"}}</h1>
@@ -118,7 +118,7 @@ var recoveryPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone(
 </main>
 <script type="module" src="/orgs/assets/recoverystaff.js"></script>
 </body></html>{{end}}
-`))
+`)))
 
 func bindRecoveryPages(app core.App) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
