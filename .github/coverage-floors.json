@@ -1,0 +1,33 @@
+{
+  "target": 85,
+  "milestones": [
+    {
+      "date": "2026-12-31",
+      "min": 60
+    },
+    {
+      "date": "2027-02-28",
+      "min": 75
+    },
+    {
+      "date": "2027-04-30",
+      "min": 85
+    }
+  ],
+  "floors": {
+    "pkg:oidc": 84,
+    "pkg:sso": 35,
+    "pkg:tools/backupenc": 80,
+    "pkg:tools/captcha": 89,
+    "pkg:tools/dialect": 36,
+    "pkg:tools/handover": 88,
+    "pkg:tools/i18n": 88,
+    "pkg:tools/keys": 86,
+    "pkg:tools/keys/awskms": 79,
+    "pkg:tools/keys/azurekv": 84,
+    "pkg:tools/keys/gcpkms": 79,
+    "pkg:tools/libsqlhttp": 82,
+    "pkg:tools/qr": 94,
+    "pkg:tools/sms": 93
+  }
+}
