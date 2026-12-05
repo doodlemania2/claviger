@@ -29,6 +29,7 @@
     "apis/apikey_auth.go",
     "apis/apikey_provision.go",
     "apis/apikeys.go",
+    "apis/asset_version.go",
     "apis/audit_context.go",
     "apis/audit_read.go",
     "apis/captcha.go",
