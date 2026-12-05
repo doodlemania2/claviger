@@ -13,6 +13,10 @@ import (
 
 const orgsAssetsPrefix = orgsPagesMount + "/assets/"
 
+// orgsAssetLeaves are the modules other modules import: their hash goes into
+// the import URL of every importer.
+var orgsAssetLeaves = []string{"auth.js", "vaultcrypto.js"}
+
 var orgsAssetRefRe = regexp.MustCompile(`/orgs/assets/([A-Za-z0-9_-]+\.(?:js|css))`)
 
 // orgsAssetBodies are the embedded files as served, keyed by file name.
@@ -38,17 +42,22 @@ func buildOrgsAssets() (map[string]string, map[string]string) {
 	bodies := map[string]string{}
 	hashes := map[string]string{}
 
-	// Leaf first: auth.js imports only the passkeys client (already rewritten);
-	// every other module imports auth.js.
-	bodies["auth.js"] = raw["auth.js"]
-	hashes["auth.js"] = AssetHash(raw["auth.js"])
+	// Leaves first: auth.js and vaultcrypto.js import only the passkeys client
+	// (already rewritten) or nothing; every other module imports them.
+	for _, leaf := range orgsAssetLeaves {
+		bodies[leaf] = raw[leaf]
+		hashes[leaf] = AssetHash(raw[leaf])
+	}
 
 	for name, body := range raw {
-		if name == "auth.js" {
+		if _, isLeaf := bodies[name]; isLeaf {
 			continue
 		}
 
-		body = strings.ReplaceAll(body, `from "`+orgsAssetsPrefix+`auth.js"`, `from "`+orgsAssetsPrefix+`auth.js?v=`+hashes["auth.js"]+`"`)
+		for _, leaf := range orgsAssetLeaves {
+			body = strings.ReplaceAll(body, `from "`+orgsAssetsPrefix+leaf+`"`, `from "`+orgsAssetsPrefix+leaf+`?v=`+hashes[leaf]+`"`)
+		}
+
 		bodies[name] = body
 		hashes[name] = AssetHash(body)
 	}

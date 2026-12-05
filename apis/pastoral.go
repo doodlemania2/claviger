@@ -32,6 +32,7 @@ import (
 func bindPastoralApi(app core.App, rg *router.RouterGroup[*core.RequestEvent]) {
 	bindPastoralRealtimeGuard(app)
 	bindPastoralVaultApi(rg)
+	bindPastoralVaultPages(app)
 
 	rg.POST("/pastoral", pastoralCreate).Bind(RequireAuth(), RequireSuperuserAuth())
 

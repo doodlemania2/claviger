@@ -97,29 +97,34 @@ func ParseVaultEnvelope(body string) (*VaultEnvelope, error) {
 		return nil, errVaultEnvelope
 	}
 
-	var raw [4][]byte
-
-	for i := range raw {
-		b, err := vaultB64.Strict().DecodeString(parts[i+2])
-		if err != nil {
-			return nil, errVaultEnvelope
-		}
-
-		raw[i] = b
+	raw, ok := decodeVaultParts(parts[2:])
+	if !ok {
+		return nil, errVaultEnvelope
 	}
 
 	env := &VaultEnvelope{KeyId: parts[1], WrapIV: raw[0], WrappedCEK: raw[1], IV: raw[2], Ciphertext: raw[3]}
 
 	if len(env.WrapIV) != vaultIVLen || len(env.WrappedCEK) != vaultKeyLen+vaultGCMTagLen ||
-		len(env.IV) != vaultIVLen || len(env.Ciphertext) <= vaultGCMTagLen {
-		return nil, errVaultEnvelope
-	}
-
-	if looksLikeText(env.Ciphertext) {
+		len(env.IV) != vaultIVLen || len(env.Ciphertext) <= vaultGCMTagLen || looksLikeText(env.Ciphertext) {
 		return nil, errVaultEnvelope
 	}
 
 	return env, nil
+}
+
+func decodeVaultParts(parts []string) ([][]byte, bool) {
+	out := make([][]byte, len(parts))
+
+	for i, p := range parts {
+		b, err := vaultB64.Strict().DecodeString(p)
+		if err != nil {
+			return nil, false
+		}
+
+		out[i] = b
+	}
+
+	return out, true
 }
 
 // looksLikeText is true for bytes that are valid UTF-8 without control
