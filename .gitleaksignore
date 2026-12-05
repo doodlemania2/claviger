@@ -1,0 +1,3 @@
+# Exact findings that are not secrets (gitleaks fingerprints: commit:file:rule:line).
+# A fake PEM header in the PII scanner's test, in the commit that added it; the test now splits the string.
+02065307d7585b547b6b07fdd868a288d9c57537:scripts/ci/piiscan/main_test.go:private-key:76
