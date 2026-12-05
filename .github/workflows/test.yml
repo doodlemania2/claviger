@@ -17,10 +17,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Runners: trusted runs (pushes, workflow_dispatch, PRs from branches of this repo) use
-# our k3s pool. A PR from a fork runs code we have not reviewed, so it never reaches our
-# runners, which sit inside our network: it runs on GitHub-hosted runners instead.
-# Outside contributors' runs also need approval first (repo setting).
+# Runners: this repo is public. The older jobs run trusted runs (pushes, workflow_dispatch, PRs from
+# branches of this repo) on our k3s pool, and PRs from forks on GitHub-hosted runners, so unreviewed code never
+# reaches runners inside our network. The jobs added for the quality gates (#191: coverage, owned-checks,
+# security, ci-ok, notify-failure) always use GitHub-hosted runners. Outside contributors' runs also need
+# approval first (repo setting).
 
 jobs:
   # The SQLite suites, as three parallel shards. The apis package alone ran 26-36 minutes on the
@@ -76,6 +77,7 @@ jobs:
         with:
           name: coverage-${{ matrix.shard.id }}
           path: cover-*.out
+          overwrite: true
           retention-days: 7
           if-no-files-found: error
 
@@ -205,10 +207,6 @@ jobs:
         if: matrix.shard.id == 'rest'
         run: scripts/test_migrate_db_smoke.sh
 
-  # Browser end-to-end tests (e2e/): the admin UI and the hosted pages (/passkeys, /oidc/*,
-  # /orgs/*) driven in Chromium against a real binary. Master pushes and manual runs only:
-  # never on a PR (a PR does not need ~10 minutes of browser time per push).
-  #
   # ui/dist is committed, and release.yaml rebuilds it exactly like this before GoReleaser,
   # whose dirty-tree check then refuses a stale dist (v1.0.0, #173). Catch that here instead.
   ui-dist:
@@ -236,6 +234,9 @@ jobs:
             exit 1
           fi
 
+  # Browser end-to-end tests (e2e/): the admin UI and the hosted pages (/passkeys, /oidc/*,
+  # /orgs/*) driven in Chromium against a real binary. Runs on pushes, manual runs and every PR (#190).
+  #
   # The Playwright version is pinned in e2e/package.json; `playwright install` fetches the
   # matching Chromium build (about 150 MB), so a runner that cannot reach the Playwright CDN
   # fails here with the download error.
@@ -244,8 +245,8 @@ jobs:
     # merges while every PR stayed green. Pinned to ubuntu-24.04, the newest image Playwright 1.58.2 has a
     # Chromium build for; move both together.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.user.login != 'dependabot[bot]'
+      github.event.pull_request.user.login != 'dependabot[bot]' ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci')
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
@@ -409,9 +410,6 @@ jobs:
           docker rm -f pb-old pb-new
           docker volume rm pb-handover-test
 
-  # Master is the one trunk and the source of deploy/azure: a red push
-  # there means the next sync or deploy starts broken. PR failures already show on the
-  # PR, so only push events notify.
   # Fleet quality standard (#191), applied to the code this fork owns (.github/owned-paths.json), never to
   # upstream PocketBase's. Gate tools live in scripts/ci and each has tests that prove it can go red.
 
@@ -420,7 +418,7 @@ jobs:
   coverage:
     needs: test
     timeout-minutes: 15
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || (vars.RUNNER_LIGHT || 'tdp-k3s-claviger') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -484,7 +482,7 @@ jobs:
     if: >-
       github.event.pull_request.user.login != 'dependabot[bot]' ||
       contains(github.event.pull_request.labels.*.name, 'run-ci')
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || (vars.RUNNER_LIGHT || 'tdp-k3s-claviger') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -505,7 +503,7 @@ jobs:
     if: >-
       github.event.pull_request.user.login != 'dependabot[bot]' ||
       contains(github.event.pull_request.labels.*.name, 'run-ci')
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || (vars.RUNNER_LIGHT || 'tdp-k3s-claviger') }}
+    runs-on: ubuntu-latest
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -518,7 +516,9 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          # govulncheck needs a toolchain with the fixed standard library
+          go-version: '>=1.27.4'
+          check-latest: true
 
       - name: Work out the range this run adds
         id: range
@@ -532,7 +532,8 @@ jobs:
           else range="HEAD~1..HEAD"; fi
           echo "range=$range" >> "$GITHUB_OUTPUT"
           base=${range%%..*}
-          git diff --name-only --diff-filter=ACMR "$base...HEAD" -- '*.go' | grep -v '_test\.go$' > "$RUNNER_TEMP/changed-go.txt" || true
+          git diff --name-only --diff-filter=ACMR "$base...HEAD" -- '*.go' > "$RUNNER_TEMP/changed-all.txt"
+          grep -v '_test\.go$' "$RUNNER_TEMP/changed-all.txt" > "$RUNNER_TEMP/changed-go.txt" || true
           echo "Range $range; $(wc -l < "$RUNNER_TEMP/changed-go.txt") changed non-test Go file(s)."
 
       - name: Secret scan (gitleaks, the commits this run adds)
@@ -547,7 +548,7 @@ jobs:
       - name: Semgrep p/golang on the changed Go files (blocks on ERROR)
         run: |
           if [ ! -s "$RUNNER_TEMP/changed-go.txt" ]; then echo "No changed Go files."; exit 0; fi
-          python3 -m pip install --quiet --disable-pip-version-check "semgrep==${SEMGREP_VERSION}"
+          pipx install "semgrep==${SEMGREP_VERSION}"
           xargs semgrep scan --config p/golang --metrics=off --severity ERROR --error --quiet < "$RUNNER_TEMP/changed-go.txt"
           echo "Advisory findings below ERROR:"
           xargs semgrep scan --config p/golang --metrics=off --severity WARNING --quiet < "$RUNNER_TEMP/changed-go.txt" || true
@@ -591,9 +592,11 @@ jobs:
           print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
           sys.exit(1 if bad else 0)'
 
+  # Master is the one trunk and the source of deploy/azure: a red push
+  # there means the next sync or deploy starts broken. PR failures already show on the
+  # PR, so only push events notify.
   notify-failure:
-    # Push events only, so always trusted.
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
     if: >-
