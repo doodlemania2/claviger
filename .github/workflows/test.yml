@@ -17,11 +17,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Runners: this repo is public. The older jobs run trusted runs (pushes, workflow_dispatch, PRs from
-# branches of this repo) on our k3s pool, and PRs from forks on GitHub-hosted runners, so unreviewed code never
-# reaches runners inside our network. The jobs added for the quality gates (#191: coverage, owned-checks,
-# security, ci-ok, notify-failure) always use GitHub-hosted runners. Outside contributors' runs also need
-# approval first (repo setting).
+# Runners: this repo is public, so every job runs on GitHub-hosted runners. The older jobs read
+# vars.RUNNER_LIGHT (set to ubuntu-latest); PRs from forks always get ubuntu-latest. The quality-gate jobs
+# (#191) name ubuntu-latest directly. Outside contributors' runs also need approval first (repo setting).
 
 jobs:
   # The SQLite suites, as three parallel shards. The apis package alone ran 26-36 minutes on the

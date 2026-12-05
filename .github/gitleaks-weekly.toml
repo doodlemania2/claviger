@@ -1,7 +1,6 @@
-# Config for the WEEKLY whole-tree gitleaks scan only (security-weekly.yml passes it with --config). The per-PR
-# scan of the commits a change adds uses gitleaks' defaults with no allowlist, so a real secret in a new commit
-# is caught wherever it lands. This file only quiets known non-secrets in the existing tree:
-# upstream's test JWTs (signed with the test data's own keys), fixtures and documented placeholders.
+# Config for the WEEKLY whole-tree gitleaks scan (security-weekly.yml passes it with --config). The per-PR scan
+# of the commits a change adds uses the narrower .github/gitleaks-pr.toml (test files and the built UI bundle
+# only). This file also quiets the e2e scenes, docs and deploy-template placeholders in the existing tree.
 title = "claviger weekly"
 
 [extend]
