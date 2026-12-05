@@ -1,0 +1,2710 @@
+{
+  "entries": [
+    {
+      "file": "apis/apikey_auth.go",
+      "func": "enforceAPIKeyScopes",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "apis/apikey_auth.go",
+      "func": "enforceKeyRecordsRoute",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/apikey_auth.go",
+      "func": "keyCanReference",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "apis/apikey_provision.go",
+      "func": "enforceKeyPatch",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/apikey_provision.go",
+      "func": "enforceKeyProvisioning",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "apis/apikeys.go",
+      "func": "apiKeyCreate",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "apis/apikeys.go",
+      "func": "apiKeyCreate",
+      "kind": "funlen",
+      "value": 112
+    },
+    {
+      "file": "apis/consents.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 557
+    },
+    {
+      "file": "apis/consents.go",
+      "func": "consentPurposesList",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/credentials.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 532
+    },
+    {
+      "file": "apis/data_export.go",
+      "func": "dataExportAdmin",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/data_export.go",
+      "func": "dataExportDownload",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "apis/erasure.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 520
+    },
+    {
+      "file": "apis/erasure.go",
+      "func": "erasureAdmin",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/field_keys.go",
+      "func": "fieldKeysStart",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "apis/field_keys.go",
+      "func": "fieldKeysStart",
+      "kind": "funlen",
+      "value": 86
+    },
+    {
+      "file": "apis/households.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 521
+    },
+    {
+      "file": "apis/invitations.go",
+      "func": "invitationsRegister",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "apis/oauth2_same_window.go",
+      "func": "oauth2SameWindowFinish",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "apis/oauth2_same_window.go",
+      "func": "oauth2SameWindowReturnTo",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/oauth2_same_window.go",
+      "func": "oauth2SameWindowStart",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "apis/oauth2_same_window.go",
+      "func": "oauth2SameWindowStore.put",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/orgs.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 523
+    },
+    {
+      "file": "apis/orgs.go",
+      "func": "orgsList",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "apis/rate_limit_store.go",
+      "func": "rateLimitStore.flush",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "apis/realtime_replica.go",
+      "func": "bindRealtimeReplica",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "apis/realtime_replica.go",
+      "func": "bindRealtimeReplica",
+      "kind": "funlen",
+      "value": 104
+    },
+    {
+      "file": "apis/realtime_replica.go",
+      "func": "handleRemoteRealtime",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "apis/record_auth_passkey_reset_confirm.go",
+      "func": "recordConfirmPasskeyResetFinish",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "apis/record_auth_passkey_reset_confirm.go",
+      "func": "recordConfirmPasskeyResetFinish",
+      "kind": "funlen",
+      "value": 107
+    },
+    {
+      "file": "apis/record_auth_sms_otp.go",
+      "func": "recordAuthWithSMSOTP",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "apis/record_auth_sms_otp.go",
+      "func": "recordRequestSMSOTP",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "apis/record_auth_sms_otp.go",
+      "func": "recordRequestSMSOTP",
+      "kind": "funlen",
+      "value": 99
+    },
+    {
+      "file": "apis/record_auth_totp.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 564
+    },
+    {
+      "file": "apis/record_auth_totp.go",
+      "func": "recordAuthWithTOTP",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "apis/record_auth_totp.go",
+      "func": "recordTOTPBegin",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/record_auth_totp.go",
+      "func": "recordTOTPConfirm",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/record_auth_totp.go",
+      "func": "recordTOTPDisable",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/record_auth_totp.go",
+      "func": "recordTOTPRegenerateBackupCodes",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1389
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "initWebAuthn",
+      "kind": "cyclo",
+      "value": 34
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "initWebAuthn",
+      "kind": "funlen",
+      "value": 143
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "recordWebAuthnLoginBegin",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "recordWebAuthnLoginFinish",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "recordWebAuthnLoginFinish",
+      "kind": "funlen",
+      "value": 89
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "recordWebAuthnPatchCredential",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "recordWebAuthnRegisterFinish",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "apis/record_auth_with_webauthn.go",
+      "func": "recordWebAuthnRegisterFinish",
+      "kind": "funlen",
+      "value": 100
+    },
+    {
+      "file": "apis/record_auth_with_webauthn_discoverable.go",
+      "func": "recordWebAuthnLoginFinishDiscoverable",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "apis/record_auth_with_webauthn_discoverable.go",
+      "func": "recordWebAuthnLoginFinishDiscoverable",
+      "kind": "funlen",
+      "value": 89
+    },
+    {
+      "file": "apis/record_auth_with_webauthn_stepup.go",
+      "func": "recordWebAuthnStepUpFinish",
+      "kind": "cyclo",
+      "value": 22
+    },
+    {
+      "file": "apis/record_auth_with_webauthn_stepup.go",
+      "func": "recordWebAuthnStepUpFinish",
+      "kind": "funlen",
+      "value": 102
+    },
+    {
+      "file": "apis/recovery.go",
+      "func": "recoveryList",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/registers.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 567
+    },
+    {
+      "file": "apis/registers.go",
+      "func": "certificateValue",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/registers.go",
+      "func": "registerCertificate",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "apis/registers.go",
+      "func": "registerCertificate",
+      "kind": "funlen",
+      "value": 101
+    },
+    {
+      "file": "apis/scim_groups.go",
+      "func": "scimGroupsList",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "apis/scim_groups.go",
+      "func": "scimGroupsPatch",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "apis/scim_groups.go",
+      "func": "scimGroupsPatch",
+      "kind": "funlen",
+      "value": 115
+    },
+    {
+      "file": "apis/scim_parse.go",
+      "func": "parseSCIMFilter",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/scim_parse.go",
+      "func": "scimApplyUserAttr",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "apis/scim_parse.go",
+      "func": "scimApplyUserAttr",
+      "kind": "funlen",
+      "value": 92
+    },
+    {
+      "file": "apis/scim_parse.go",
+      "func": "scimParsePatch",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/scim_parse.go",
+      "func": "scimReadAttr",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "apis/scim_users.go",
+      "func": "scimCandidates",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "apis/scim_users.go",
+      "func": "scimUserMatches",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/scim_users.go",
+      "func": "scimUsersList",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "apis/sessions.go",
+      "func": "banCreate",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/sessions_auth.go",
+      "func": "attachSession",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/sql_dialect.go",
+      "func": "postgresStripComments",
+      "kind": "cyclo",
+      "value": 25
+    },
+    {
+      "file": "apis/sql_dialect.go",
+      "func": "postgresUnescape",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "apis/sso.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 769
+    },
+    {
+      "file": "apis/sso.go",
+      "func": "ssoConnectionBody.apply",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "cmd/backups.go",
+      "func": "DecryptBackupFile",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "cmd/keys.go",
+      "func": "CheckFieldKeys",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "cmd/keys.go",
+      "func": "CheckFieldKeys",
+      "kind": "funlen",
+      "value": 87
+    },
+    {
+      "file": "cmd/keys.go",
+      "func": "readFieldKeys",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "cmd/keys.go",
+      "func": "readFieldKeys",
+      "kind": "funlen",
+      "value": 118
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1152
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "MigrateDB",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "MigrateDB",
+      "kind": "funlen",
+      "value": 93
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "adaptSQLiteValue",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "insertBatch",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "migrateRun.checkTargetState",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "migrateRun.copyTable",
+      "kind": "cyclo",
+      "value": 31
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "migrateRun.copyTable",
+      "kind": "funlen",
+      "value": 147
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "migrateRun.inspectSource",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "migrateRun.rawCollections",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "migrateRun.runSteps",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "cmd/migrate_db.go",
+      "func": "printMigrateReport",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "cmd/migrate_db_verify.go",
+      "func": "canonValue",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "cmd/migrate_db_verify.go",
+      "func": "migrateRun.compareRow",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "cmd/migrate_db_verify.go",
+      "func": "migrateRun.verifyTable",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/apikey.go",
+      "func": "AuthenticateAPIKey",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/apikey.go",
+      "func": "ValidateAPIKeyScopes",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/audit_admin.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 530
+    },
+    {
+      "file": "core/audit_admin.go",
+      "func": "auditDiffFields",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/audit_admin.go",
+      "func": "buildCollectionAuditEntry",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/audit_model.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 601
+    },
+    {
+      "file": "core/audit_model.go",
+      "func": "BaseApp.registerAuditHooks",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "core/audit_model.go",
+      "func": "BaseApp.registerAuditHooks",
+      "kind": "funlen",
+      "value": 97
+    },
+    {
+      "file": "core/audit_model.go",
+      "func": "buildRecordAuditEntry",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/audit_read.go",
+      "func": "AuditRecordRead",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 836
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "VerifyBackup",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "VerifyBackup",
+      "kind": "funlen",
+      "value": 98
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "checkRestoredDB",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "checkRestoredDB",
+      "kind": "funlen",
+      "value": 82
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "runBackupVerification",
+      "kind": "cyclo",
+      "value": 37
+    },
+    {
+      "file": "core/backup_verify.go",
+      "func": "runBackupVerification",
+      "kind": "funlen",
+      "value": 160
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 709
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "ApproveBreakGlass",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "ApproveBreakGlass",
+      "kind": "funlen",
+      "value": 112
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "ListBreakGlass",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "RequestBreakGlass",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "RequestBreakGlass",
+      "kind": "funlen",
+      "value": 88
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "RevokeBreakGlass",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/breakglass.go",
+      "func": "breakGlassRecipients",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/checkin.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 582
+    },
+    {
+      "file": "core/checkin.go",
+      "func": "createCheckinTemplates",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "core/checkin.go",
+      "func": "createCheckinTemplates",
+      "kind": "funlen",
+      "value": 194
+    },
+    {
+      "file": "core/checkin_hooks.go",
+      "func": "BaseApp.registerCheckinHooks",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/checkin_kiosk.go",
+      "func": "RegisterKiosk",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1043
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "CheckIn",
+      "kind": "cyclo",
+      "value": 29
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "CheckIn",
+      "kind": "funlen",
+      "value": 129
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "PlaceCheckinIncidentHold",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "ReleaseSession",
+      "kind": "cyclo",
+      "value": 39
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "ReleaseSession",
+      "kind": "funlen",
+      "value": 180
+    },
+    {
+      "file": "core/checkin_session.go",
+      "func": "SetCheckinFlag",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/collection_webauthn_validate.go",
+      "func": "collectionAuthOptions.validateSignInMethods",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/consent.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1157
+    },
+    {
+      "file": "core/consent.go",
+      "func": "ConsentOverview",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/consent.go",
+      "func": "ConsentSelf",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/consent.go",
+      "func": "ConsentStaff",
+      "kind": "cyclo",
+      "value": 29
+    },
+    {
+      "file": "core/consent.go",
+      "func": "ConsentStaff",
+      "kind": "funlen",
+      "value": 90
+    },
+    {
+      "file": "core/consent.go",
+      "func": "applyConsentChange",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/consent.go",
+      "func": "applyConsentChange",
+      "kind": "funlen",
+      "value": 99
+    },
+    {
+      "file": "core/consent.go",
+      "func": "applyConsentPurposeInput",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "core/consent.go",
+      "func": "pseudonymizeConsents",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/credential.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1362
+    },
+    {
+      "file": "core/credential.go",
+      "func": "CreateCredentialType",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/credential.go",
+      "func": "CredentialAccessStatus",
+      "kind": "cyclo",
+      "value": 25
+    },
+    {
+      "file": "core/credential.go",
+      "func": "CredentialAccessStatus",
+      "kind": "funlen",
+      "value": 118
+    },
+    {
+      "file": "core/credential.go",
+      "func": "CredentialReminderDays",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/credential.go",
+      "func": "RecordCredential",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/credential.go",
+      "func": "RecordCredential",
+      "kind": "funlen",
+      "value": 97
+    },
+    {
+      "file": "core/credential.go",
+      "func": "RunCredentialLifecycle",
+      "kind": "cyclo",
+      "value": 22
+    },
+    {
+      "file": "core/credential.go",
+      "func": "RunCredentialLifecycle",
+      "kind": "funlen",
+      "value": 124
+    },
+    {
+      "file": "core/credential.go",
+      "func": "UpdateCredential",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "core/credential.go",
+      "func": "UpdateCredentialType",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/credential.go",
+      "func": "validateOrgCredentialReminderDays",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/credential_me.go",
+      "func": "MyCredentialStatus",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/credential_me.go",
+      "func": "MyCredentialStatus",
+      "kind": "funlen",
+      "value": 88
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 772
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "WriteDataExport",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "dataExportIdInExp",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "dataExportSubjectFilter",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "dataExportSubjectFilter",
+      "kind": "funlen",
+      "value": 113
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "dataExportViaExp",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "dataExporter.exportEntry",
+      "kind": "cyclo",
+      "value": 30
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "dataExporter.exportEntry",
+      "kind": "funlen",
+      "value": 138
+    },
+    {
+      "file": "core/data_export.go",
+      "func": "jsonContainsString",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/data_requests.go",
+      "func": "runDataExport",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/data_requests.go",
+      "func": "runDataExport",
+      "kind": "funlen",
+      "value": 94
+    },
+    {
+      "file": "core/db_connect_libsql.go",
+      "func": "parseLibSQLURL",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1248
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "BaseApp.registerErasureHooks",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "RequestErasure",
+      "kind": "cyclo",
+      "value": 44
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "RequestErasure",
+      "kind": "funlen",
+      "value": 183
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "erasurePreflight",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "erasureSecret",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/erasure.go",
+      "func": "startErasureGrace",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/erasure_audit.go",
+      "func": "ScrubAuditForErasure",
+      "kind": "cyclo",
+      "value": 22
+    },
+    {
+      "file": "core/erasure_audit.go",
+      "func": "ScrubAuditForErasure",
+      "kind": "funlen",
+      "value": 100
+    },
+    {
+      "file": "core/erasure_log.go",
+      "func": "ReplayErasureLog",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "core/erasure_log.go",
+      "func": "ReplayErasureLog",
+      "kind": "funlen",
+      "value": 98
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1427
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.finish",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.finish",
+      "kind": "funlen",
+      "value": 90
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.run",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.run",
+      "kind": "funlen",
+      "value": 107
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.stepConsentEvidence",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.stepConsentEvidence",
+      "kind": "funlen",
+      "value": 83
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.stepEntry",
+      "kind": "cyclo",
+      "value": 27
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.stepEntry",
+      "kind": "funlen",
+      "value": 124
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.stepMembers",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/erasure_run.go",
+      "func": "erasureRun.stepSubject",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "core/field_encrypted_text.go",
+      "func": "EncryptedTextField.ValidateValue",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/field_keys.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 509
+    },
+    {
+      "file": "core/field_keys.go",
+      "func": "ensureFieldKeys",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/field_keys.go",
+      "func": "loadFieldKeys",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1131
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "FieldKeysStatus",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "PruneFieldKeys",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "SetFieldKeysStrict",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "convertFieldTarget",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "convertFieldTarget",
+      "kind": "funlen",
+      "value": 95
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "reencryptPass",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "resolveFieldTargets",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "rewrapFieldKeys",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "rewrapFieldKeys",
+      "kind": "funlen",
+      "value": 91
+    },
+    {
+      "file": "core/field_keys_ops.go",
+      "func": "rotateFieldTarget",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/household.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1192
+    },
+    {
+      "file": "core/household.go",
+      "func": "CreateHousehold",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "core/household.go",
+      "func": "CreateHousehold",
+      "kind": "funlen",
+      "value": 89
+    },
+    {
+      "file": "core/household.go",
+      "func": "PrepareHouseholdImport",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/household.go",
+      "func": "RemoveHouseholdMember",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/household.go",
+      "func": "RunHouseholdGraduation",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/household.go",
+      "func": "UpdateHousehold",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/household.go",
+      "func": "UpdateHouseholdMember",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "core/household.go",
+      "func": "UpgradeHouseholdEncryption",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/household.go",
+      "func": "addHouseholdMember",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/household.go",
+      "func": "applyMemberFields",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/household.go",
+      "func": "upgradeHouseholdCollection",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/household.go",
+      "func": "validateHouseholdMember",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 662
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "HouseholdDependents",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "HouseholdDuplicates",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "HouseholdDuplicates",
+      "kind": "funlen",
+      "value": 129
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "MergeHouseholds",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "MergeHouseholds",
+      "kind": "funlen",
+      "value": 87
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "SplitHousehold",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "core/household_merge.go",
+      "func": "SplitHousehold",
+      "kind": "funlen",
+      "value": 107
+    },
+    {
+      "file": "core/invitation.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 675
+    },
+    {
+      "file": "core/invitation.go",
+      "func": "AcceptInvitation",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/invitation.go",
+      "func": "CreateInvitation",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/invitation.go",
+      "func": "CreateInvitation",
+      "kind": "funlen",
+      "value": 91
+    },
+    {
+      "file": "core/invitation.go",
+      "func": "ResendInvitation",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/legal_hold.go",
+      "func": "BaseApp.registerLegalHoldHooks",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/legal_hold.go",
+      "func": "LegalHeldAmong",
+      "kind": "cyclo",
+      "value": 23
+    },
+    {
+      "file": "core/legal_hold.go",
+      "func": "LegalHeldAmong",
+      "kind": "funlen",
+      "value": 89
+    },
+    {
+      "file": "core/legal_hold.go",
+      "func": "PlaceLegalHold",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/legal_hold.go",
+      "func": "PlaceLegalHold",
+      "kind": "funlen",
+      "value": 94
+    },
+    {
+      "file": "core/multireplica.go",
+      "func": "BaseApp.initReplicaBus",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/org.go",
+      "func": "BaseApp.registerOrgHooks",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/org.go",
+      "func": "BaseApp.registerOrgHooks",
+      "kind": "funlen",
+      "value": 85
+    },
+    {
+      "file": "core/org_closure.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 591
+    },
+    {
+      "file": "core/org_closure.go",
+      "func": "BaseApp.registerOrgClosureHooks",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/org_closure.go",
+      "func": "BaseApp.registerOrgClosureHooks",
+      "kind": "funlen",
+      "value": 104
+    },
+    {
+      "file": "core/org_closure.go",
+      "func": "RepairOrgClosure",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/org_closure.go",
+      "func": "RepairOrgClosure",
+      "kind": "funlen",
+      "value": 92
+    },
+    {
+      "file": "core/org_closure.go",
+      "func": "validateOrg",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/org_members.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 588
+    },
+    {
+      "file": "core/org_members.go",
+      "func": "AddOrgMember",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/org_members.go",
+      "func": "CreateOrg",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "core/org_members.go",
+      "func": "CreateOrg",
+      "kind": "funlen",
+      "value": 95
+    },
+    {
+      "file": "core/org_members.go",
+      "func": "UpdateOrg",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "core/org_members.go",
+      "func": "UpdateOrgMember",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "core/org_rules.go",
+      "func": "orgAncestorRule",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/org_status.go",
+      "func": "OrgStatus",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/org_tag_rules_upgrade.go",
+      "func": "UpgradeOrgTagRules",
+      "kind": "cyclo",
+      "value": 23
+    },
+    {
+      "file": "core/org_tag_rules_upgrade.go",
+      "func": "upgradeLegacyTagRule",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1100
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "AcceptOrgTransferInto",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "AcceptOrgTransferInto",
+      "kind": "funlen",
+      "value": 97
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "OrgTransferStays",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "StartOrgTransfer",
+      "kind": "cyclo",
+      "value": 34
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "StartOrgTransfer",
+      "kind": "funlen",
+      "value": 113
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "acceptMemberTransfer",
+      "kind": "cyclo",
+      "value": 22
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "acceptMemberTransfer",
+      "kind": "funlen",
+      "value": 97
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "notifyOrgTransfer",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/org_transfer.go",
+      "func": "startMemberTransfer",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "core/pastoral.go",
+      "func": "createPastoralNotes",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/pastoral_expiry.go",
+      "func": "BaseApp.registerPastoralExpiryHooks",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/pastoral_expiry.go",
+      "func": "RenewPastoralNote",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/pastoral_holds.go",
+      "func": "notifyPastoralHold",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/pastoral_holds.go",
+      "func": "unlinkPastoralSubject",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/pastoral_hooks.go",
+      "func": "BaseApp.registerPastoralHooks",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/pastoral_hooks.go",
+      "func": "auditSealedNoteReads",
+      "kind": "cyclo",
+      "value": 25
+    },
+    {
+      "file": "core/pastoral_hooks.go",
+      "func": "auditSealedNoteReads",
+      "kind": "funlen",
+      "value": 95
+    },
+    {
+      "file": "core/phone_region.go",
+      "func": "NormalizePhoneRegion",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/phone_region.go",
+      "func": "PhoneRegionOf",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/record_field_resolver_dialect.go",
+      "func": "RecordFieldResolver.groupJoinedOrderBy",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "core/record_field_resolver_dialect.go",
+      "func": "RecordFieldResolver.groupJoinedOrderBy",
+      "kind": "funlen",
+      "value": 87
+    },
+    {
+      "file": "core/recovery.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 877
+    },
+    {
+      "file": "core/recovery.go",
+      "func": "ConfirmRecovery",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/recovery.go",
+      "func": "IssueRecovery",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/recovery.go",
+      "func": "IssueRecovery",
+      "kind": "funlen",
+      "value": 96
+    },
+    {
+      "file": "core/recovery.go",
+      "func": "redeemMatchingRecovery",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/register_annotation.go",
+      "func": "AnnotateErasureRequest",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/register_anonymize.go",
+      "func": "AnonymizeDueRegisterEntries",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/register_anonymize.go",
+      "func": "anonymizeEntry",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "core/register_anonymize.go",
+      "func": "anonymizeEntry",
+      "kind": "funlen",
+      "value": 97
+    },
+    {
+      "file": "core/register_chain.go",
+      "func": "VerifyRegister",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/register_finalize.go",
+      "func": "FinalizeRegisterEntry",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 527
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "BaseApp.registerPermanentHooks",
+      "kind": "funlen",
+      "value": 87
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "guardRegisterEntry",
+      "kind": "cyclo",
+      "value": 22
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "registerCollectionUpdateGuard",
+      "kind": "cyclo",
+      "value": 23
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "validateAnnotationRecord",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "validatePermanentConfig",
+      "kind": "cyclo",
+      "value": 24
+    },
+    {
+      "file": "core/register_hooks.go",
+      "func": "validateRegisterShape",
+      "kind": "cyclo",
+      "value": 27
+    },
+    {
+      "file": "core/register_list.go",
+      "func": "ListRegisterEntries",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/register_restrict.go",
+      "func": "setRegisterRestriction",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/retention.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1124
+    },
+    {
+      "file": "core/retention.go",
+      "func": "RetentionPolicyInput.apply",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/retention.go",
+      "func": "RunRetention",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/retention.go",
+      "func": "retentionBlank",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "core/retention.go",
+      "func": "retentionSelect",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/retention.go",
+      "func": "runRetentionPolicy",
+      "kind": "cyclo",
+      "value": 33
+    },
+    {
+      "file": "core/retention.go",
+      "func": "runRetentionPolicy",
+      "kind": "funlen",
+      "value": 151
+    },
+    {
+      "file": "core/retention.go",
+      "func": "validateRetentionPolicy",
+      "kind": "cyclo",
+      "value": 31
+    },
+    {
+      "file": "core/scim.go",
+      "func": "CreateSCIMToken",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/scim.go",
+      "func": "UpdateSCIMSettings",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/scim_groups.go",
+      "func": "SCIMSaveGroup",
+      "kind": "cyclo",
+      "value": 30
+    },
+    {
+      "file": "core/scim_groups.go",
+      "func": "SCIMSaveGroup",
+      "kind": "funlen",
+      "value": 109
+    },
+    {
+      "file": "core/scim_groups.go",
+      "func": "scimGroupLeave",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/scim_users.go",
+      "func": "SCIMCreateUser",
+      "kind": "cyclo",
+      "value": 23
+    },
+    {
+      "file": "core/scim_users.go",
+      "func": "SCIMCreateUser",
+      "kind": "funlen",
+      "value": 100
+    },
+    {
+      "file": "core/scim_users.go",
+      "func": "SCIMUpdateUser",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "core/scim_users.go",
+      "func": "SCIMUpdateUser",
+      "kind": "funlen",
+      "value": 102
+    },
+    {
+      "file": "core/scim_users.go",
+      "func": "scimApplyDeactivation",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/session.go",
+      "func": "BaseApp.registerSessionHooks",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/session.go",
+      "func": "ValidateSession",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/sms_otp.go",
+      "func": "collectionAuthOptions.validateSMSOTP",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "core/sso.go",
+      "func": "NormalizeSSODomain",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/telemetry.go",
+      "func": "BaseApp.initTelemetry",
+      "kind": "funlen",
+      "value": 84
+    },
+    {
+      "file": "core/validators/db_postgres.go",
+      "func": "normalizeMSSQLUniqueError",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "core/validators/db_postgres.go",
+      "func": "normalizeMySQLUniqueError",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/webhooks.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 759
+    },
+    {
+      "file": "core/webhooks.go",
+      "func": "BaseApp.registerWebhookHooks",
+      "kind": "funlen",
+      "value": 90
+    },
+    {
+      "file": "core/webhooks.go",
+      "func": "ValidateWebhookURL",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "core/webhooks.go",
+      "func": "webhookIPBlocked",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "core/webhooks.go",
+      "func": "webhookManager.onAuditEntry",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "core/webhooks.go",
+      "func": "webhookManager.onEntryEvent",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "core/webhooks_deliver.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 568
+    },
+    {
+      "file": "core/webhooks_deliver.go",
+      "func": "webhookManager.trackEndpointHealth",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "mails/erasure.go",
+      "func": "SendErasureNotice",
+      "kind": "funlen",
+      "value": 85
+    },
+    {
+      "file": "migrations/1779672000_lock_webauthn_credentials.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "migrations/1780000700_add_oidc.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 160
+    },
+    {
+      "file": "migrations/1780001000_add_orgs.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 20
+    },
+    {
+      "file": "migrations/1780001000_add_orgs.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 123
+    },
+    {
+      "file": "migrations/1780001200_add_scim.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "migrations/1780001200_add_scim.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 86
+    },
+    {
+      "file": "migrations/1780001400_add_org_closure.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "migrations/1780001400_add_org_closure.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 90
+    },
+    {
+      "file": "migrations/1780001600_add_credentials.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "migrations/1780001600_add_credentials.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 140
+    },
+    {
+      "file": "migrations/1780001800_add_households.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "migrations/1780001800_add_households.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 127
+    },
+    {
+      "file": "migrations/1780002200_add_consents.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 112
+    },
+    {
+      "file": "migrations/1780002400_add_break_glass.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "migrations/1780002400_add_break_glass.go",
+      "func": "init",
+      "kind": "funlen",
+      "value": 98
+    },
+    {
+      "file": "migrations/1780003000_add_erasure.go",
+      "func": "init",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "oidc/assets.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 700
+    },
+    {
+      "file": "oidc/claims.go",
+      "func": "Store.fillUserInfo",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "oidc/client.go",
+      "func": "validRedirectURI",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "oidc/client_templates.go",
+      "func": "ClientTemplate.validate",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "oidc/device.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 840
+    },
+    {
+      "file": "oidc/device.go",
+      "func": "Store.GetDeviceAuthorizatonState",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "oidc/device.go",
+      "func": "Store.GetDeviceAuthorizatonState",
+      "kind": "funlen",
+      "value": 81
+    },
+    {
+      "file": "oidc/device.go",
+      "func": "Store.StoreDeviceAuthorization",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "oidc/device.go",
+      "func": "module.deviceLookup",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "oidc/hooks.go",
+      "func": "module.validateClient",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "oidc/keys.go",
+      "func": "Store.RotateKeys",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "oidc/login.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 765
+    },
+    {
+      "file": "oidc/login.go",
+      "func": "authnContext",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "oidc/login.go",
+      "func": "module.consentDecision",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "oidc/login.go",
+      "func": "module.loginFinish",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "oidc/login.go",
+      "func": "module.loginPage",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "oidc/ratelimit.go",
+      "func": "module.limited",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "oidc/sso.go",
+      "func": "Store.ssoEntries",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "oidc/sso.go",
+      "func": "decideSSO",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "oidc/store.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 970
+    },
+    {
+      "file": "oidc/store.go",
+      "func": "Store.CreateAccessAndRefreshTokens",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "oidc/store.go",
+      "func": "Store.CreateAccessAndRefreshTokens",
+      "kind": "funlen",
+      "value": 81
+    },
+    {
+      "file": "oidc/store.go",
+      "func": "Store.CreateAuthRequest",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "oidc/store.go",
+      "func": "Store.CreateAuthRequest",
+      "kind": "funlen",
+      "value": 86
+    },
+    {
+      "file": "sso/domains.go",
+      "func": "CheckDomain",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "sso/flow.go",
+      "func": "Callback",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "sso/flow.go",
+      "func": "Callback",
+      "kind": "funlen",
+      "value": 105
+    },
+    {
+      "file": "sso/flow.go",
+      "func": "SafeReturnTo",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "sso/netguard.go",
+      "func": "blockedIP",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "sso/oidc.go",
+      "func": "oidcProvider.Complete",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "sso/oidc.go",
+      "func": "verifyIDToken",
+      "kind": "cyclo",
+      "value": 27
+    },
+    {
+      "file": "sso/oidc.go",
+      "func": "verifyIDToken",
+      "kind": "funlen",
+      "value": 87
+    },
+    {
+      "file": "sso/provision.go",
+      "func": "ProvisionLogin",
+      "kind": "cyclo",
+      "value": 29
+    },
+    {
+      "file": "sso/provision.go",
+      "func": "ProvisionLogin",
+      "kind": "funlen",
+      "value": 124
+    },
+    {
+      "file": "sso/provision.go",
+      "func": "syncMembership",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "sso/saml.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 682
+    },
+    {
+      "file": "sso/saml.go",
+      "func": "samlIdentity",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "sso/saml.go",
+      "func": "samlProvider.Validate",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "sso/samltest/idp.go",
+      "func": "IdP.Response",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/backupenc/backupenc.go",
+      "func": "NewWriter",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "tools/backupenc/backupenc.go",
+      "func": "ReadHeader",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "tools/captcha/captcha.go",
+      "func": "New",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/captcha/captcha.go",
+      "func": "siteVerify.Verify",
+      "kind": "cyclo",
+      "value": 25
+    },
+    {
+      "file": "tools/captcha/captcha.go",
+      "func": "siteVerify.Verify",
+      "kind": "funlen",
+      "value": 88
+    },
+    {
+      "file": "tools/dialect/cockroach.go",
+      "func": "cockroachConvertMultiplicity",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "tools/dialect/mssql.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 1070
+    },
+    {
+      "file": "tools/dialect/mssql.go",
+      "func": "mssqlDialect.BuildIndexOn",
+      "kind": "cyclo",
+      "value": 32
+    },
+    {
+      "file": "tools/dialect/mssql.go",
+      "func": "mssqlDialect.BuildIndexOn",
+      "kind": "funlen",
+      "value": 111
+    },
+    {
+      "file": "tools/dialect/mssql.go",
+      "func": "mssqlDialect.StrFTime",
+      "kind": "cyclo",
+      "value": 42
+    },
+    {
+      "file": "tools/dialect/mssql.go",
+      "func": "mssqlDialect.StrFTime",
+      "kind": "funlen",
+      "value": 152
+    },
+    {
+      "file": "tools/dialect/mssql_builder.go",
+      "func": "lastDistinct",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/dialect/mysql.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 821
+    },
+    {
+      "file": "tools/dialect/mysql.go",
+      "func": "mysqlDialect.BuildIndexOn",
+      "kind": "cyclo",
+      "value": 28
+    },
+    {
+      "file": "tools/dialect/mysql.go",
+      "func": "mysqlDialect.BuildIndexOn",
+      "kind": "funlen",
+      "value": 106
+    },
+    {
+      "file": "tools/dialect/mysql.go",
+      "func": "mysqlDialect.StrFTime",
+      "kind": "cyclo",
+      "value": 22
+    },
+    {
+      "file": "tools/dialect/mysql.go",
+      "func": "mysqlDialect.StrFTime",
+      "kind": "funlen",
+      "value": 105
+    },
+    {
+      "file": "tools/dialect/mysql.go",
+      "func": "mysqlDialect.TableIndexes",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "tools/dialect/postgres.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 718
+    },
+    {
+      "file": "tools/dialect/postgres.go",
+      "func": "PortableIndex",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/dialect/postgres.go",
+      "func": "postgresDialect.BuildIndex",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "tools/dialect/postgres.go",
+      "func": "postgresDialect.ConvertMultiplicity",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "tools/dialect/postgres.go",
+      "func": "postgresDialect.DetachDependentViews",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/dialect/postgres_search.go",
+      "func": "pgStrftimeFormat",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "tools/dialect/postgres_search.go",
+      "func": "pgStrftimeFormat",
+      "kind": "funlen",
+      "value": 96
+    },
+    {
+      "file": "tools/dialect/postgres_search.go",
+      "func": "postgresDialect.StrFTime",
+      "kind": "cyclo",
+      "value": 15
+    },
+    {
+      "file": "tools/handover/handover.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 541
+    },
+    {
+      "file": "tools/handover/handover.go",
+      "func": "Handover.Acquire",
+      "kind": "cyclo",
+      "value": 27
+    },
+    {
+      "file": "tools/handover/handover.go",
+      "func": "Handover.Acquire",
+      "kind": "funlen",
+      "value": 120
+    },
+    {
+      "file": "tools/i18n/i18n.go",
+      "func": "Bundle.LoadJSON",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/i18n/plural.go",
+      "func": "PluralCategory",
+      "kind": "cyclo",
+      "value": 26
+    },
+    {
+      "file": "tools/i18n/tag.go",
+      "func": "Canonical",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "tools/keys/awskms/client.go",
+      "func": "Client.call",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/keys/awskms/client.go",
+      "func": "New",
+      "kind": "cyclo",
+      "value": 19
+    },
+    {
+      "file": "tools/keys/awskms/creds.go",
+      "func": "CredentialsFromEnv",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "tools/keys/awskms/creds.go",
+      "func": "fromSharedFile",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "tools/keys/awskms/creds.go",
+      "func": "imdsCreds",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/keys/awskmstest/fake.go",
+      "func": "Fake.handle",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "tools/keys/awskmstest/fake.go",
+      "func": "Fake.handle",
+      "kind": "funlen",
+      "value": 95
+    },
+    {
+      "file": "tools/keys/awskmstest/fake.go",
+      "func": "Fake.verify",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/keys/azurekv/auth.go",
+      "func": "CredentialFromEnv",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "tools/keys/azurekv/client.go",
+      "func": "Client.resolve",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "tools/keys/azurekv/client.go",
+      "func": "New",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "tools/keys/azurekv/httpx.go",
+      "func": "transport.do",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/keys/azurekvtest/fake.go",
+      "func": "Fake.aad",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/keys/azurekvtest/fake.go",
+      "func": "Fake.handle",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/keys/azurekvtest/fake.go",
+      "func": "Fake.vault",
+      "kind": "cyclo",
+      "value": 25
+    },
+    {
+      "file": "tools/keys/azurekvtest/fake.go",
+      "func": "Fake.vault",
+      "kind": "funlen",
+      "value": 102
+    },
+    {
+      "file": "tools/keys/env.go",
+      "func": "loadPrimary",
+      "kind": "cyclo",
+      "value": 18
+    },
+    {
+      "file": "tools/keys/gcpkms/auth.go",
+      "func": "loadServiceAccount",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/keys/gcpkms/client.go",
+      "func": "Client.call",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/keys/gcpkmstest/fake.go",
+      "func": "Fake.handle",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "tools/keys/gcpkmstest/fake.go",
+      "func": "Fake.handle",
+      "kind": "funlen",
+      "value": 92
+    },
+    {
+      "file": "tools/keys/kmshttp/kmshttp.go",
+      "func": "Transport.Do",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/keys/multi.go",
+      "func": "LoadOldFromEnv",
+      "kind": "cyclo",
+      "value": 14
+    },
+    {
+      "file": "tools/libsqlhttp/driver.go",
+      "func": "",
+      "kind": "filelen",
+      "value": 584
+    },
+    {
+      "file": "tools/libsqlhttp/driver.go",
+      "func": "NewConnector",
+      "kind": "cyclo",
+      "value": 21
+    },
+    {
+      "file": "tools/libsqlhttp/driver.go",
+      "func": "conn.pipeline",
+      "kind": "cyclo",
+      "value": 16
+    },
+    {
+      "file": "tools/libsqlhttp/driver.go",
+      "func": "conn.post",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "tools/libsqlhttp/hrana.go",
+      "func": "decodeValue",
+      "kind": "cyclo",
+      "value": 17
+    },
+    {
+      "file": "tools/libsqlhttp/scan.go",
+      "func": "hasMultipleStatements",
+      "kind": "cyclo",
+      "value": 25
+    },
+    {
+      "file": "tools/search/dialect.go",
+      "func": "adaptJSONOperands",
+      "kind": "cyclo",
+      "value": 29
+    },
+    {
+      "file": "tools/search/dialect.go",
+      "func": "scalarKind",
+      "kind": "cyclo",
+      "value": 11
+    },
+    {
+      "file": "tools/sms/twilio.go",
+      "func": "NewTwilio",
+      "kind": "cyclo",
+      "value": 12
+    },
+    {
+      "file": "tools/telemetry/telemetry.go",
+      "func": "Setup",
+      "kind": "cyclo",
+      "value": 13
+    },
+    {
+      "file": "tools/telemetry/telemetry.go",
+      "func": "Telemetry.initInstruments",
+      "kind": "funlen",
+      "value": 95
+    }
+  ]
+}
