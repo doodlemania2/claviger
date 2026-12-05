@@ -34,7 +34,7 @@ func TestAssetCacheControl(t *testing.T) {
 
 	cases := []struct{ requested, current, want string }{
 		{"abc", "abc", "public, max-age=31536000, immutable"},
-		{"old", "abc", "public, max-age=300"},
+		{"old", "abc", "no-store"},
 		{"", "abc", "public, max-age=300"},
 		{"", "", "public, max-age=300"},
 	}
@@ -72,7 +72,7 @@ func TestAccountPageAssetsAreVersioned(t *testing.T) {
 
 	cases := map[string]string{
 		"/api/account-pages.js?v=" + apis.AccountPagesJSHash(): "public, max-age=31536000, immutable",
-		"/api/account-pages.js?v=stale":                        "public, max-age=300",
+		"/api/account-pages.js?v=stale":                        "no-store",
 		"/api/account-pages.js":                                "public, max-age=300",
 	}
 

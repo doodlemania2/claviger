@@ -14,6 +14,9 @@ import (
 const (
 	assetCacheShort     = "public, max-age=300"
 	assetCacheImmutable = "public, max-age=31536000, immutable"
+	// A v that names other content (an old replica during a rollout answering a
+	// new page, or a stale link) must not be cached under that URL at all.
+	assetCacheNone = "no-store"
 )
 
 // AssetHash returns the first 12 hex characters of the sha256 of body.
@@ -23,12 +26,29 @@ func AssetHash(body string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// AssetCacheControl returns the Cache-Control of an asset request: immutable
-// when the requested version is the current hash, the short TTL otherwise.
+// AssetCacheControl returns the Cache-Control of an asset request: the short
+// TTL without a version, immutable when the version is the current hash, and
+// no-store for any other version.
 func AssetCacheControl(requestedVersion, currentHash string) string {
-	if requestedVersion != "" && requestedVersion == currentHash {
+	switch requestedVersion {
+	case "":
+		return assetCacheShort
+	case currentHash:
 		return assetCacheImmutable
+	default:
+		return assetCacheNone
 	}
+}
 
-	return assetCacheShort
+var passkeysClientHash = AssetHash(passkeysClientJS)
+
+// PasskeysClientURL is the versioned URL of the passkeys client module, for
+// hosted pages that import it (the bare URL keeps working for other apps).
+func PasskeysClientURL() string {
+	return "/api/passkeys-client.js?v=" + passkeysClientHash
+}
+
+// accountPagesCSSURL is the versioned URL of the hosted account pages' styles.
+func accountPagesCSSURL() string {
+	return "/api/account-pages.css?v=" + AssetHash(accountPagesCSS)
 }

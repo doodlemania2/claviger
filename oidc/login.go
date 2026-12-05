@@ -217,12 +217,11 @@ func (m *module) bindPages(se *core.ServeEvent) {
 
 	se.Router.GET(mountPath+"/assets/accent.css", m.serveAccent)
 	se.Router.GET(mountPath+"/assets/brand/{name}", serveBrandSVG)
-	se.Router.GET(mountPath+"/assets/oidc.css", asset("text/css; charset=utf-8", oidcCSS))
-	se.Router.GET(mountPath+"/assets/login.js", asset("application/javascript; charset=utf-8", loginJS))
-	se.Router.GET(mountPath+"/assets/consent.js", asset("application/javascript; charset=utf-8", consentJS))
-	se.Router.GET(mountPath+"/assets/chooser.css", asset("text/css; charset=utf-8", chooserCSS))
-	se.Router.GET(mountPath+"/assets/chooser.js", asset("application/javascript; charset=utf-8", chooserJS))
-	se.Router.GET(mountPath+"/assets/device.js", asset("application/javascript; charset=utf-8", deviceJS))
+	// One route per embedded asset, from the same map the pages' versioned URLs
+	// come from, so the two cannot drift.
+	for name, body := range assetBodies {
+		se.Router.GET(mountPath+"/assets/"+name, asset(assetContentType(name), body))
+	}
 
 	m.bindDeviceRoutes(se)
 }

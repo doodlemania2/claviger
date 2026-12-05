@@ -36,7 +36,7 @@ func bindPasskeysPage(app core.App) {
 		Func: func(se *core.ServeEvent) error {
 			se.Router.GET("/api/passkeys-client.js", func(e *core.RequestEvent) error {
 				e.Response.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-				e.Response.Header().Set("Cache-Control", "public, max-age=300")
+				e.Response.Header().Set("Cache-Control", AssetCacheControl(e.Request.URL.Query().Get("v"), passkeysClientHash))
 				e.Response.Header().Set("Access-Control-Allow-Origin", "*")
 				e.Response.WriteHeader(http.StatusOK)
 				_, err := e.Response.Write([]byte(passkeysClientJS))

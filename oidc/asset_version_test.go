@@ -53,11 +53,11 @@ func TestHostedPagesVersionTheirAssets(t *testing.T) {
 
 	cases := map[string]string{
 		"/oidc/assets/login.js?v=" + loginHash: "public, max-age=31536000, immutable",
-		"/oidc/assets/login.js?v=stale":        "public, max-age=300",
+		"/oidc/assets/login.js?v=stale":        "no-store",
 		"/oidc/assets/login.js":                "public, max-age=300",
 		"/oidc/assets/oidc.css?v=" + cssHash:   "public, max-age=31536000, immutable",
 		// another asset's version is not this asset's version
-		"/oidc/assets/oidc.css?v=" + loginHash: "public, max-age=300",
+		"/oidc/assets/oidc.css?v=" + loginHash: "no-store",
 	}
 
 	for path, want := range cases {

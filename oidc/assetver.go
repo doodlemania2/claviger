@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"html/template"
+	"strings"
 
 	"github.com/doodlemania2/claviger/apis"
 )
@@ -13,11 +14,15 @@ import (
 var assetBodies = map[string]string{
 	"oidc.css":    oidcCSS,
 	"chooser.css": chooserCSS,
-	"login.js":    loginJS,
+	"login.js":    loginJSServed,
 	"consent.js":  consentJS,
 	"chooser.js":  chooserJS,
 	"device.js":   deviceJS,
 }
+
+// loginJSServed is login.js as served: it imports the passkeys client by its
+// versioned URL, so a release that changes both cannot pair new with old.
+var loginJSServed = strings.Replace(loginJS, `from "/api/passkeys-client.js"`, `from "`+apis.PasskeysClientURL()+`"`, 1)
 
 var assetHashes = func() map[string]string {
 	m := make(map[string]string, len(assetBodies))
@@ -28,9 +33,24 @@ var assetHashes = func() map[string]string {
 	return m
 }()
 
-// assetURL is the versioned URL of an embedded asset.
+// assetURL is the versioned URL of an embedded asset. An unknown name is a
+// programming error: it would silently lose the versioning.
 func assetURL(name string) string {
-	return mountPath + "/assets/" + name + "?v=" + assetHashes[name]
+	hash, ok := assetHashes[name]
+	if !ok {
+		panic("oidc: assetURL: unknown asset " + name)
+	}
+
+	return mountPath + "/assets/" + name + "?v=" + hash
+}
+
+// assetContentType is the Content-Type of an embedded asset, by extension.
+func assetContentType(name string) string {
+	if strings.HasSuffix(name, ".css") {
+		return "text/css; charset=utf-8"
+	}
+
+	return "application/javascript; charset=utf-8"
 }
 
 var assetFuncs = template.FuncMap{"assetURL": assetURL}
