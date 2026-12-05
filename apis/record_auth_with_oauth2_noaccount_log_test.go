@@ -111,6 +111,9 @@ func TestOAuth2NoAccountLogsDomainOnly(t *testing.T) {
 		scenario("no email logs none",
 			auth.AuthUser{Id: "provider-id-97", Name: "No Mail"},
 			"none", false, "provider-id-97", "No Mail"),
+		scenario("a very long domain is capped at 253 characters",
+			auth.AuthUser{Id: "provider-id-96", Email: "u@" + strings.Repeat("a", 400) + ".com"},
+			strings.Repeat("a", 253), false, "provider-id-96"),
 	}
 
 	for _, s := range scenarios {

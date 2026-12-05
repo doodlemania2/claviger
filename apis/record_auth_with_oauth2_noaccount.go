@@ -41,8 +41,17 @@ func oauth2EmailDomain(email string) string {
 		return "none"
 	}
 
-	return strings.ToLower(strings.TrimSpace(email[i+1:]))
+	domain := strings.ToLower(strings.TrimSpace(email[i+1:]))
+
+	// the address comes from the provider; a DNS name is at most 253 characters
+	if len(domain) > maxLoggedEmailDomain {
+		domain = domain[:maxLoggedEmailDomain]
+	}
+
+	return domain
 }
+
+const maxLoggedEmailDomain = 253
 
 // logOAuth2NoAccount writes one WARN line for a refused sign-in so a deployment
 // can tell a Hide My Email address or a second account from a broken link.
