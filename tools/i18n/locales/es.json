@@ -751,5 +751,6 @@
   "js.vault.saved": "La nota se cifró y se guardó.",
   "js.vault.saveFailed": "No se pudo guardar: {error}",
   "js.vault.stepUpFailed": "Hace falta una verificación reciente con la llave de acceso y no se completó.",
-  "js.vault.tooLong": "La nota supera los {max} bytes."
+  "js.vault.tooLong": "La nota supera los {max} bytes.",
+  "js.vault.conflict": "Tu bóveda cambió en otra pestaña o en otro dispositivo, así que no se guardó nada. La página volvió a cargar el estado actual. Desbloquea la bóveda e inténtalo de nuevo."
 }

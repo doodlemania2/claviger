@@ -751,5 +751,6 @@
   "js.vault.saved": "Na-encrypt at na-save ang tala.",
   "js.vault.saveFailed": "Hindi ma-save: {error}",
   "js.vault.stepUpFailed": "Kailangan ng kamakailang pagsusuri ng passkey, at hindi ito natapos.",
-  "js.vault.tooLong": "Mas mahaba sa {max} bytes ang tala."
+  "js.vault.tooLong": "Mas mahaba sa {max} bytes ang tala.",
+  "js.vault.conflict": "Nagbago ang iyong vault sa ibang tab o ibang device, kaya walang na-save. Nai-reload na ng page ang kasalukuyang estado. I-unlock ang vault at subukang muli."
 }

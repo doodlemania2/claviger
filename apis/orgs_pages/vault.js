@@ -220,8 +220,13 @@ async function finishEnroll() {
   if (!p) return;
   working(true);
   try {
-    const body = { org: state.status.org, recoveryWrap: p.recoveryWrap, prfWrap: p.prfWrap, prfCredentialId: p.prfCredentialId };
+    // expect: the version this page saw. Empty means "I am enrolling": the server refuses it when a vault exists
+    const body = {
+      org: state.status.org, recoveryWrap: p.recoveryWrap, prfWrap: p.prfWrap, prfCredentialId: p.prfCredentialId,
+      expect: state.rekey ? state.status.version || "" : "",
+    };
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
+    if (r.status === 409) return conflict();
     if (!r.ok) return say(t("js.vault.saveFailed", { error: errorText(r) }));
     state.status = r.body;
     state.vk = p.vk;
@@ -372,8 +377,9 @@ async function addPasskeyToVault(makeNew) {
   working(true);
   try {
     const slot = await prfSlot(state.vk, makeNew);
-    const body = Object.assign({ org: state.status.org, recoveryWrap: state.status.recoveryWrap }, slot);
+    const body = Object.assign({ org: state.status.org, recoveryWrap: state.status.recoveryWrap, expect: state.status.version || "" }, slot);
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
+    if (r.status === 409) return conflict();
     if (!r.ok) return say(t("js.vault.saveFailed", { error: errorText(r) }));
     state.status = r.body;
     $("prfAdd2").hidden = true;
@@ -384,6 +390,17 @@ async function addPasskeyToVault(makeNew) {
   } finally {
     working(false);
   }
+}
+
+// conflict: the server refused a write because the vault changed since this page
+// loaded (another tab or device). Nothing was written. Drop everything held in
+// memory, read the current state and say so; never retry with the old state.
+async function conflict() {
+  if (state.vk) state.vk.fill(0);
+  state.vk = null;
+  state.pending = null;
+  await load();
+  say(t("js.vault.conflict"));
 }
 
 // ---- start --------------------------------------------------------------------------------

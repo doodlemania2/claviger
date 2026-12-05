@@ -751,5 +751,6 @@
   "js.vault.saved": "笔记已加密并保存。",
   "js.vault.saveFailed": "无法保存：{error}",
   "js.vault.stepUpFailed": "需要最近一次的通行密钥验证，但未能完成。",
-  "js.vault.tooLong": "笔记超过 {max} 字节。"
+  "js.vault.tooLong": "笔记超过 {max} 字节。",
+  "js.vault.conflict": "你的保险库已在其他标签页或设备上发生变化，因此没有保存任何内容。页面已重新加载当前状态。请解锁保险库后重试。"
 }

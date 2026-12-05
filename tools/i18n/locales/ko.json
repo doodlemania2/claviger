@@ -751,5 +751,6 @@
   "js.vault.saved": "메모를 암호화하여 저장했습니다.",
   "js.vault.saveFailed": "저장할 수 없습니다: {error}",
   "js.vault.stepUpFailed": "최근 패스키 확인이 필요한데 완료되지 않았습니다.",
-  "js.vault.tooLong": "메모가 {max}바이트보다 깁니다."
+  "js.vault.tooLong": "메모가 {max}바이트보다 깁니다.",
+  "js.vault.conflict": "다른 탭이나 다른 기기에서 보관함이 바뀌어 아무것도 저장되지 않았습니다. 페이지가 현재 상태를 다시 불러왔습니다. 보관함을 잠금 해제한 뒤 다시 시도하세요."
 }

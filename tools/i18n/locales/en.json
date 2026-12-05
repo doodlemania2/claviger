@@ -750,5 +750,6 @@
   "js.vault.saved": "The note was encrypted and saved.",
   "js.vault.saveFailed": "Could not save: {error}",
   "js.vault.stepUpFailed": "A recent passkey check is needed, and it did not complete.",
-  "js.vault.tooLong": "The note is longer than {max} bytes."
+  "js.vault.tooLong": "The note is longer than {max} bytes.",
+  "js.vault.conflict": "Your vault changed in another tab or on another device, so nothing was saved. The page has reloaded the current state. Unlock the vault and try again."
 }

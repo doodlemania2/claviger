@@ -751,5 +751,6 @@
   "js.vault.saved": "A nota foi criptografada e salva.",
   "js.vault.saveFailed": "Não foi possível salvar: {error}",
   "js.vault.stepUpFailed": "É preciso uma verificação recente com a chave de acesso, e ela não foi concluída.",
-  "js.vault.tooLong": "A nota é maior que {max} bytes."
+  "js.vault.tooLong": "A nota é maior que {max} bytes.",
+  "js.vault.conflict": "Seu cofre mudou em outra aba ou em outro dispositivo, então nada foi salvo. A página recarregou o estado atual. Desbloqueie o cofre e tente de novo."
 }

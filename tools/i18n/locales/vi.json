@@ -751,5 +751,6 @@
   "js.vault.saved": "Ghi chú đã được mã hóa và lưu.",
   "js.vault.saveFailed": "Không lưu được: {error}",
   "js.vault.stepUpFailed": "Cần xác minh passkey gần đây và việc này chưa hoàn tất.",
-  "js.vault.tooLong": "Ghi chú dài hơn {max} byte."
+  "js.vault.tooLong": "Ghi chú dài hơn {max} byte.",
+  "js.vault.conflict": "Kho của bạn đã thay đổi ở một tab khác hoặc thiết bị khác nên chưa có gì được lưu. Trang đã tải lại trạng thái hiện tại. Hãy mở khóa kho và thử lại."
 }
