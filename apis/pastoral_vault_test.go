@@ -506,3 +506,41 @@ func TestPastoralVaultWriteIsCompareAndSwap(t *testing.T) {
 		t.Fatalf("replace without a row: %d", s)
 	}
 }
+
+func TestPastoralVaultNoteSurvivesLostKeyRow(t *testing.T) {
+	env := newPastoralEnv(t)
+	env.enableVault(true)
+
+	_, st := env.enroll("dave")
+	keyID, _ := st["keyId"].(string)
+
+	_, note := env.vaultNote("dave", keyID, vaultEnvelope(keyID), map[string]any{"subject": orgUserID("carol")})
+	id, _ := note["id"].(string)
+	url := "/api/collections/" + pastoralCol + "/records/" + id
+
+	// the author is erased: the key row goes, the note stays as ciphertext
+	row := core.FindVaultKey(env.app, orgP1, orgUserID("dave"))
+	orgMust(t, env.app.Delete(row))
+
+	// erasing the subject must still unlink the note
+	if _, _, err := core.UnlinkPastoralSubject(env.app, nil, orgUserID("carol")); err != nil {
+		t.Fatalf("unlink after the key row is gone: %v", err)
+	}
+
+	rec, err := env.app.FindRecordById(pastoralCol, id)
+	orgMust(t, err)
+
+	if rec.GetString("subject") != "" {
+		t.Fatal("the subject must be unlinked")
+	}
+
+	// a moderator archive works too
+	if s, resp := env.do(http.MethodPatch, url, map[string]any{"archived": true}, env.plain("frank")); s != http.StatusOK {
+		t.Fatalf("archive after the key row is gone: %d %v", s, resp)
+	}
+
+	// but a new body still needs a key row
+	if s, resp := env.do(http.MethodPatch, url, map[string]any{"body": vaultEnvelope(keyID)}, env.plain("dave")); s != http.StatusBadRequest {
+		t.Fatalf("a new body without a key row: %d %v", s, resp)
+	}
+}

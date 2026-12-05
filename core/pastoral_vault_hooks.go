@@ -98,6 +98,13 @@ func checkVaultNoteShape(app App, rec, orig *Record, existing bool) error {
 		return err
 	}
 
+	// An update that leaves the body alone (unlinking the subject, a moderator
+	// archive) must still work after the author's key row is gone: erasure
+	// deletes it, and the ciphertext it sealed is then permanent.
+	if existing && rec.GetString("body") == orig.GetString("body") {
+		return nil
+	}
+
 	return checkVaultBody(app, rec)
 }
 
