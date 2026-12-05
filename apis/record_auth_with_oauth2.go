@@ -420,11 +420,11 @@ func sendOAuth2RecordCreateRequest(txApp core.App, e *core.RecordAuthWithOAuth2R
 		return nil
 	})
 	if err != nil {
-		return nil, markOAuth2NoAccount(err) // fork-local: see record_auth_with_oauth2_noaccount.go
+		return nil, markOAuth2NoAccount(e, err) // fork-local: see record_auth_with_oauth2_noaccount.go
 	}
 
 	if response.Status != http.StatusOK || createdRecord == nil {
-		return nil, markOAuth2NoAccount(errors.New("failed to create OAuth2 auth record"))
+		return nil, markOAuth2NoAccount(e, errors.New("failed to create OAuth2 auth record"))
 	}
 
 	return createdRecord, nil
