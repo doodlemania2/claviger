@@ -226,6 +226,7 @@ Upstream-owned files the fork edits. Re-check these on every sync merge (conflic
 | `ui/src/router.js`, `ui/src/store.js` | `#/settings/api-keys` route and nav entry (#95). |
 | `core/base.go` | `app.registerSessionHooks()` (#93). |
 | `apis/middlewares.go` | `loadAuthToken`: `checkSessionClaim` after `FindAuthRecordByToken` (#93). |
+| `apis/middlewares.go` | `logRequest`: the logged `url` and `referer` pass through `redactURLForLog` (`apis/log_redact.go`), which blanks token-bearing query and fragment values such as `id_token_hint`, `code`, `state` (#187). The OTLP log export copies the same record, and spans carry no URL. `go test -run 'TestRedactURLForLog|TestRequestLogRedacts' ./apis/`. |
 | `apis/record_helpers.go` | `recordAuthResponse`: `checkNotBanned` before the MFA step, `attachSession` after it (#93). |
 | `apis/record_auth_refresh.go` | `carrySession` keeps the sid and extends the session; `skipSessionAttach` for non-refreshable tokens (#93). |
 | `apis/record_auth_password_reset_request.go` | `silentlyRefuseBanned` (#93). |

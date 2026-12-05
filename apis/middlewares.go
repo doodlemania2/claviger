@@ -421,7 +421,8 @@ func logRequest(event *core.RequestEvent, err error) {
 	}
 
 	method := cutStr(strings.ToUpper(event.Request.Method), 50)
-	requestUri := cutStr(event.Request.URL.RequestURI(), 3000)
+	// fork: token-bearing query values never reach _logs or the OTLP export (#187)
+	requestUri := cutStr(redactURLForLog(event.Request.URL.RequestURI()), 3000)
 
 	attrs := make([]any, 0, 15)
 
@@ -430,7 +431,7 @@ func logRequest(event *core.RequestEvent, err error) {
 		slog.String("type", "request"),
 		slog.String("url", requestUri),
 		slog.String("method", method),
-		slog.String("referer", cutStr(event.Request.Referer(), 2000)),
+		slog.String("referer", cutStr(redactURLForLog(event.Request.Referer()), 2000)),
 		slog.String("userAgent", cutStr(event.Request.UserAgent(), 2000)),
 	)
 
