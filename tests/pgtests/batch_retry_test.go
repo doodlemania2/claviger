@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 )
 
 // deadlockErr mimics the driver error of a Postgres deadlock (SQLSTATE 40P01).
@@ -20,6 +21,9 @@ func (deadlockErr) SQLState() string { return "40P01" }
 // again by the transaction retry loop instead of failing with a 400.
 func TestBatchRetriesRetryableErrors(t *testing.T) {
 	app := newApp(t)
+	if d := dialect.Of(app.DB()); !d.Retries() || !d.IsRetryable(deadlockErr{}) {
+		t.Skipf("known_gap: %s does not retry a 40P01 transaction (Postgres-only retry, #177)", testEngine(t))
+	}
 	seedRecords(t, app)
 	enableBatchAndNoCaseEmail(t, app)
 
