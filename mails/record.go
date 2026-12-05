@@ -328,6 +328,10 @@ func resolveEmailTemplate(
 	// fork-local (#97): a template that is still the built-in default is sent in the recipient's language
 	emailTemplate = localizeTemplate(app, authRecord, kind, emailTemplate)
 
+	// fork-local: the confirm links of an app user's email open the public hosted
+	// pages, not the admin UI (which an edge gateway may guard)
+	emailTemplate = hostedConfirmLinks(authRecord, emailTemplate)
+
 	subject, rawBody := emailTemplate.Resolve(placeholders)
 
 	params := struct {
