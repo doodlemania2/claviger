@@ -138,25 +138,7 @@ func auditSealedNoteReads(app App, re *RequestEvent, col *Collection, recs []*Re
 		return nil
 	}
 
-	meta := map[string]any{
-		"collection": col.Name,
-		"recordIds":  ids,
-		"orgIds":     orgIds,
-		"grantIds":   nonNilStrings(grantIds),
-		"grantId":    "",
-	}
-
-	if len(orgIds) > 0 {
-		meta["orgId"] = orgIds[0]
-	}
-
-	if len(grantIds) > 0 {
-		meta["grantId"] = grantIds[0]
-	}
-
-	if superuser {
-		meta["superuser"] = true
-	}
+	meta := sealedReadMeta(col.Name, recs, ids, orgIds, grantIds, superuser)
 
 	ctx := WithAuditContext(context.Background(), NewAuditActorFromRecord(re.Auth), re.RealIP())
 

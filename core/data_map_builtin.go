@@ -93,6 +93,7 @@ var builtinDataMap = []DataMapEntry{
 	{Collection: CollectionNamePastoralHolds, Treatment: DataMapTreatmentErase, SubjectPaths: []string{"subject"},
 		PersonalFields: []string{"subject", "decidedBy", "note"},
 		Note:           "Held pastoral notes (#86). Export: that a note is held or released, never what it says. Deleted when the person is erased (UnlinkPastoralSubject)."},
+	PastoralVaultKeysDataMap,
 	// ---- children's check-in (#82) ----
 	{Collection: CollectionNameKiosks, Treatment: DataMapTreatmentAnonymize, SubjectPaths: []string{"registeredBy"},
 		PersonalFields: []string{"registeredBy", "revokedBy"},

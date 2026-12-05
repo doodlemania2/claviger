@@ -1,0 +1,15 @@
+/* The author vault page (#86, 86-6). hosted.css supplies the rest. */
+.rkbox { margin: 12px 0; padding: 12px; border: 2px solid var(--accent); border-radius: 10px; }
+.rkbox .rkcode { margin: 8px 0; padding: 12px 6px; text-align: center; overflow-wrap: anywhere; user-select: all;
+  font: 700 1.5rem/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .08em; }
+.rkprint { display: none; }
+.warn { margin: 14px 0 0; padding: 10px 12px; border: 2px solid var(--err-fg); border-radius: 8px; background: var(--err-bg); color: var(--err-fg); font-weight: 600; }
+.note { margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.note pre { margin: 8px 0 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; border: 1px solid var(--line); border-radius: 8px; }
+.note button { width: auto; margin: 6px 6px 0 0; padding: 6px 10px; font-weight: 500; }
+ul.notelist { list-style: none; margin: 0; padding: 0; }
+@media print {
+  .noprint, .a11y-bar, .skip, #signin, #vstatus { display: none !important; }
+  .rkprint { display: block; }
+  .card { border: 0; max-width: none; }
+}

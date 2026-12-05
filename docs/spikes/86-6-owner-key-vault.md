@@ -1,6 +1,6 @@
 # Spike: owner-held key vault for sealed pastoral notes (#86-6)
 
-Status: design only. No code is written for this. Nothing here is built.
+Status: **stage 2 (the author vault, Design A) is built**; see "The author vault" in `docs/pastoral-notes.md` for what shipped and the exact scheme. Stages 3 (escrow and break-glass) and 4 (rotation, holder changes) are **not built**. The rest of this document is the design as written before stage 2, kept as the record; where it differs from what shipped, `docs/pastoral-notes.md` wins (the vault key is symmetric, not an X25519 key pair, because stage 2 has one reader per note).
 Related: #86 (pastoral notes, break-glass), #75 (field encryption), #88 (GDPR tools). Read first: `docs/pastoral-notes.md`, `docs/field-encryption.md`, and section 8 of `docs/specs/80-88-congregations.md`, especially 8.5.
 
 ## The question
@@ -212,7 +212,7 @@ State these to the owner so the vault is chosen for what only it gives: protecti
 ## Staging if the owner says yes
 
 1. **Prototype**, no merge: PRF enrollment and read/write of one author-only note in a test page; the browser matrix; measure prompts.
-2. **Author vault** (A) for `private` and `sealed` notes, with required recovery key. Break-glass is disabled for vault notes, and the page says so. Export for vault notes comes through the author's browser.
+2. **Author vault** (A) for `private` and `sealed` notes, with required recovery key. Break-glass is disabled for vault notes, and the page says so. Export for vault notes comes through the author's browser. **BUILT (stage 2).** Export ships as ciphertext plus instructions; a decrypting export path through the browser is not built.
 3. **Escrow and break-glass** (C), starting with C1 and the honest limits, then C2 only after a cryptography review.
 4. **Key rotation and holder changes**, with a clear runbook.
 
