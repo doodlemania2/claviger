@@ -27,6 +27,8 @@ func vaultFieldErr(field, code, msg string) error {
 }
 
 func (app *BaseApp) registerPastoralVaultHooks() {
+	app.registerPastoralVaultAuditHooks()
+
 	app.OnRecordValidate(CollectionNameOrgs).Bind(&hook.Handler[*RecordEvent]{
 		Id: "__clvPastoralVaultSetting__",
 		Func: func(e *RecordEvent) error {

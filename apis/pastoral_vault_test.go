@@ -544,3 +544,44 @@ func TestPastoralVaultNoteSurvivesLostKeyRow(t *testing.T) {
 		t.Fatalf("a new body without a key row: %d %v", s, resp)
 	}
 }
+
+func TestPastoralVaultDirectWritesAreAudited(t *testing.T) {
+	env := newPastoralEnv(t)
+	env.enableVault(true)
+
+	if s, _ := env.enroll("dave"); s != http.StatusCreated {
+		t.Fatalf("enroll: %d", s)
+	}
+
+	// the route's own writes are not logged twice
+	for _, a := range []string{core.AuditActionVaultDirectCreate, core.AuditActionVaultDirectUpdate} {
+		if n := len(env.audit(a)); n != 0 {
+			t.Fatalf("%s through SaveVaultKey: %d", a, n)
+		}
+	}
+
+	row := core.FindVaultKey(env.app, orgP1, orgUserID("dave"))
+
+	// a direct overwrite
+	row.Set("recoveryWrap", vaultWrapString())
+	orgMust(t, env.app.Save(row))
+
+	rows := env.audit(core.AuditActionVaultDirectUpdate)
+	if len(rows) != 1 || !strings.Contains(toJSON(rows[0].Get("meta")), "recoveryWrap") {
+		t.Fatalf("direct update entries: %d", len(rows))
+	}
+
+	// a direct delete (what an erasure or an org cascade does too)
+	orgMust(t, env.app.Delete(row))
+
+	rows = env.audit(core.AuditActionVaultDirectDelete)
+	if len(rows) != 1 || rows[0].GetString("targetId") != row.Id {
+		t.Fatalf("direct delete entries: %d", len(rows))
+	}
+
+	// no key material, and no user id, in the entries
+	meta := toJSON(rows[0].Get("meta")) + toJSON(rows[0].Get("before")) + toJSON(rows[0].Get("after"))
+	if strings.Contains(meta, row.GetString("recoveryWrap")) || strings.Contains(meta, orgUserID("dave")) {
+		t.Fatalf("the entry leaks: %s", meta)
+	}
+}

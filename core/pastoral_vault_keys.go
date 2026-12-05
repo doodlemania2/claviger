@@ -190,7 +190,10 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 
 	// The read, the compare and the write share one transaction, so two tabs
 	// cannot both pass the check; the unique (org, user) index backs it up.
+	ctx = vaultSaveContext(ctx)
+
 	err = app.RunInTransaction(func(txApp App) error {
+		txApp = txApp.WithContext(ctx)
 		row = FindVaultKey(txApp, org.Id, auth.Id)
 		created = row == nil
 
