@@ -133,6 +133,11 @@ func bindRecordAuthApi(app core.App, rg *router.RouterGroup[*core.RequestEvent])
 		collectionPathRateLimit("", "requestPasswordReset"),
 		requireCaptcha(core.CaptchaActionResetRequest),
 	)
+	// fork-local: the same, for a username or another identity field
+	sub.POST("/request-password-reset-by-identity", recordRequestPasswordResetByIdentity).Bind(
+		collectionPathRateLimit("", "requestPasswordReset"),
+		requireCaptcha(core.CaptchaActionResetRequest),
+	)
 	sub.POST("/confirm-password-reset", recordConfirmPasswordReset).Bind(
 		collectionPathRateLimit("", "confirmPasswordReset"),
 	)

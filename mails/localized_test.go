@@ -93,7 +93,7 @@ func TestBuiltinEmailsFollowTheRecordLanguage(t *testing.T) {
 				t.Fatal("the body is still English")
 			}
 
-			if !strings.Contains(m.HTML, "acme_test") || !strings.Contains(m.HTML, "/_/#/auth/confirm-verification/") {
+			if !strings.Contains(m.HTML, "acme_test") || !strings.Contains(m.HTML, "http://localhost:8090/auth/confirm-verification/") || strings.Contains(m.HTML, "/_/#/auth/confirm-verification/") {
 				t.Fatalf("placeholders were not resolved: %s", m.HTML)
 			}
 
