@@ -119,7 +119,7 @@ Files the fork modifies that upstream also owns (expect conflicts here):
 | `core/collection_model_test.go`, `plugins/migratecmd/migratecmd_test.go` | LOW | JSON snapshots: keep the `webauthn` field (incl. `discoverable`) and any new upstream `*ResetToken`/`*Template` fixture keys. |
 | `apis/record_auth_methods.go` | LOW | `webauthn` response gained `discoverable` and `passkeyOnly` (#73); `smsOtp` (omitted unless on, #178). |
 | `core/collection_query_test.go` | LOW | System collection count is upstream's plus one. |
-| `plugins/jsvm/binds_test.go` | LOW | Hook count. See the checklist. |
+| `plugins/jsvm/binds_test.go` | LOW | Hook count. See the checklist. `TestBindMails` expects the hosted confirm links (`/auth/confirm-...`, not `/_/#/auth/confirm-...`; see `mails/hosted_links.go`). |
 | `.gitignore` | LOW | Keep both sides. |
 | `ui/dist/*`, `ui/package-lock.json` | LOW | Take upstream's, then rebuild `ui/dist` (see the checklist). |
 | `README.md`, `.github/` | LOW | Upstream may delete or change these. Keep the fork's copy. |
