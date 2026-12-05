@@ -25,6 +25,7 @@
 <label>Password<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">Sign in</button>
 <p id="forgotRow" hidden><button id="forgotBtn" type="button" class="link">Forgot your password?</button></p>
+<p id="signupRow" hidden><button id="signupBtn" type="button" class="link">Create account</button></p>
 </form>
 <form id="forgot" hidden>
 <p class="sub">Enter your username or email address. We will send a link to reset your password.</p>
@@ -68,11 +69,20 @@
 <div class="or"><span>or</span></div>
 <button id="passkey" type="button" class="secondary">Sign in with a passkey</button>
 </div>
+<form id="signup" hidden data-verify="" data-minpw="8">
+<p class="sub">Create an account to continue.</p>
+<label>Your name<input name="name" autocomplete="name" aria-describedby="status"></label>
+<label>Your email address<input name="email" type="email" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="email" required aria-describedby="status"></label>
+<label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" required aria-describedby="status"></label>
+<label>Type the password again<input name="passwordConfirm" type="password" autocomplete="new-password" required aria-describedby="status"></label>
+<button type="submit">Create account</button>
+<button id="signupBack" type="button" class="secondary">Back to sign in</button>
+</form>
 <p id="status" class="msg err" role="alert" hidden></p>
 
 
 </main>
 <p class="powered muted">Secured by Claviger</p>
-<script type="module" src="/oidc/assets/login.js?v=5a194defef6c"></script>
+<script type="module" src="/oidc/assets/login.js?v=a5a1c923fd7d"></script>
 </body>
 </html>

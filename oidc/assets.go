@@ -635,7 +635,7 @@ async function ssoReturn() {
     captchaCfg = methods.captcha || null;
     const passwordOn = !methods.password || methods.password.enabled !== false;
     pw.hidden = !passwordOn;
-    forgotRow.hidden = !passwordOn;
+    forgotRow.hidden = !passwordOn; signupSetup(passwordOn);
     const smsOn = !!(methods.smsOtp && methods.smsOtp.enabled);
     if (smsOn) {
       smsBox.hidden = false;

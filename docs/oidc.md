@@ -108,6 +108,35 @@ needs sticky routing, otherwise the person is asked to start again.
 
 A provider identity that matches no account, in a collection that does not create accounts, can be connected after a password sign-in. The page also has "Forgot your password?". See [account-pages.md](account-pages.md).
 
+## Create account on the hosted page
+
+When a guest can create accounts in the client's auth collection, the sign-in page shows a "Create account"
+link under the password form (#155). It asks for an email address and a password (typed twice), and a name when
+the collection has a `name` field. Nothing is shown otherwise.
+
+- **When it shows.** The collection's `createRule` decides, the way the records API does: `null` (superusers only)
+  shows no link, `""` shows it, and a rule is run once as a guest against an empty new record, so a rule such as
+  `@request.auth.id = ""` shows it and `@request.auth.id != ""` does not. A rule that depends on a value the person
+  has yet to type (`@request.body.inviteCode = "x"`) cannot be decided before the form is filled in, and counts as
+  "no". Invite-only collections therefore do not advertise sign-up.
+- **How the account is made.** There is no sign-up endpoint of Claviger's own. The page calls
+  `POST /api/collections/<collection>/records`, so the create rule, field validation (the collection's password
+  length and the rest), record hooks, the `<collection>:create` rate limit rule and the **sign-up captcha** all apply
+  exactly as for any other caller. With the captcha's sign-up action on, the page loads the provider widget and its
+  domains are added to the page policy; the policy otherwise stays `script-src 'self'` with no inline script.
+- **After creation.** The page signs in with the new password (a login captcha is asked for again if that action is on),
+  then finishes the same authorize request through `/oidc/login/finish`, so second factors, bans, organization
+  membership and consent behave as for any password sign-in. If that sign-in cannot complete (for example the collection
+  wants a verified address first), the page returns to the sign-in form with the address filled in.
+- **Verification email.** When SMTP is enabled the page then calls `request-verification`, as the JS SDK does. The ID
+  token has no `email_verified` claim (false) until the address is confirmed.
+- **What the page says about an address.** Whatever the server refuses (an address that already has an account, an
+  address-domain rule), the page shows one text: "We could not create an account with those details. If you already
+  have an account, go back and sign in." Only a malformed address and a rejected password get their own message.
+  The records API itself still names the field that failed, as it does for every client of that collection, so this
+  keeps a person from learning it by accident on this page; it is not a defence against someone who calls the
+  records API directly (use the create rule, the captcha and the rate limit for that).
+
 ## Endpoints
 
 All under the issuer `https://<host>/oidc`:
