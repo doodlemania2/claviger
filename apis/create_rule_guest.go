@@ -25,7 +25,7 @@ import (
 // collection does not advertise sign-up on a hosted page. A rule that fails to
 // build or run is false too.
 func GuestCanCreate(app core.App, collection *core.Collection) bool {
-	if collection == nil || !collection.IsAuth() || collection.Name == core.CollectionNameSuperusers || collection.CreateRule == nil {
+	if !guestCreateCandidate(collection) {
 		return false
 	}
 
@@ -33,6 +33,18 @@ func GuestCanCreate(app core.App, collection *core.Collection) bool {
 		return true
 	}
 
+	return guestPassesCreateRule(app, collection)
+}
+
+// guestCreateCandidate: a non-superusers auth collection with a create rule.
+func guestCreateCandidate(collection *core.Collection) bool {
+	return collection != nil && collection.IsAuth() &&
+		collection.Name != core.CollectionNameSuperusers && collection.CreateRule != nil
+}
+
+// guestPassesCreateRule runs a non-empty create rule as a guest against an
+// empty new record (the records API's create dry run).
+func guestPassesCreateRule(app core.App, collection *core.Collection) bool {
 	requestInfo := &core.RequestInfo{
 		Context: core.RequestInfoContextDefault,
 		Method:  http.MethodPost,

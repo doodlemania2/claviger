@@ -2146,7 +2146,7 @@
       "file": "oidc/login.go",
       "func": "",
       "kind": "filelen",
-      "value": 765
+      "value": 730
     },
     {
       "file": "oidc/login.go",
@@ -2422,7 +2422,7 @@
       "file": "tools/dialect/postgres.go",
       "func": "",
       "kind": "filelen",
-      "value": 718
+      "value": 702
     },
     {
       "file": "tools/dialect/postgres.go",
