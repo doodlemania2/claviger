@@ -53,15 +53,31 @@ jobs:
 
       - name: Run apis tests (${{ matrix.shard.id }})
         if: matrix.shard.id != 'rest'
-        run: go test -timeout 45m ./apis -run '${{ matrix.shard.run }}' -v --cover
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        # The coverage profile and the -v log feed the gates below and the coverage job (#191).
+        run: go test -timeout 45m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
 
       - name: Run the other packages
         if: matrix.shard.id == 'rest'
-        run: go test -timeout 40m $(go list ./... | grep -v '/apis$') -v --cover
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -timeout 40m $(go list ./... | grep -v '/apis$') -v -coverprofile=cover-rest.out | tee test-rest.log
 
       - name: Run KMS key source tests (AWS KMS and Google Cloud KMS build tags)
         if: matrix.shard.id == 'rest'
-        run: go test -tags kms_aws,kms_gcp -count=1 ./tools/keys/...
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -tags kms_aws,kms_gcp -count=1 ./tools/keys/... -v -coverprofile=cover-kms.out | tee test-kms.log
+
+      # A green run that ran no tests is a failure (fleet quality standard, section 1).
+      - name: Tests ran
+        run: go run ./scripts/ci/testsran test-*.log
+
+      - name: Keep the coverage profiles for the coverage job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard.id }}
+          path: cover-*.out
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Run linter
         if: matrix.shard.id == 'rest'
