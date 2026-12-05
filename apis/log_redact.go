@@ -26,6 +26,53 @@ var logRedactedParams = map[string]struct{}{
 	"samlrequest":   {},
 	"state":         {},
 	"login_hint":    {},
+	"sso_code":      {}, // one-time SSO exchange code (sso/flow.go)
+	"user_code":     {}, // device-flow code the user types or scans (oidc/device.go)
+	"device_code":   {},
+	"code_verifier": {}, // PKCE verifier
+}
+
+// logRedactedPathPrefixes lists the hosted routes that carry a secret in the
+// path segment right after the prefix: the emailed account links and the
+// organisation invitation link. The segment is replaced, the rest is kept.
+// Prefixes are matched anywhere in the string so a full Referer URL and an
+// admin UI hash route (/_/#/auth/confirm-password-reset/<jwt>) are covered too.
+var logRedactedPathPrefixes = []string{
+	"/auth/confirm-password-reset/",
+	"/auth/confirm-verification/",
+	"/auth/confirm-email-change/",
+	"/orgs/invite/",
+}
+
+// redactPathTokens replaces the secret segment after every known prefix.
+func redactPathTokens(s string) string {
+	for _, prefix := range logRedactedPathPrefixes {
+		var sb strings.Builder
+		rest := s
+		for {
+			i := strings.Index(rest, prefix)
+			if i < 0 {
+				break
+			}
+			end := i + len(prefix)
+			sb.WriteString(rest[:end])
+			rest = rest[end:]
+			seg := len(rest)
+			if j := strings.IndexAny(rest, "/?#&"); j >= 0 {
+				seg = j
+			}
+			if seg > 0 {
+				sb.WriteString(redactedValue)
+			}
+			rest = rest[seg:]
+		}
+		if sb.Len() > 0 {
+			sb.WriteString(rest)
+			s = sb.String()
+		}
+	}
+
+	return s
 }
 
 // redactURLForLog returns the request URI (path, query and optional fragment)
@@ -39,7 +86,7 @@ func redactURLForLog(uri string) string {
 
 	var sb strings.Builder
 	sb.Grow(len(uri))
-	sb.WriteString(path)
+	sb.WriteString(redactPathTokens(path))
 	if hasQuery {
 		sb.WriteByte('?')
 		sb.WriteString(redactParamList(query))
@@ -47,7 +94,7 @@ func redactURLForLog(uri string) string {
 	if hasFragment {
 		sb.WriteByte('#')
 		// an implicit-flow response puts id_token=... in the fragment
-		sb.WriteString(redactParamList(fragment))
+		sb.WriteString(redactParamList(redactPathTokens(fragment)))
 	}
 
 	return sb.String()
