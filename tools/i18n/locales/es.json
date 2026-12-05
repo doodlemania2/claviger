@@ -375,6 +375,7 @@
   "js.oidc.linkConnect": "Conectar {provider}",
   "js.oidc.linkSkip": "Ahora no",
   "js.oidc.linkFailed": "No se pudo conectar {provider}. Puedes continuar sin él e intentarlo la próxima vez.",
+  "js.oidc.oauthReturnFailed": "No se completó el inicio de sesión. Inténtalo de nuevo.",
   "js.oidc.oauthFailed": "El inicio de sesión con {provider} no se completó.",
   "js.oidc.popupBlocked": "Se bloqueó la ventana de inicio de sesión. Permita las ventanas emergentes de este sitio e inténtelo de nuevo.",
   "js.oidc.cancel": "Cancelar",

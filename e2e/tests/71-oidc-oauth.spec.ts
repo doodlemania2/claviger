@@ -26,15 +26,27 @@ test.beforeAll(async () => {
             to.searchParams.set("state", url.searchParams.get("state")!);
             return res.writeHead(302, { Location: to.toString() }).end();
         }
-        if (url.pathname === "/authorize-coop") {
-            // like Microsoft's pages: Cross-Origin-Opener-Policy cuts the opener off from the window
-            // (popup.closed reads true) and the person takes a few seconds to sign in
+        if (url.pathname === "/authorize-formpost") {
+            // like Apple (response_mode=form_post): the answer comes back as a cross-site POST
+            const to = url.searchParams.get("redirect_uri")!;
+            const st = url.searchParams.get("state")!;
+            return res
+                .writeHead(200, { "Content-Type": "text/html" })
+                .end(`<!doctype html><title>Sign in</title><form method="post" action="${to}"><input type="hidden" name="code" value="mock-code"><input type="hidden" name="state" value="${st}"><input type="hidden" name="user" value='{"name":{"firstName":"Mock","lastName":"Person"}}'></form><script>document.forms[0].submit()</script>`);
+        }
+        if (url.pathname === "/authorize-hold") {
+            // shows where it would send the browser, and stops there
             const to = new URL(url.searchParams.get("redirect_uri")!);
             to.searchParams.set("code", "mock-code");
             to.searchParams.set("state", url.searchParams.get("state")!);
-            return res
-                .writeHead(200, { "Content-Type": "text/html", "Cross-Origin-Opener-Policy": "same-origin" })
-                .end(`<!doctype html><title>Sign in</title><p>Signing in...</p><script>setTimeout(function(){location.href=${JSON.stringify(to.toString())}},4000)</script>`);
+            return res.writeHead(200, { "Content-Type": "text/plain" }).end(to.toString());
+        }
+        if (url.pathname === "/authorize-deny") {
+            // the person cancels at the provider
+            const to = new URL(url.searchParams.get("redirect_uri")!);
+            to.searchParams.set("error", "access_denied");
+            to.searchParams.set("state", url.searchParams.get("state")!);
+            return res.writeHead(302, { Location: to.toString() }).end();
         }
         if (url.pathname === "/token") {
             return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ access_token: "mock-token", token_type: "Bearer", expires_in: 3600 }));
@@ -55,7 +67,7 @@ test.afterAll(async () => {
     await api("PATCH", "/api/collections/users", { oauth2: { enabled: false, providers: [] } });
 });
 
-test("OIDC login page: sign in with an OAuth2 provider through the pop-up", async ({ browser, problems }) => {
+test("OIDC login page: sign in with an OAuth2 provider in the same window", async ({ browser, problems }) => {
     const { base } = state();
 
     // no provider configured: no button
@@ -107,9 +119,12 @@ test("OIDC login page: sign in with an OAuth2 provider through the pop-up", asyn
     await expect(button).toBeVisible();
     await expect(page.getByLabel("Email or username")).toBeVisible(); // password sign-in is still there
 
+    // one window only, like an app's sign-in sheet (iOS ASWebAuthenticationSession)
+    let popups = 0;
+    page.on("popup", () => popups++);
     await button.click();
 
-    // the pop-up went to the provider with the realtime client id as the state and our redirect URI
+    // the page went to the provider with a same-window state and our redirect URI, and came back
     await page.waitForURL(/localhost:19001\/callback/, { timeout: 30_000 });
     const cb = new URL(page.url());
     expect(cb.searchParams.get("state")).toBe("st-1");
@@ -120,14 +135,13 @@ test("OIDC login page: sign in with an OAuth2 provider through the pop-up", asyn
     expect(q.get("redirect_uri")).toBe(`${base}/api/oauth2-redirect`);
     expect(q.get("client_id")).toBe("mock-client");
     expect(q.get("code_challenge_method")).toBe("S256");
-    expect(q.get("state")!.length).toBeGreaterThan(10);
+    expect(q.get("state")!).toMatch(/^clvsw_[A-Za-z0-9]{40}$/);
+    expect(popups).toBe(0);
 
     await ctx.close();
 });
 
-test("OIDC login page: a provider window cut off by Cross-Origin-Opener-Policy still completes", async ({ browser, problems }) => {
-    const { base } = state();
-
+async function providerAt(authPath: string) {
     await api("PATCH", "/api/collections/users", {
         oauth2: {
             enabled: true,
@@ -137,7 +151,7 @@ test("OIDC login page: a provider window cut off by Cross-Origin-Opener-Policy s
                     displayName: "Mock Microsoft",
                     clientId: "mock-client",
                     clientSecret: "mock-secret",
-                    authURL: `${PROVIDER}/authorize-coop`,
+                    authURL: `${PROVIDER}${authPath}`,
                     tokenURL: `${PROVIDER}/token`,
                     userInfoURL: `${PROVIDER}/userinfo`,
                     pkce: true,
@@ -145,52 +159,89 @@ test("OIDC login page: a provider window cut off by Cross-Origin-Opener-Policy s
             ],
         },
     });
+}
 
-    const client = await api("POST", "/api/oidc/clients", {
-        name: "E2E OAuth COOP app",
-        authCollection: "users",
-        redirectUris: [REDIRECT],
-        firstParty: true,
-    });
+test("OIDC login page: an answer posted back like Apple's (form_post) completes in the same window", async ({ browser, problems }) => {
+    const { base } = state();
+    await providerAt("/authorize-formpost");
+    const client = await api("POST", "/api/oidc/clients", { name: "E2E OAuth form_post app", authCollection: "users", redirectUris: [REDIRECT], firstParty: true });
 
     const ctx = await browser.newContext({ baseURL: base });
     const page = await ctx.newPage();
     watch(page, problems);
+    let popups = 0;
+    page.on("popup", () => popups++);
     const k = pkce();
     await page.goto(
-        authorizeUrl(base, { client_id: client.clientId, redirect_uri: REDIRECT, response_type: "code", scope: "openid profile email", state: "st-coop", code_challenge: k.challenge, code_challenge_method: "S256" }),
+        authorizeUrl(base, { client_id: client.clientId, redirect_uri: REDIRECT, response_type: "code", scope: "openid profile email", state: "st-post", code_challenge: k.challenge, code_challenge_method: "S256" }),
     );
     await page.getByRole("button", { name: "Continue with Mock Microsoft" }).click();
-
-    // the pop-up is cut off after a moment but the page keeps waiting and the sign-in completes
-    await expect(page.locator("#oauthCancel")).toBeVisible();
-    await page.waitForURL(/localhost:19001\/callback/, { timeout: 40_000 });
-    expect(new URL(page.url()).searchParams.get("state")).toBe("st-coop");
-
+    await page.waitForURL(/localhost:19001\/callback/, { timeout: 30_000 });
+    expect(new URL(page.url()).searchParams.get("state")).toBe("st-post");
+    expect(popups).toBe(0);
     await ctx.close();
 });
 
-test("OIDC login page: cancel ends the wait", async ({ browser, problems }) => {
+test("OIDC login page: cancelling at the provider comes back with a message", async ({ browser, problems }) => {
     const { base } = state();
-    const client = await api("POST", "/api/oidc/clients", {
-        name: "E2E OAuth cancel app",
-        authCollection: "users",
-        redirectUris: [REDIRECT],
-        firstParty: true,
-    });
+    await providerAt("/authorize-deny");
+    const client = await api("POST", "/api/oidc/clients", { name: "E2E OAuth deny app", authCollection: "users", redirectUris: [REDIRECT], firstParty: true });
 
     const ctx = await browser.newContext({ baseURL: base });
     const page = await ctx.newPage();
     watch(page, problems);
+    problems.ignore(/400 \(Bad Request\) @ .*\/api\/oauth2-same-window\/finish/); // the expected "provider" answer
     const k = pkce();
     await page.goto(
-        authorizeUrl(base, { client_id: client.clientId, redirect_uri: REDIRECT, response_type: "code", scope: "openid profile email", state: "st-cancel", code_challenge: k.challenge, code_challenge_method: "S256" }),
+        authorizeUrl(base, { client_id: client.clientId, redirect_uri: REDIRECT, response_type: "code", scope: "openid profile email", state: "st-deny", code_challenge: k.challenge, code_challenge_method: "S256" }),
     );
     await page.getByRole("button", { name: "Continue with Mock Microsoft" }).click();
-    await page.locator("#oauthCancel").click();
     await expect(page.locator("#status")).toContainText("did not complete");
-    await expect(page.locator("#oauthCancel")).toBeHidden();
+    await expect(page).toHaveURL(/\/oidc\/login\?authRequestID=[^#]*$/); // nothing left in the fragment
     await expect(page.getByRole("button", { name: "Continue with Mock Microsoft" })).toBeEnabled();
-
+    await expect(page.getByLabel("Email or username")).toBeVisible();
     await ctx.close();
+});
+
+test("OIDC login page: a return link opened in another browser is refused", async ({ browser, problems }) => {
+    const { base } = state();
+    await providerAt("/authorize-hold");
+    const client = await api("POST", "/api/oidc/clients", { name: "E2E OAuth other browser app", authCollection: "users", redirectUris: [REDIRECT], firstParty: true });
+
+    // browser A starts and the provider answers, but A never comes back to the page
+    const a = await browser.newContext({ baseURL: base });
+    const pa = await a.newPage();
+    watch(pa, problems);
+    const k = pkce();
+    await pa.goto(
+        authorizeUrl(base, { client_id: client.clientId, redirect_uri: REDIRECT, response_type: "code", scope: "openid profile email", state: "st-other", code_challenge: k.challenge, code_challenge_method: "S256" }),
+    );
+    await pa.getByRole("button", { name: "Continue with Mock Microsoft" }).click();
+    await pa.waitForURL(/127\.0\.0\.1:19002\/authorize-hold/);
+    const redirect = (await pa.locator("body").innerText()).trim();
+    const answered = await a.request.get(redirect, { maxRedirects: 0 });
+    expect(answered.status()).toBe(303);
+    const location = answered.headers()["location"] ?? "";
+    expect(location).toMatch(/^\/oidc\/login\?authRequestID=[^#]+#oauth2=clvsw_/);
+
+    // browser A's sign-in page itself does not open elsewhere (the auth request is bound to A),
+    // so B tries A's returned state on its own sign-in page: no binding cookie, nothing handed over
+    const state_ = location.split("#oauth2=")[1];
+    const b = await browser.newContext({ baseURL: base });
+    const pb0 = await b.newPage();
+    watch(pb0, problems);
+    const kb = pkce();
+    await pb0.goto(
+        authorizeUrl(base, { client_id: client.clientId, redirect_uri: REDIRECT, response_type: "code", scope: "openid profile email", state: "st-other-b", code_challenge: kb.challenge, code_challenge_method: "S256" }),
+    );
+    await expect(pb0).toHaveURL(/\/oidc\/login\?authRequestID=/);
+    const pb = await b.newPage(); // a fresh load, so the page script reads the fragment
+    watch(pb, problems);
+    problems.ignore(/400 \(Bad Request\) @ .*\/api\/oauth2-same-window\/finish/);
+    await pb.goto(pb0.url() + "#oauth2=" + state_);
+    await expect(pb.locator("#status")).toContainText("another browser");
+    expect(pb.url()).not.toContain("localhost:19001");
+
+    await a.close();
+    await b.close();
 });

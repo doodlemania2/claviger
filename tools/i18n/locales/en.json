@@ -374,6 +374,7 @@
   "js.oidc.linkConnect": "Connect {provider}",
   "js.oidc.linkSkip": "Not now",
   "js.oidc.linkFailed": "{provider} could not be connected. You can continue without it and try again next time.",
+  "js.oidc.oauthReturnFailed": "The sign-in did not complete. Try again.",
   "js.oidc.oauthFailed": "Sign-in with {provider} did not complete.",
   "js.oidc.popupBlocked": "The sign-in window was blocked. Allow pop-ups for this site and try again.",
   "js.oidc.cancel": "Cancel",

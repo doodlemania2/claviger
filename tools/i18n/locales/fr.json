@@ -375,6 +375,7 @@
   "js.oidc.linkConnect": "Relier {provider}",
   "js.oidc.linkSkip": "Pas maintenant",
   "js.oidc.linkFailed": "{provider} n’a pas pu être relié. Vous pouvez continuer sans et réessayer la prochaine fois.",
+  "js.oidc.oauthReturnFailed": "La connexion n'a pas abouti. Réessayez.",
   "js.oidc.oauthFailed": "La connexion avec {provider} n'a pas abouti.",
   "js.oidc.popupBlocked": "La fenêtre de connexion a été bloquée. Autorisez les fenêtres contextuelles pour ce site et réessayez.",
   "js.oidc.cancel": "Annuler",

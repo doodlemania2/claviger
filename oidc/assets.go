@@ -230,21 +230,14 @@ function secondFactor(body) {
   return false;
 }
 
-// ---- sign in with an OAuth2 provider (Microsoft, Google, ...) ---------------
-// The same flow as the JavaScript SDK's authWithOAuth2: a realtime connection
-// gives the page an id, the provider's sign-in window carries it as the state,
-// /api/oauth2-redirect sends the code back over the connection, and the code is
-// exchanged for the ordinary Claviger token at auth-with-oauth2. The window is
-// opened in the click itself, so a pop-up blocker lets it through.
-const OAUTH_TIMEOUT_MS = 5 * 60 * 1000;
-// Microsoft (and others) answer with Cross-Origin-Opener-Policy, which severs the
-// opener's handle on the window: popup.closed then reads true while the person is
-// still signing in. So a closed window is only a hint: wait this long for the code
-// before giving up, and let the person cancel explicitly.
-const OAUTH_CLOSED_GRACE_MS = 90 * 1000;
-const oauthWait = root.querySelector("#oauthWait");
-const oauthCancel = root.querySelector("#oauthCancel");
-
+// ---- sign in with an OAuth2 provider (Microsoft, Apple, Google, ...) --------
+// In the same window, like any OIDC redirect (#186): a native app that signs in
+// through the system auth session (iOS ASWebAuthenticationSession, Android
+// Custom Tabs) has one window, so a pop-up waiting on a realtime connection
+// loses the answer there. The page registers the attempt with the server
+// (bound to this browser by an HttpOnly cookie), goes to the provider, and
+// comes back here with only the attempt's state in the fragment; it then
+// collects the code once and exchanges it at auth-with-oauth2.
 function fmt(key, vars) {
   return t(key).replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? vars[k] : m));
 }
@@ -265,104 +258,101 @@ function renderOAuth(methods) {
   return true;
 }
 
-function oauthEvents() {
-  const es = new EventSource("/api/realtime");
-  const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("connect")), 15000);
-    es.addEventListener("PB_CONNECT", (ev) => {
-      clearTimeout(timer);
-      try { resolve(JSON.parse(ev.data).clientId); } catch (e) { reject(e); }
-    });
-    es.onerror = () => { clearTimeout(timer); reject(new Error("connect")); };
-  });
-  return { es, ready };
-}
-
 async function oauthSignIn(name, label, linkToken) {
   fail("");
-  const popup = window.open("", "claviger-oauth", "popup,width=520,height=720");
-  if (!popup) return fail(t("js.oidc.popupBlocked"));
   const buttons = oauthList.querySelectorAll("button");
   buttons.forEach((b) => { b.disabled = true; });
-  let es = null;
-  let watcher = 0;
   try {
     // a fresh list: its state and code verifier belong to this attempt
     const methods = await new PasskeysClient({ baseUrl: window.location.origin, collection }).methods();
     const provider = ((methods.oauth2 && methods.oauth2.providers) || []).find((p) => p.name === name);
     if (!provider) throw new Error("provider");
 
-    const ev = oauthEvents();
-    es = ev.es;
-    const clientId = await ev.ready;
-    const redirectURL = window.location.origin + "/api/oauth2-redirect";
-
-    const result = new Promise((resolve, reject) => {
-      es.addEventListener("@oauth2", (m) => {
-        try { resolve(JSON.parse(m.data)); } catch (e) { reject(e); }
-      });
-      setTimeout(() => reject(new Error("timeout")), OAUTH_TIMEOUT_MS);
-      oauthCancel.onclick = () => reject(new Error("cancelled"));
-      // a window that reads as closed may only be cut off from this page (COOP): keep the
-      // connection open and wait a long grace period for the code instead of stopping at once
-      let graceStarted = false;
-      watcher = setInterval(() => {
-        if (popup.closed && !graceStarted) {
-          graceStarted = true;
-          setTimeout(() => reject(new Error("closed")), OAUTH_CLOSED_GRACE_MS);
-        }
-      }, 500);
-    });
-    oauthWait.hidden = false;
-
-    const sub = await fetch("/api/realtime", {
+    const res = await fetch("/api/oauth2-same-window/start", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId, subscriptions: ["@oauth2"] }),
+      body: JSON.stringify({
+        collection,
+        provider: provider.name,
+        codeVerifier: provider.codeVerifier || "",
+        returnTo: window.location.pathname + window.location.search,
+        linkToken: linkToken || "",
+      }),
     });
-    if (!sub.ok) throw new Error("subscribe");
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.state) throw new Error(res.status === 429 ? "busy" : "start");
 
-    popup.location.href = provider.authURL.replace(/([?&])state=[^&]*/, "$1state=" + encodeURIComponent(clientId)) + encodeURIComponent(redirectURL);
-
-    const data = await result;
-    if (data.state !== clientId || data.error || !data.code) throw new Error("denied");
-
-    const r = await post("/auth-with-oauth2", {
-      provider: provider.name,
-      code: data.code,
-      codeVerifier: provider.codeVerifier,
-      redirectURL,
-    }, linkToken ? { Authorization: linkToken } : undefined);
-    if (linkToken) {
-      // linked to the account that just signed in: 200 with that account, or
-      // 401 with an mfaId when the account needs a second factor (the link is
-      // saved before that check); the sign-in itself continues with linkToken
-      const linked = (r.status === 200 && r.body.record && r.body.record.id === tokenRecordId(linkToken)) ||
-        (r.status === 401 && r.body && r.body.mfaId);
-      if (linked) { pendingLink = null; return await finishWith(linkToken); }
-      fail(fmt("js.oidc.linkFailed", { provider: label }));
-      return;
-    }
-    if (r.status === 200 && r.body.token) return await finish(r.body.token);
-    if (r.status === 401 && secondFactor(r.body)) return;
-    if (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code === "oauth2_no_account") {
-      // no account uses this identity and the collection does not create one
-      pendingLink = { name, label };
-      fail(fmt("js.oidc.noAccountLink", { provider: label }));
-      if (!pw.hidden) pw.elements.identity.focus();
-      return;
-    }
-    fail(r.status === 429 ? t("js.tooMany") : fmt("js.oidc.oauthFailed", { provider: label }));
+    const redirectURL = window.location.origin + "/api/oauth2-redirect";
+    window.location.assign(provider.authURL.replace(/([?&])state=[^&]*/, "$1state=" + encodeURIComponent(body.state)) + encodeURIComponent(redirectURL));
+    // the page is leaving: the buttons stay disabled
   } catch (err) {
-    fail(fmt(linkToken ? "js.oidc.linkFailed" : "js.oidc.oauthFailed", { provider: label }));
-  } finally {
-    clearInterval(watcher);
-    oauthWait.hidden = true;
-    oauthCancel.onclick = null;
-    if (es) es.close();
-    try { popup.close(); } catch (e) { /* already closed */ }
     buttons.forEach((b) => { b.disabled = false; });
+    if (err && err.message === "busy") return fail(t("js.tooMany"));
+    fail(fmt(linkToken ? "js.oidc.linkFailed" : "js.oidc.oauthFailed", { provider: label }));
   }
+}
+
+// the label of a provider, as the button shows it
+function providerLabel(methods, name) {
+  const p = ((methods && methods.oauth2 && methods.oauth2.providers) || []).find((x) => x.name === name);
+  return (p && (p.displayName || p.name)) || name;
+}
+
+// back from the provider: "#oauth2=<state>" (nothing else is in the URL)
+async function oauthReturn(methods) {
+  const m = /^#oauth2=([A-Za-z0-9_]+)$/.exec(window.location.hash);
+  if (!m) return false;
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+  const res = await fetch("/api/oauth2-same-window/finish", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ state: m[1] }),
+  });
+  const b = await res.json().catch(() => ({}));
+  if (!res.ok || !b.code) {
+    const code = b && b.data && b.data.oauth2 && b.data.oauth2.code;
+    fail(t(code === "other_browser" ? "js.sso.err.other_browser" : "js.oidc.oauthReturnFailed"));
+    return false;
+  }
+  if (b.collection !== collection) { fail(t("js.oidc.oauthReturnFailed")); return false; }
+
+  const label = providerLabel(methods, b.provider);
+  return await oauthComplete(b.provider, label, b.linkToken || "", b.code, b.codeVerifier || "");
+}
+
+// exchange the provider's code for the Claviger sign-in (or link it to the
+// account of linkToken)
+async function oauthComplete(name, label, linkToken, code, codeVerifier) {
+  const r = await post("/auth-with-oauth2", {
+    provider: name,
+    code,
+    codeVerifier,
+    redirectURL: window.location.origin + "/api/oauth2-redirect",
+  }, linkToken ? { Authorization: linkToken } : undefined);
+  if (linkToken) {
+    // linked to the account that just signed in: 200 with that account, or
+    // 401 with an mfaId when the account needs a second factor (the link is
+    // saved before that check); the sign-in itself continues with linkToken
+    const linked = (r.status === 200 && r.body.record && r.body.record.id === tokenRecordId(linkToken)) ||
+      (r.status === 401 && r.body && r.body.mfaId);
+    if (linked) { pendingLink = null; await finishWith(linkToken); return true; }
+    fail(fmt("js.oidc.linkFailed", { provider: label }));
+    return false;
+  }
+  if (r.status === 200 && r.body.token) { await finish(r.body.token); return true; }
+  if (r.status === 401 && secondFactor(r.body)) return true;
+  if (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code === "oauth2_no_account") {
+    // no account uses this identity and the collection does not create one
+    pendingLink = { name, label };
+    fail(fmt("js.oidc.noAccountLink", { provider: label }));
+    if (!pw.hidden) pw.elements.identity.focus();
+    return false;
+  }
+  fail(r.status === 429 ? t("js.tooMany") : fmt("js.oidc.oauthFailed", { provider: label }));
+  return false;
 }
 
 pw.addEventListener("submit", async (ev) => {
@@ -646,6 +636,10 @@ async function ssoReturn() {
       }
     }
     const oauthOn = renderOAuth(methods);
+    // after the page is drawn: the provider's answer may show a message or ask for the password
+    try {
+      if (await oauthReturn(methods)) return;
+    } catch (e) { fail(t("js.oidc.oauthReturnFailed")); }
     if (window.PublicKeyCredential && methods.webauthn && methods.webauthn.enabled) {
       passkeyBox.hidden = false;
       if (!passwordOn) {

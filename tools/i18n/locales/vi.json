@@ -375,6 +375,7 @@
   "js.oidc.linkConnect": "Kết nối {provider}",
   "js.oidc.linkSkip": "Để sau",
   "js.oidc.linkFailed": "Không thể kết nối {provider}. Bạn có thể tiếp tục mà không cần nó và thử lại lần sau.",
+  "js.oidc.oauthReturnFailed": "Chưa đăng nhập xong. Hãy thử lại.",
   "js.oidc.oauthFailed": "Đăng nhập bằng {provider} chưa hoàn tất.",
   "js.oidc.popupBlocked": "Cửa sổ đăng nhập đã bị chặn. Hãy cho phép cửa sổ bật lên của trang này rồi thử lại.",
   "js.oidc.cancel": "Hủy",

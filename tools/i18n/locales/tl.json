@@ -375,6 +375,7 @@
   "js.oidc.linkConnect": "Ikonekta ang {provider}",
   "js.oidc.linkSkip": "Hindi muna",
   "js.oidc.linkFailed": "Hindi maikonekta ang {provider}. Maaari kang magpatuloy nang wala ito at subukang muli sa susunod.",
+  "js.oidc.oauthReturnFailed": "Hindi natapos ang pag-sign in. Subukan muli.",
   "js.oidc.oauthFailed": "Hindi natapos ang pag-sign in gamit ang {provider}.",
   "js.oidc.popupBlocked": "Na-block ang sign-in window. Payagan ang mga pop-up para sa site na ito at subukan muli.",
   "js.oidc.cancel": "Kanselahin",

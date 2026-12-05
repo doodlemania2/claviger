@@ -375,6 +375,7 @@
   "js.oidc.linkConnect": "关联 {provider}",
   "js.oidc.linkSkip": "以后再说",
   "js.oidc.linkFailed": "无法关联 {provider}。你可以先继续，下次再试。",
+  "js.oidc.oauthReturnFailed": "登录未完成。请重试。",
   "js.oidc.oauthFailed": "使用 {provider} 登录未完成。",
   "js.oidc.popupBlocked": "登录窗口被拦截。请允许此网站的弹出窗口后重试。",
   "js.oidc.cancel": "取消",

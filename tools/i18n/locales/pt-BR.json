@@ -375,6 +375,7 @@
   "js.oidc.linkConnect": "Conectar o {provider}",
   "js.oidc.linkSkip": "Agora não",
   "js.oidc.linkFailed": "Não foi possível conectar o {provider}. Você pode continuar sem ele e tentar de novo na próxima vez.",
+  "js.oidc.oauthReturnFailed": "O login não foi concluído. Tente novamente.",
   "js.oidc.oauthFailed": "O login com {provider} não foi concluído.",
   "js.oidc.popupBlocked": "A janela de login foi bloqueada. Permita pop-ups neste site e tente novamente.",
   "js.oidc.cancel": "Cancelar",
