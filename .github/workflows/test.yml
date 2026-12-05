@@ -455,7 +455,14 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           BASE: origin/${{ github.base_ref }}
-        run: go run ./scripts/ci/changedlines -base "$BASE" -min 85 -skip-branch-prefix sync/ $(for f in cov/*.out; do printf -- '-profile %s ' "$f"; done)
+          # The sync/ exemption (upstream merges) is for branches of this repo only: a fork can name its branch anything.
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          skip=()
+          if [ "$SAME_REPO" = true ]; then skip=(-skip-branch-prefix sync/); fi
+          profiles=()
+          for f in cov/*.out; do profiles+=(-profile "$f"); done
+          go run ./scripts/ci/changedlines -base "$BASE" -min 85 "${skip[@]}" "${profiles[@]}"
 
       # After a merge: say when a run beat the record. The raise rides the next real change (never its own PR).
       - name: Is the floor record behind?
