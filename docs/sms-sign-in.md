@@ -34,6 +34,42 @@ Admin UI: the collection, **Options**, **Text message code (SMS)**. Or the colle
 
 A collection whose only sign-in method is this one is valid. Combine it with MFA like any other method.
 
+## Create an SMS-only collection over the API
+
+One `POST /api/collections` call is enough; no create-then-PATCH sequence is needed. The call must carry, together:
+
+- `smsOtp` enabled (with `signUp` if numbers may create accounts), its `phoneField` and `verifiedField` in `fields`,
+  and a unique index on the phone field;
+- `passwordAuth.enabled: false` (the new collection has no other sign-in method, which is allowed because
+  `smsOtp` is one);
+- the system `email` field **listed in `fields` with `required: false`**.
+
+```json
+{
+  "name": "bidjoy_users",
+  "type": "auth",
+  "fields": [
+    { "type": "email", "name": "email", "required": false },
+    { "type": "text", "name": "phone" },
+    { "type": "bool", "name": "phoneVerified" }
+  ],
+  "indexes": ["CREATE UNIQUE INDEX `idx_bidjoy_users_phone` ON `bidjoy_users` (`phone`)"],
+  "passwordAuth": { "enabled": false },
+  "smsOtp": {
+    "enabled": true,
+    "phoneField": "phone",
+    "verifiedField": "phoneVerified",
+    "allowedRegions": ["US"],
+    "signUp": true
+  }
+}
+```
+
+The email field must be listed. The `fields` you send replace the scaffold's, and a missing system email field is
+then re-created as **required** before validation runs, so a body without it fails with
+`smsOtp.signUp: validation_sms_otp_signup_email`. A listed email field keeps your `required: false` (the system
+defaults only force `system: true` and `hidden: false`). The earlier create-then-PATCH order (#180) is not needed.
+
 ## API
 
 ```
