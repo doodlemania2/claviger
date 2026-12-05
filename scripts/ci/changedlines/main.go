@@ -14,6 +14,11 @@
 // listed in .github/owned-paths.json nor inside an owned package directory:
 // new fork files must be registered with `ownedpaths --write`.
 //
+// A changed owned file that adds statements but has no blocks in any profile
+// fails too (its tests never ran, or the profile is wrong), except files that
+// carry a //go:build constraint: build-tagged files may be absent from the
+// profile.
+//
 // Branches whose name starts with a -skip-branch-prefix (for example sync/)
 // pass without checks: upstream merges are not ours to cover.
 package main
@@ -22,6 +27,9 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -166,6 +174,61 @@ func SkipReason(prefixes []string, branches ...string) string {
 	return ""
 }
 
+// HasBuildConstraint reports whether the file header (the lines before the
+// package clause) carries a //go:build or // +build constraint.
+func HasBuildConstraint(src []byte) bool {
+	for _, line := range strings.Split(string(src), "\n") {
+		l := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(l, "//go:build"), strings.HasPrefix(l, "// +build"):
+			return true
+		case strings.HasPrefix(l, "package "):
+			return false
+		}
+	}
+	return false
+}
+
+// AddsStatements reports whether any of the changed ranges touches the body
+// of a function that has statements. A file that does not parse is assumed to.
+func AddsStatements(src []byte, rs []Range) bool {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, 0)
+	if err != nil {
+		return true
+	}
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Body == nil || len(fd.Body.List) == 0 {
+			continue
+		}
+		b := Range{fset.Position(fd.Body.Lbrace).Line, fset.Position(fd.Body.Rbrace).Line}
+		for _, r := range rs {
+			if b.Start <= r.End && r.Start <= b.End {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Uncounted returns the NoBlocks files that must fail the run: owned, adding
+// statements, and not build-tagged. Other NoBlocks files stay notes.
+func Uncounted(noBlocks []string, changed map[string][]Range, o *owned.File, read func(string) ([]byte, error)) []string {
+	var out []string
+	for _, f := range noBlocks {
+		if !o.Registered(f) {
+			continue
+		}
+		src, err := read(f)
+		if err == nil && (HasBuildConstraint(src) || !AddsStatements(src, changed[f])) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
 type multiFlag []string
 
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
@@ -175,6 +238,8 @@ func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
 type Env struct {
 	Git    func(args ...string) (string, error)
 	Getenv func(string) string
+	// ReadFile reads a repo file; nil means os.ReadFile.
+	ReadFile func(string) ([]byte, error)
 }
 
 func realGit(args ...string) (string, error) {
@@ -253,9 +318,21 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	r := Analyze(blocks, ParseDiff(diff))
+	changed := ParseDiff(diff)
+	r := Analyze(blocks, changed)
+	read := env.ReadFile
+	if read == nil {
+		read = os.ReadFile
+	}
+	bad := Uncounted(r.NoBlocks, changed, o, read)
 	for _, f := range r.NoBlocks {
-		fmt.Fprintf(stdout, "note: %s changed but has no statements in the profiles\n", f)
+		if !contains(bad, f) {
+			fmt.Fprintf(stdout, "note: %s changed but has no statements in the profiles\n", f)
+		}
+	}
+	for _, f := range bad {
+		failed = true
+		fmt.Fprintf(stderr, "changedlines: %s is owned and adds statements but has no coverage blocks in any profile (its tests did not run, or the profile is incomplete)\n", f)
 	}
 	switch r.Total {
 	case 0:
@@ -288,6 +365,15 @@ func addedArgs(rng string) []string {
 // measured.
 func diffArgs(rng string) []string {
 	return []string{"diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", rng}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func orDefault(s, d string) string {

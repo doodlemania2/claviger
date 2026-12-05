@@ -286,3 +286,59 @@ func TestGitArgsDisableRenameDetection(t *testing.T) {
 		t.Error("fixture-visible argument positions changed")
 	}
 }
+
+func TestHasBuildConstraint(t *testing.T) {
+	for src, want := range map[string]bool{
+		"//go:build kms_aws\n\npackage keys\n":        true,
+		"// Copyright\n// +build foo\npackage keys\n": true,
+		"package keys\n\n//go:build later\n":          false,
+		"// comment about //go:build\npackage keys\n": false,
+		"package keys\n": false,
+	} {
+		if got := HasBuildConstraint([]byte(src)); got != want {
+			t.Errorf("HasBuildConstraint(%q) = %v, want %v", src, got, want)
+		}
+	}
+}
+
+func TestAddsStatements(t *testing.T) {
+	src := []byte("package p\n\ntype T struct{}\n\nfunc f() {\n\tg()\n}\n\nfunc empty() {\n}\n")
+	if !AddsStatements(src, []Range{{6, 6}}) {
+		t.Error("line in function body not detected")
+	}
+	if AddsStatements(src, []Range{{3, 3}}) {
+		t.Error("type declaration counted as statements")
+	}
+	if AddsStatements(src, []Range{{9, 10}}) {
+		t.Error("empty function counted as statements")
+	}
+	if !AddsStatements([]byte("not go"), []Range{{1, 1}}) {
+		t.Error("unparsable file must be assumed to add statements")
+	}
+}
+
+func TestRunFailsOnOwnedChangedFileWithoutBlocks(t *testing.T) {
+	diff := "diff --git a/oidc/nb.go b/oidc/nb.go\n--- a/oidc/nb.go\n+++ b/oidc/nb.go\n@@ -1,0 +4,1 @@\n+\tg()\n"
+	files := map[string]string{
+		"oidc/nb.go":   "package oidc\n\nfunc f() {\n\tg()\n}\n\nfunc h() {\n\tg()\n}\n",
+		"oidc/tag.go":  "//go:build kms_aws\n\npackage oidc\n\nfunc f() {\n\tg()\n}\n",
+		"oidc/type.go": "package oidc\n\ntype T struct{}\n",
+	}
+	run1 := func(path, content string) (int, string, string) {
+		d := strings.ReplaceAll(diff, "oidc/nb.go", path)
+		f := newFixture(t, "", d, fakeProfile, ownedJSON)
+		f.env.ReadFile = func(string) ([]byte, error) { return []byte(content), nil }
+		return f.run("-min", "0")
+	}
+	c, _, errs := run1("oidc/nb.go", files["oidc/nb.go"])
+	if c != 1 || !strings.Contains(errs, "oidc/nb.go is owned and adds statements") {
+		t.Fatalf("code=%d err=%s", c, errs)
+	}
+	if c, out, errs := run1("oidc/tag.go", files["oidc/tag.go"]); c != 0 || !strings.Contains(out, "note: oidc/tag.go") {
+		t.Fatalf("build-tagged: code=%d out=%s err=%s", c, out, errs)
+	}
+	// line 4 of a file with only a type declaration: no statements, so a note
+	if c, _, errs := run1("oidc/type.go", files["oidc/type.go"]); c != 0 {
+		t.Fatalf("type-only: code=%d err=%s", c, errs)
+	}
+}
