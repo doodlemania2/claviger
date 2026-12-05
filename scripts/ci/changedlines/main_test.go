@@ -134,9 +134,8 @@ func TestUnregistered(t *testing.T) {
 
 // fixture builds an Env around a fake diff and a profile written to a temp dir.
 type fixture struct {
-	args  []string
-	env   Env
-	owned string
+	args []string
+	env  Env
 }
 
 func newFixture(t *testing.T, added, diff, profile string, ownedJSON string) fixture {

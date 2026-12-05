@@ -257,8 +257,8 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 	for _, f := range r.NoBlocks {
 		fmt.Fprintf(stdout, "note: %s changed but has no statements in the profiles\n", f)
 	}
-	switch {
-	case r.Total == 0:
+	switch r.Total {
+	case 0:
 		fmt.Fprintln(stdout, "changedlines: no changed statements in counted files; nothing to cover")
 	default:
 		fmt.Fprintf(stdout, "changedlines: %d/%d changed statements covered (%.1f%%, minimum %.1f%%)\n", r.Covered, r.Total, r.Pct(), *min)

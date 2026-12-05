@@ -128,7 +128,7 @@ func Evaluate(stats map[string]*Stat, f *Floors) []Row {
 	for g := range f.Floors {
 		names[g] = true
 	}
-	var rows []Row
+	rows := make([]Row, 0, len(names))
 	for g := range names {
 		r := Row{Group: g}
 		if s, ok := stats[g]; ok {
@@ -211,7 +211,7 @@ func Raise(f *Floors, stats map[string]*Stat) []string {
 // ascending in date and min or do not end at the target.
 func Lowered(base, head *Floors) []string {
 	var out []string
-	var groups []string
+	groups := make([]string, 0, len(base.Floors))
 	for g := range base.Floors {
 		groups = append(groups, g)
 	}
