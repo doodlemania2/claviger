@@ -171,6 +171,10 @@ func TestKeysInUseAreInTheCatalog(t *testing.T) {
 			}
 
 			for _, m := range keyRe.FindAllStringSubmatch(string(raw), -1) {
+				// asset file names such as "oidc.css" are not message keys
+				if strings.HasSuffix(m[1], ".css") || strings.HasSuffix(m[1], ".js") {
+					continue
+				}
 				if strings.HasSuffix(m[1], ".") {
 					prefixes[m[1]] = true
 				} else {
