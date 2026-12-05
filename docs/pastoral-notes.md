@@ -179,7 +179,7 @@ On `/pastoral-vault/<org slug>` a person signs in, and the page:
 
 > **Lose both and the note is gone.** If the recovery key and the passkey unlock are both lost, the vault notes can never be read again. Nobody can restore them: not the church, not the server operator, not a superuser. Keep the recovery key somewhere safe, away from the device, ideally in two places. The page says this before it shows the key.
 
-The recovery key is also what makes the vault survive a lost device, a lost passkey and staff-vouched recovery. A person can make a **new recovery key** from the vault page while it is unlocked (the old one stops working).
+The recovery key is also what makes the vault survive a lost device, a lost passkey and staff-vouched recovery. A person can make a **new recovery key** from the vault page while it is unlocked. **That does not revoke the old one.** A re-key seals the *same* vault key again under the new recovery key; the vault key and every note envelope are unchanged. Anyone who holds the old printed key and an old copy of the row (a backup or a replica) can still open every note, past and future. The server's current row no longer accepts the old key, which protects only against someone who has no old copy. Destroy the old printed key. Rotating the vault key itself (so an old key opens nothing new) is stage 4 and is not built. The page says this next to the re-key button.
 
 ### Unlocking, and passkey (PRF) support
 

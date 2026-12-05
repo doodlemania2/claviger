@@ -752,5 +752,6 @@
   "js.vault.saveFailed": "Enregistrement impossible : {error}",
   "js.vault.stepUpFailed": "Une vérification récente par passkey est nécessaire, et elle n'a pas abouti.",
   "js.vault.tooLong": "La note dépasse {max} octets.",
-  "js.vault.conflict": "Votre coffre a changé dans un autre onglet ou sur un autre appareil : rien n'a été enregistré. La page a rechargé l'état actuel. Déverrouillez le coffre et réessayez."
+  "js.vault.conflict": "Votre coffre a changé dans un autre onglet ou sur un autre appareil : rien n'a été enregistré. La page a rechargé l'état actuel. Déverrouillez le coffre et réessayez.",
+  "orgs.vault.notes.newKeyNote": "Une nouvelle clé de récupération scelle de nouveau la même clé du coffre ; elle ne change pas la clé qui protège vos notes. Quiconque détient encore l'ancienne clé imprimée et une ancienne copie des données de votre coffre (une sauvegarde ou une réplique) peut ouvrir toutes les notes, passées et futures. Détruisez l'ancienne clé imprimée. La rotation de la clé du coffre elle-même n'existe pas encore."
 }
