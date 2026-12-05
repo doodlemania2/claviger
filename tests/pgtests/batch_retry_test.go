@@ -22,7 +22,7 @@ func (deadlockErr) SQLState() string { return "40P01" }
 func TestBatchRetriesRetryableErrors(t *testing.T) {
 	app := newApp(t)
 	if d := dialect.Of(app.DB()); !d.Retries() || !d.IsRetryable(deadlockErr{}) {
-		t.Skipf("known_gap: %s does not retry a 40P01 transaction (Postgres-only retry, #177)", testEngine(t))
+		t.Skipf("known_gap(%s): the dialect does not retry a 40P01 transaction (Postgres-only retry, #177)", testEngine(t))
 	}
 	seedRecords(t, app)
 	enableBatchAndNoCaseEmail(t, app)
