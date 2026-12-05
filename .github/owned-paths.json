@@ -65,6 +65,7 @@
     "apis/passkeys_page.go",
     "apis/pastoral.go",
     "apis/pastoral_vault.go",
+    "apis/pastoral_vault_page.go",
     "apis/rate_limit_fixed.go",
     "apis/rate_limit_store.go",
     "apis/realtime_replica.go",
