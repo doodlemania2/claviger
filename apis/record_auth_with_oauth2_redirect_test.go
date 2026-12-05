@@ -555,6 +555,10 @@ func forkOAuth2DoneRedirect(s *tests.ApiScenario) {
 	if want == "" {
 		return
 	}
+	if strings.HasSuffix(s.URL, "/oauth2-redirect/confirm") {
+		// relative to /api/oauth2-redirect/confirm: lands on /api/oauth2-done
+		want = "../" + want
+	}
 
 	s.ExpectedStatus = http.StatusTemporaryRedirect
 	if s.Method != http.MethodGet {
