@@ -3,7 +3,9 @@
 // A green exit code from `go test` is not evidence that tests ran: a package
 // filter that matches nothing, a build tag that hides every test, or a suite
 // that skips everything all exit 0. testsran reads the verbose (or -json)
-// output and requires a minimum number of tests to have passed or failed.
+// output and requires a minimum number of tests to have passed or failed in every input
+// file: one empty log (a shard whose -run filter matched nothing) must not be
+// hidden by the other logs' counts.
 //
 // Usage:
 //
@@ -153,7 +155,7 @@ func Verdict(total Counts, min int) []string {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("testsran", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	min := fs.Int("min", 1, "minimum number of passed+failed tests")
+	min := fs.Int("min", 1, "minimum number of passed+failed tests in each file")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -163,6 +165,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	var total Counts
+	var reasons []string
 	for _, path := range fs.Args() {
 		f, err := os.Open(path)
 		if err != nil {
@@ -177,11 +180,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%s: %s\n", path, c)
 		total.Add(c)
+		for _, w := range Verdict(c, *min) {
+			reasons = append(reasons, path+": "+w)
+		}
 	}
 	fmt.Fprintf(stdout, "total: %s\n", total)
 
-	if why := Verdict(total, *min); len(why) > 0 {
-		for _, w := range why {
+	if len(reasons) > 0 {
+		for _, w := range reasons {
 			fmt.Fprintln(stderr, "testsran: FAIL:", w)
 		}
 		return 1

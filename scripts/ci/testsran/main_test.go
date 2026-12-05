@@ -152,8 +152,16 @@ func TestRunExitCodes(t *testing.T) {
 	}
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{good, bad}, &out, &errb); code != 0 {
-		t.Fatalf("totals should satisfy min across files: %d", code)
+	if code := run([]string{good, bad}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "bad.txt: only 0 test(s) ran") {
+		t.Fatalf("min applies per file, an empty log must not hide behind a full one: %d %s", code, errb.String())
+	}
+	if strings.Contains(errb.String(), "good.txt") {
+		t.Fatalf("good file blamed: %s", errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"-min", "0", bad}, &out, &errb); code != 0 {
+		t.Fatalf("-min 0 opts out: %d %s", code, errb.String())
 	}
 	if code := run([]string{bad}, &out, &errb); code != 1 {
 		t.Fatalf("bad: %d", code)
