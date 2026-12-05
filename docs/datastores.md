@@ -295,6 +295,24 @@ The tests that cannot pass on Postgres are listed in `tests/postgres_skip.txt`, 
 
 **The skip list.** `tests/postgres_skip.txt` went from 35 tests at M4 to 16 at M6. Tests that only asserted a SQLite spelling were made engine neutral with two small helpers (`tests.ColumnType` and `tests.NormalizeQuotes`, one line per test); the 16 that remain assert SQLite SQL text, SQLite catalogs or SQLite column defaults (two are SQLite-only watcher tests that never touch Postgres), and each names where the Postgres behavior is covered. The list may only shrink.
 
+### Transaction bodies can run more than once
+
+PostgreSQL aborts a transaction on a deadlock (40P01) or a serialization
+failure (40001), and CockroachDB on a conflicting transaction (40001), and
+expects the client to run it again. `RunInTransaction` (and so every batch
+request) does that, up to 20 attempts, so **a transaction body can run more
+than once** on these engines (and on MySQL after a deadlock). SQLite runs it once.
+
+- Do no outside effect inside a transaction body: no mail, webhook, SMS, call to
+  an external service, rate-limit count or log line you rely on seeing once.
+  Anything that has to happen once goes into an `*AfterSuccess` hook (or
+  `TxInfo().OnComplete`), which runs once, after the commit.
+- The `*AfterError` hooks run once too, for the final outcome only; the error of
+  an attempt that is run again is not reported to them.
+- A single-use credential checked inside the body, such as a captcha token, would
+  fail the second attempt. A batch remembers the captcha checks that passed, so a
+  retry does not send the token to the provider again.
+
 ### For developers
 
 The seam is the `Dialect` interface in `tools/dialect`. Code that has to differ per engine asks `core.DialectOf(app)` (or `dialect.Of(db)` when it holds a builder; a transaction keeps the dialect of its connection). SQLite is the previous behavior moved behind the interface and its SQL text is unchanged. New raw SQL in `core/`, `apis/` or a migration must either work on both engines or go through the dialect. `FORK_SYNC.md` lists the upstream-owned files that call into it.
