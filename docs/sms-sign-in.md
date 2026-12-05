@@ -46,14 +46,14 @@ One `POST /api/collections` call is enough; no create-then-PATCH sequence is nee
 
 ```json
 {
-  "name": "bidjoy_users",
+  "name": "members",
   "type": "auth",
   "fields": [
     { "type": "email", "name": "email", "required": false },
     { "type": "text", "name": "phone" },
     { "type": "bool", "name": "phoneVerified" }
   ],
-  "indexes": ["CREATE UNIQUE INDEX `idx_bidjoy_users_phone` ON `bidjoy_users` (`phone`)"],
+  "indexes": ["CREATE UNIQUE INDEX `idx_members_phone` ON `members` (`phone`)"],
   "passwordAuth": { "enabled": false },
   "smsOtp": {
     "enabled": true,
