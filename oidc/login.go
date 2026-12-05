@@ -62,7 +62,7 @@ func (m *module) pageHeaders(e *core.RequestEvent, page string, b brand) {
 	h.Set("X-Content-Type-Options", "nosniff")
 }
 
-var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
+var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
 <meta charset="utf-8">
@@ -70,7 +70,7 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/oidc/assets/oidc.css">
+<link rel="stylesheet" href="{{assetURL "oidc.css"}}">
 {{if .Brand.AccentURL}}<link rel="stylesheet" href="{{.Brand.AccentURL}}">
 {{end}}{{.Text.A11yHead}}{{if .Script}}{{.Text.DataBlock}}{{end}}</head>
 <body>
@@ -202,10 +202,12 @@ func (m *module) bindPages(se *core.ServeEvent) {
 	})
 
 	asset := func(contentType, body string) func(e *core.RequestEvent) error {
+		hash := apis.AssetHash(body)
+
 		return func(e *core.RequestEvent) error {
 			h := e.Response.Header()
 			h.Set("Content-Type", contentType)
-			h.Set("Cache-Control", "public, max-age=300")
+			h.Set("Cache-Control", apis.AssetCacheControl(e.Request.URL.Query().Get("v"), hash))
 			h.Set("X-Content-Type-Options", "nosniff")
 			_, err := e.Response.Write([]byte(body))
 
@@ -353,7 +355,7 @@ func (m *module) loginPage(e *core.RequestEvent) error {
 
 	return m.render(e, http.StatusOK, pageData{
 		Title: text.T("js.signIn"), Heading: text.T("js.signIn"), Page: "login", RequestID: id,
-		Collection: col.Name, ClientName: client.Name, Brand: m.brandOf(client), Script: mountPath + "/assets/login.js", Text: text,
+		Collection: col.Name, ClientName: client.Name, Brand: m.brandOf(client), Script: assetURL("login.js"), Text: text,
 		LoginHint: req.d.LoginHint,
 	})
 }
@@ -671,7 +673,7 @@ func (m *module) consentPage(e *core.RequestEvent) error {
 
 	d := pageData{
 		Title: text.T("oidc.consent.title"), Heading: text.T("oidc.consent.heading"), Page: "consent", RequestID: id,
-		ClientName: client.Name, Brand: m.brandOf(client), Script: mountPath + "/assets/consent.js", Text: text,
+		ClientName: client.Name, Brand: m.brandOf(client), Script: assetURL("consent.js"), Text: text,
 	}
 
 	if account != nil {
