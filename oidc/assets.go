@@ -285,7 +285,7 @@ async function oauthSignIn(name, label, linkToken) {
 
     const redirectURL = window.location.origin + "/api/oauth2-redirect";
     window.location.assign(provider.authURL.replace(/([?&])state=[^&]*/, "$1state=" + encodeURIComponent(body.state)) + encodeURIComponent(redirectURL));
-    // the page is leaving: the buttons stay disabled
+    // the page is leaving: the buttons stay disabled (see the pageshow handler below)
   } catch (err) {
     buttons.forEach((b) => { b.disabled = false; });
     if (err && err.message === "busy") return fail(t("js.tooMany"));
@@ -299,17 +299,18 @@ function providerLabel(methods, name) {
   return (p && (p.displayName || p.name)) || name;
 }
 
-// back from the provider: "#oauth2=<state>" (nothing else is in the URL)
+// back from the provider: "#oauth2=<state>.<ticket>", or "#oauth2=expired"
 async function oauthReturn(methods) {
-  const m = /^#oauth2=([A-Za-z0-9_]+)$/.exec(window.location.hash);
+  const m = /^#oauth2=(?:(expired)|([A-Za-z0-9_]+)\.([A-Za-z0-9]+))$/.exec(window.location.hash);
   if (!m) return false;
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (m[1]) { fail(t("js.oidc.oauthReturnFailed")); return false; }
 
   const res = await fetch("/api/oauth2-same-window/finish", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state: m[1] }),
+    body: JSON.stringify({ state: m[2], ticket: m[3] }),
   });
   const b = await res.json().catch(() => ({}));
   if (!res.ok || !b.code) {
@@ -322,6 +323,12 @@ async function oauthReturn(methods) {
   const label = providerLabel(methods, b.provider);
   return await oauthComplete(b.provider, label, b.linkToken || "", b.code, b.codeVerifier || "");
 }
+
+// a page restored from the back-forward cache (back from the provider without
+// an answer): the buttons were left disabled when it went to the provider
+window.addEventListener("pageshow", (ev) => {
+  if (ev.persisted) oauthList.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+});
 
 // exchange the provider's code for the Claviger sign-in (or link it to the
 // account of linkToken)
@@ -339,8 +346,11 @@ async function oauthComplete(name, label, linkToken, code, codeVerifier) {
     const linked = (r.status === 200 && r.body.record && r.body.record.id === tokenRecordId(linkToken)) ||
       (r.status === 401 && r.body && r.body.mfaId);
     if (linked) { pendingLink = null; await finishWith(linkToken); return true; }
+    // still signed in: offer the choice again (try to connect, or go on without it)
+    pendingLink = { name, label };
+    askLink(linkToken);
     fail(fmt("js.oidc.linkFailed", { provider: label }));
-    return false;
+    return true;
   }
   if (r.status === 200 && r.body.token) { await finish(r.body.token); return true; }
   if (r.status === 401 && secondFactor(r.body)) return true;

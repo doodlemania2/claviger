@@ -83,16 +83,22 @@ Set it up on the auth collection (Collections, Options, OAuth2) and register
 off or no provider is configured.
 
 How the round trip is protected: before leaving, the page registers the attempt with
-`POST /api/oauth2-same-window/start` (collection, provider, PKCE verifier, the `/oidc/...` path to come back
-to, and the account's token when connecting a provider). The server keeps it in memory for ten minutes under a
-random state starting with `clvsw_`, and ties it to the browser with an HttpOnly, SameSite=Lax cookie
-(`claviger_oauth2_bind`, scoped to `/api/oauth2-same-window`; only its hash is kept). `/api/oauth2-redirect`
-records the provider's answer for that state once (GET, or Apple's `form_post`) and sends the browser back with
-only `#oauth2=<state>`; the code is never in a URL. The page then redeems it once with
-`POST /api/oauth2-same-window/finish`, which needs the same browser's cookie (`other_browser` otherwise) and
-deletes the attempt whatever happens. Any other state (the JS SDK's realtime pop-up flow) is handled as
-before. With several replicas (`CLAVIGER_MULTI_REPLICA`), the provider's answer has to reach the replica that
-started the attempt; otherwise the person is asked to start again.
+`POST /api/oauth2-same-window/start` (JSON only: collection, provider, PKCE verifier, the hosted page to come
+back to, which must be `/oidc/login` or `/oidc/device/verify`, and, when connecting a provider, the account's
+token, which must be a live sign-in of that collection). The server keeps it in memory under a random state
+starting with `clvsw_`, at most 20 live attempts per IP, and ties it to the browser with an HttpOnly,
+SameSite=Lax cookie per attempt (`__Host-claviger_oauth2_<id>` over https; only its hash is kept).
+`/api/oauth2-redirect` records the provider's answer for that state once (GET, or Apple's `form_post`) with a
+fresh one-time ticket, and sends the browser back with `#oauth2=<state>.<ticket>`. The page then redeems it
+once with `POST /api/oauth2-same-window/finish`, which needs both the starting browser's cookie and the
+ticket, and deletes the attempt whatever happens. So the answer only counts in the browser that both started
+the attempt and came back from the provider: someone who starts an attempt and gets another person to sign in
+with its state never sees the ticket. The code is never in the URL of a page (a provider that answers with a
+query string puts it in the `/api/oauth2-redirect` request, as upstream does). An expired or repeated answer
+goes back to the page, which says the sign-in did not complete; an unknown one gets a short page that says to
+start again. Any other state (the JS SDK's realtime pop-up flow) is handled as before. Start, the provider's
+answer and finish must reach the same server process: with several replicas (`CLAVIGER_MULTI_REPLICA`) that
+needs sticky routing, otherwise the person is asked to start again.
 
 
 A provider identity that matches no account, in a collection that does not create accounts, can be connected after a password sign-in. The page also has "Forgot your password?". See [account-pages.md](account-pages.md).
