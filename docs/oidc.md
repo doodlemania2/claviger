@@ -86,12 +86,15 @@ How the round trip is protected: before leaving, the page registers the attempt 
 `POST /api/oauth2-same-window/start` (JSON only: collection, provider, PKCE verifier, the hosted page to come
 back to, which must be `/oidc/login` or `/oidc/device/verify`, and, when connecting a provider, the account's
 token, which must be a live sign-in of that collection). The server keeps it in memory under a random state
-starting with `clvsw_` (at most 20 live attempts per IP; a 21st replaces that IP's oldest unanswered one),
+starting with `clvsw_` (at most 20 live attempts per IP; a 21st replaces that IP's oldest unanswered one if it
+is at least a minute old, and is refused otherwise; behind a proxy, set the trusted proxy headers so that each
+person has their own IP here),
 and ties it to the browser with an HttpOnly, SameSite=Lax cookie per attempt (`__Host-claviger_oauth2b_<id>`
 over https; only its hash is kept). Start and finish take same-origin JSON requests only. `/api/oauth2-redirect`
 records the provider's answer for that state once (GET, or Apple's `form_post`), gives the browser that came
 back a one-time ticket as a second HttpOnly cookie (`__Host-claviger_oauth2t_<id>`, two minutes), and sends it
-back with only `#oauth2=<state>`. The page then redeems the answer once with `POST /api/oauth2-same-window/finish`,
+back with only `#oauth2=<state>`. If a browser ever arrives at finish with the binding but without the ticket
+cookie, the server logs a WARN with `reason=ticket_cookie_missing`. The page then redeems the answer once with `POST /api/oauth2-same-window/finish`,
 which needs both cookies and deletes the attempt whatever happens. So the answer only counts in the browser that
 both started the attempt and came back from the provider: someone who starts an attempt and gets another person
 to sign in with its state never sees the ticket, which stays a cookie in that person's browser and is never in a

@@ -66,6 +66,10 @@ const (
 	oauth2SameWindowAnswerTTL     = 2 * time.Minute
 	oauth2SameWindowMaxFlows      = 10000
 	oauth2SameWindowMaxFlowsPerIP = 20
+
+	// an attempt this young is never evicted to make room (someone at the
+	// provider right now keeps their attempt)
+	oauth2SameWindowMinAgeToEvict = time.Minute
 )
 
 // the hosted pages that run login.js; an attempt can only come back to one of them
@@ -82,6 +86,7 @@ type oauth2SameWindowFlow struct {
 	codeVerifier string
 	returnTo     string
 	linkToken    string
+	created      time.Time
 	expires      time.Time
 
 	// set by /api/oauth2-redirect
@@ -103,9 +108,10 @@ func oauth2SameWindowFlows(app core.App) *oauth2SameWindowStore {
 }
 
 // put stores a new attempt. It drops expired ones first. When this IP already
-// has its share of live attempts, its oldest one that has no answer yet makes
-// room (abandoned attempts, or a shared IP, must not lock anyone out); it
-// refuses only when the whole store is full.
+// has its share of live attempts, its oldest one that has no answer yet and is
+// at least a minute old makes room (abandoned attempts, or a shared IP, must
+// not lock anyone out for long, and nobody can knock out an attempt that is in
+// progress); otherwise it refuses, as it does when the whole store is full.
 func (s *oauth2SameWindowStore) put(state string, f *oauth2SameWindowFlow) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,13 +126,17 @@ func (s *oauth2SameWindowStore) put(state string, f *oauth2SameWindowFlow) bool 
 		}
 		if v.ip == f.ip {
 			perIP++
-			if !v.answered && (oldest == "" || v.expires.Before(s.flows[oldest].expires)) {
+			if !v.answered && now.Sub(v.created) >= oauth2SameWindowMinAgeToEvict &&
+				(oldest == "" || v.created.Before(s.flows[oldest].created)) {
 				oldest = k
 			}
 		}
 	}
 
-	if perIP >= oauth2SameWindowMaxFlowsPerIP && oldest != "" {
+	if perIP >= oauth2SameWindowMaxFlowsPerIP {
+		if oldest == "" {
+			return false
+		}
 		delete(s.flows, oldest)
 	}
 
@@ -347,6 +357,7 @@ func oauth2SameWindowStart(e *core.RequestEvent) error {
 		codeVerifier: body.CodeVerifier,
 		returnTo:     returnTo,
 		linkToken:    body.LinkToken,
+		created:      time.Now(),
 		expires:      time.Now().Add(oauth2SameWindowLifetime),
 	})
 	if !ok {
@@ -427,6 +438,13 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 	}
 
 	// the browser that started the attempt (cookie) and came back from the provider (ticket)
+	if oauth2SameWindowSameHash(f.bindHash, bind) && ticket == "" {
+		// the starting browser, but its ticket cookie did not arrive: a browser
+		// that drops a cookie set on the provider's answer would fail here every
+		// time, so say so distinctly
+		e.App.Logger().Warn("OAuth2 same-window finish without the ticket cookie", "reason", "ticket_cookie_missing",
+			"provider", f.provider, "userIP", e.RealIP(), "userAgent", e.Request.UserAgent())
+	}
 	if !oauth2SameWindowSameHash(f.bindHash, bind) || !oauth2SameWindowSameHash(f.ticketHash, ticket) {
 		return oauth2SameWindowError(e, "other_browser", "The sign-in was started in another browser.")
 	}

@@ -424,24 +424,29 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 	})
 }
 
-func TestOAuth2SameWindowPerIPEviction(t *testing.T) {
+func TestOAuth2SameWindowPerIPCap(t *testing.T) {
 	env := newSameWindowEnv(t)
 	b := newBrowser(t)
 
-	// 20 live attempts per IP: the 21st start evicts the oldest unanswered one
-	// instead of refusing (the 30-a-minute rate limit is not reached here)
+	// 20 live attempts per IP. All of them are under a minute old, so the 21st
+	// is refused rather than knocking out one in progress (the 30-a-minute rate
+	// limit is not reached here)
 	first := env.start(t, b, "")
-	for i := 0; i < 20; i++ {
+	for i := 0; i < 19; i++ {
 		env.start(t, b, "")
 	}
+	if status, out, _ := env.postJSON(t, b, "/api/oauth2-same-window/start", startBody("")); status != http.StatusTooManyRequests {
+		t.Fatalf("21st young attempt: %d %v", status, out)
+	}
 
-	res, err := newBrowser(t).Get(env.srv.URL + "/api/oauth2-redirect?state=" + first + "&code=x")
+	// the first attempt is still live
+	res, err := b.Get(env.srv.URL + "/api/oauth2-redirect?state=" + first + "&code=x")
 	if err != nil {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 400 || res.Header.Get("Location") != "" {
-		t.Fatalf("the oldest attempt should have been evicted: %d %q", res.StatusCode, res.Header.Get("Location"))
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/oidc/login?authRequestID=abc#oauth2="+first {
+		t.Fatalf("the first attempt should be untouched: %d %q", res.StatusCode, res.Header.Get("Location"))
 	}
 }
 
