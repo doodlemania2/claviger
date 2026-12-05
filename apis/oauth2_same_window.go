@@ -489,6 +489,6 @@ var oauth2SameWindowLostTemplate = template.Must(template.New("lost").Parse(`<!d
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>{{.Text.T "js.oidc.oauthReturnFailed"}}</title>
-<link rel="stylesheet" href="/api/account-pages.css"></head>
+<link rel="stylesheet" href="` + accountPagesCSSURL() + `"></head>
 <body><main class="card"><p class="msg err" role="alert">{{.Text.T "js.oidc.oauthLost"}}</p></main></body>
 </html>`))

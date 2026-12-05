@@ -81,7 +81,7 @@ func (m *module) renderChooser(e *core.RequestEvent, v chooserView) error {
 
 	d := extData{
 		Page: "chooser", Title: text.T("oidc.chooser.title"), Heading: text.T("oidc.chooser.heading"), Ref: v.ref, Flow: v.flow,
-		ClientName: v.client.Name, Brand: m.brandOf(v.client), Script: mountPath + "/assets/chooser.js", Other: v.other,
+		ClientName: v.client.Name, Brand: m.brandOf(v.client), Script: assetURL("chooser.js"), Other: v.other,
 		SelectURL: mountPath + "/account/select", SignoutURL: mountPath + "/account/signout", Text: text,
 	}
 
@@ -258,7 +258,7 @@ type extData struct {
 	AccountHTML                                                                     template.HTML
 }
 
-var extTemplate = template.Must(template.New("ext").Parse(`
+var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(`
 {{define "head"}}<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
@@ -267,8 +267,8 @@ var extTemplate = template.Must(template.New("ext").Parse(`
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/oidc/assets/oidc.css">
-<link rel="stylesheet" href="/oidc/assets/chooser.css">
+<link rel="stylesheet" href="{{assetURL "oidc.css"}}">
+<link rel="stylesheet" href="{{assetURL "chooser.css"}}">
 {{if .Brand.AccentURL}}<link rel="stylesheet" href="{{.Brand.AccentURL}}">
 {{end}}{{.Text.A11yHead}}{{if .Script}}{{.Text.DataBlock}}{{end}}</head>
 <body>

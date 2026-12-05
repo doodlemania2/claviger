@@ -53,10 +53,12 @@ func bindAccountPages(app core.App) {
 }
 
 func accountAsset(contentType, body string) func(e *core.RequestEvent) error {
+	hash := AssetHash(body)
+
 	return func(e *core.RequestEvent) error {
 		h := e.Response.Header()
 		h.Set("Content-Type", contentType)
-		h.Set("Cache-Control", "public, max-age=300")
+		h.Set("Cache-Control", AssetCacheControl(e.Request.URL.Query().Get("v"), hash))
 		h.Set("X-Content-Type-Options", "nosniff")
 		_, err := e.Response.Write([]byte(body))
 
@@ -129,7 +131,10 @@ type accountPageData struct {
 	Invalid           bool
 }
 
-var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype html>
+var accountPageTemplate = template.Must(template.New("account").Funcs(template.FuncMap{
+	"accountCSSHash": func() string { return AssetHash(accountPagesCSS) },
+	"accountJSHash":  func() string { return AssetHash(accountPagesJS) },
+}).Parse(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
 <meta charset="utf-8">
@@ -138,7 +143,7 @@ var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype
 <meta name="robots" content="noindex">
 <title>{{.Title}}</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/api/account-pages.css">
+<link rel="stylesheet" href="/api/account-pages.css?v={{accountCSSHash}}">
 {{.Text.DataBlock}}</head>
 <body>
 <main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}">
@@ -159,7 +164,7 @@ var accountPageTemplate = template.Must(template.New("account").Parse(`<!doctype
 </form>
 {{end}}<p id="status" class="msg" role="status" hidden></p>
 </main>
-{{if not .Invalid}}<script type="module" src="/api/account-pages.js"></script>{{end}}
+{{if not .Invalid}}<script type="module" src="/api/account-pages.js?v={{accountJSHash}}"></script>{{end}}
 </body>
 </html>`))
 
