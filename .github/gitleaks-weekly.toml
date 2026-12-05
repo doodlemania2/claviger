@@ -1,0 +1,30 @@
+# Config for the WEEKLY whole-tree gitleaks scan only (security-weekly.yml passes it with --config). The per-PR
+# scan of the commits a change adds uses gitleaks' defaults with no allowlist, so a real secret in a new commit
+# is caught wherever it lands. This file only quiets known non-secrets in the existing tree:
+# upstream's test JWTs (signed with the test data's own keys), fixtures and documented placeholders.
+title = "claviger weekly"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test files, fixtures and walkthrough scenes: tokens and keys made for tests"
+paths = [
+  '''_test\.go$''',
+  '''(^|/)testdata/''',
+  '''^tests/data/''',
+  '''^e2e/''',
+  '''^scripts/test_[^/]+\.sh$''',
+]
+
+[[allowlists]]
+description = "API docs examples in the admin UI and docs (placeholder tokens in sample curl commands)"
+paths = [
+  '''^ui/src/apiPreview/''',
+  '''^ui/dist/assets/''',
+  '''^docs/''',
+]
+
+[[allowlists]]
+description = "Documented placeholders in deploy templates"
+regexes = ['''REPLACE_WITH_[A-Z0-9_]+''']
