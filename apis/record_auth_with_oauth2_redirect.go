@@ -175,11 +175,22 @@ func redirectStatusCode(e *core.RequestEvent) int {
 }
 
 func oauth2FailureRedirect(e *core.RequestEvent) error {
-	return e.Redirect(redirectStatusCode(e), oauth2RedirectFailurePath)
+	return e.Redirect(redirectStatusCode(e), oauth2DonePath(e, oauth2RedirectFailurePath))
 }
 
 func oauth2SuccessRedirect(e *core.RequestEvent) error {
-	return e.Redirect(redirectStatusCode(e), oauth2RedirectSuccessPath)
+	return e.Redirect(redirectStatusCode(e), oauth2DonePath(e, oauth2RedirectSuccessPath))
+}
+
+// oauth2DonePath makes the relative oauth2-done path resolve to /api/oauth2-done
+// from the confirm route too: from /api/oauth2-redirect/confirm a bare
+// "oauth2-done" resolves to /api/oauth2-redirect/oauth2-done, a 404.
+func oauth2DonePath(e *core.RequestEvent, path string) string {
+	if strings.HasSuffix(e.Request.URL.Path, "/oauth2-redirect/confirm") {
+		return "../" + path
+	}
+
+	return path
 }
 
 func oauth2ConfirmationRedirect(e *core.RequestEvent, state string, key string, connectionIP string) error {
