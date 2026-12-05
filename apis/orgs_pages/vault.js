@@ -48,10 +48,29 @@ function working(on) {
 
 // ---- session ----------------------------------------------------------------
 
-function lock(announce) {
+// clearRecoveryKey forgets the recovery key the page showed: the variable and
+// the printed copy and the retyped copy in the DOM.
+function clearRecoveryKey() {
+  delete state.rk;
+  $("rkCode").textContent = "";
+  $("rkRetype").value = "";
+}
+
+// wipe drops everything secret the page holds: the vault key, the recovery key,
+// the opened note texts and the draft. Called on lock, on a conflict and when
+// the page is hidden.
+function wipe() {
   if (state.vk) state.vk.fill(0);
   state.vk = null;
   state.pending = null;
+  clearRecoveryKey();
+  $("noteList").textContent = "";
+  $("noteText").value = "";
+  $("unlockKey").value = "";
+}
+
+function lock(announce) {
+  wipe();
   clearTimeout(state.idle);
   if (state.status && state.status.enrolled) {
     show("unlock");
@@ -66,7 +85,7 @@ function touch() {
 }
 
 function signOut() {
-  if (state.vk) state.vk.fill(0);
+  wipe();
   session.clear();
   location.reload();
 }
@@ -231,6 +250,7 @@ async function finishEnroll() {
     state.status = r.body;
     state.vk = p.vk;
     state.pending = null;
+    clearRecoveryKey();
     say(t("js.vault.enrolled"), "ok");
     await enterNotes();
   } finally {
@@ -396,9 +416,7 @@ async function addPasskeyToVault(makeNew) {
 // loaded (another tab or device). Nothing was written. Drop everything held in
 // memory, read the current state and say so; never retry with the old state.
 async function conflict() {
-  if (state.vk) state.vk.fill(0);
-  state.vk = null;
-  state.pending = null;
+  wipe();
   await load();
   say(t("js.vault.conflict"));
 }
@@ -455,9 +473,11 @@ $("prfAdd2").addEventListener("click", () => addPasskeyToVault(false));
 $("prfNew2").addEventListener("click", () => addPasskeyToVault(true));
 $("rkCancel").addEventListener("click", () => {
   state.pending = null;
+  clearRecoveryKey();
   say("");
   show("notes");
 });
+window.addEventListener("pagehide", wipe);
 root.addEventListener("click", touch);
 root.addEventListener("keydown", touch);
 
