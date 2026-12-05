@@ -485,6 +485,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -495,6 +497,30 @@ jobs:
 
       - name: Committed personal data
         run: go run ./scripts/ci/piiscan -allow .github/pii-allowlist.json -owned .github/owned-paths.json
+
+      # The escape lists only shrink: no new grandfathered offenders, PII allowlist entries or gitleaks ignores.
+      # A sync/ branch of this repo (an upstream merge) is exempt; a fork's branch name never is.
+      - name: Escape lists only shrink
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == sync/* ]]; then
+            echo "sync/ branch of this repository: escape lists not compared."
+            exit 0
+          fi
+          check() { # kind path
+            local base
+            base="$RUNNER_TEMP/base-$(basename "$2")"
+            rm -f "$base"
+            git show "$BASE:$2" > "$base" 2>/dev/null || rm -f "$base"
+            go run ./scripts/ci/shrink -kind "$1" -base "$base" -head "$2"
+          }
+          check grandfather .github/lint-grandfather.json
+          check pii .github/pii-allowlist.json
+          check lines .gitleaksignore
 
   # Secrets, SAST and dependency audit. Secrets and Semgrep look at what the change adds; the weekly full scans
   # are in security-weekly.yml.
