@@ -24,7 +24,19 @@
 <label>Email or username<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username webauthn" required></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">Sign in</button>
+<p id="forgotRow" hidden><button id="forgotBtn" type="button" class="link">Forgot your password?</button></p>
 </form>
+<form id="forgot" hidden>
+<p class="sub">Enter your username or email address. We will send a link to reset your password.</p>
+<label>Your username or email address<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required aria-describedby="status"></label>
+<button type="submit">Send the reset link</button>
+<button id="forgotBack" type="button" class="secondary">Back to sign in</button>
+</form>
+<div id="linkBox" hidden>
+<p id="linkAsk" class="msg"></p>
+<button id="linkYes" type="button"></button>
+<button id="linkNo" type="button" class="secondary">Not now</button>
+</div>
 <div id="ssoBox" hidden>
 <p id="ssoNote" class="msg"></p>
 <button id="ssoBtn" type="button"></button>

@@ -85,7 +85,19 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
 <label>{{.Text.T "js.identityLabel"}}<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username webauthn" required></label>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.signIn"}}</button>
+<p id="forgotRow" hidden><button id="forgotBtn" type="button" class="link">{{.Text.T "js.forgot.link"}}</button></p>
 </form>
+<form id="forgot" hidden>
+<p class="sub">{{.Text.T "js.forgot.lead"}}</p>
+<label>{{.Text.T "js.forgot.identityLabel"}}<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" required aria-describedby="status"></label>
+<button type="submit">{{.Text.T "js.forgot.send"}}</button>
+<button id="forgotBack" type="button" class="secondary">{{.Text.T "js.forgot.back"}}</button>
+</form>
+<div id="linkBox" hidden>
+<p id="linkAsk" class="msg"></p>
+<button id="linkYes" type="button"></button>
+<button id="linkNo" type="button" class="secondary">{{.Text.T "js.oidc.linkSkip"}}</button>
+</div>
 <div id="ssoBox" hidden>
 <p id="ssoNote" class="msg"></p>
 <button id="ssoBtn" type="button"></button>
