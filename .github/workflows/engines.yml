@@ -1,0 +1,178 @@
+name: Engines
+
+# Report-only CI for the other data stores of #106: CockroachDB, MySQL, SQL Server and libSQL.
+# The tagged suite of tests/pgtests (and, for libSQL, samples of the regular suites) runs against a
+# real server of each engine, the way the `postgres` job of test.yml does for PostgreSQL.
+#
+# Report-only on purpose (owner's decision, 2026-12-05): the jobs run on pushes to master and on
+# manual runs, never on pull requests; they are not in ci-ok's `needs`; and every job is
+# continue-on-error, so a failing engine shows up as a red job here but never turns master red.
+# An engine is marked supported in docs/datastores.md only once its job here is green.
+#
+# MariaDB has no job: Claviger refuses it at startup (docs/datastores.md).
+on:
+  push:
+    # Never Dependabot's branches: only master.
+    branches: [master]
+  # Runs CI on purpose on any branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The service container syntax cannot pass arguments to the CockroachDB image, so it is started
+  # with a docker run step.
+  cockroach:
+    name: cockroachdb v25.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      CLAVIGER_TEST_PG_URL: postgresql://root@127.0.0.1:26257/defaultdb?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Start CockroachDB
+        run: |
+          docker run -d --name crdb -p 127.0.0.1:26257:26257 cockroachdb/cockroach:v25.4.21 \
+            start-single-node --insecure --cache=512MiB --max-sql-memory=512MiB
+          for _ in $(seq 60); do
+            docker exec crdb ./cockroach sql --insecure -e 'select 1' >/dev/null 2>&1 && break
+            sleep 2
+          done
+          # DDL takes 25 seconds by default; these settings make it about 2.
+          for q in "SET CLUSTER SETTING jobs.registry.interval.adopt = '1s'" \
+                   "SET CLUSTER SETTING jobs.registry.interval.cancel = '1s'" \
+                   "SET CLUSTER SETTING sql.stats.automatic_collection.enabled = false" \
+                   "ALTER RANGE default CONFIGURE ZONE USING gc.ttlseconds = 5"; do
+            docker exec crdb ./cockroach sql --insecure -e "$q"
+          done
+
+      # -v and the check script: a skipped package (URL unset or unreachable) exits 0 and would
+      # verify nothing. Skips named known_gap(cockroach) are the documented differences.
+      - name: Run the tagged suite on CockroachDB
+        run: |
+          set -o pipefail
+          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          scripts/ci/check_engine_log engine-test.log 350
+
+      - name: migrate-db smoke test
+        run: scripts/test_migrate_db_smoke.sh
+
+  mysql:
+    name: mysql 8.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    services:
+      mysql:
+        image: mysql:8.4.6
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: claviger
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -ptest"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CLAVIGER_TEST_PG_URL: mysql://root:test@127.0.0.1:3306/claviger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run the tagged suite on MySQL
+        run: |
+          set -o pipefail
+          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          scripts/ci/check_engine_log engine-test.log 340
+
+  mssql:
+    name: sql server 2022
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Test_Passw0rd!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Test_Passw0rd! -Q 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      CLAVIGER_TEST_PG_URL: sqlserver://sa:Test_Passw0rd!@127.0.0.1:1433?database=master&encrypt=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run the tagged suite on SQL Server
+        run: |
+          set -o pipefail
+          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          scripts/ci/check_engine_log engine-test.log 340
+
+  # sqld needs arguments after the image name (namespaces on, an admin port), so it is started
+  # with a docker run step. The pure Go Hrana client (tools/libsqlhttp) talks to it over HTTP.
+  libsql:
+    name: libsql (sqld 0.24.33)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      CLAVIGER_TEST_DB: libsql
+      CLAVIGER_TEST_LIBSQL_URL: http://127.0.0.1:18090
+      CLAVIGER_TEST_LIBSQL_ADMIN_URL: http://127.0.0.1:18091
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Start sqld
+        run: |
+          docker run -d --name sqld -p 127.0.0.1:18090:8080 -p 127.0.0.1:18091:8081 \
+            ghcr.io/tursodatabase/libsql-server:v0.24.33 \
+            /bin/sqld --enable-namespaces --admin-listen-addr 0.0.0.0:8081
+          for _ in $(seq 60); do
+            curl -sf http://127.0.0.1:18090/health >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs sqld
+          exit 1
+
+      - name: Run the tagged suite on libSQL
+        run: |
+          set -o pipefail
+          go test -tags postgres,libsql -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
+          scripts/ci/check_engine_log engine-test.log 320
+
+      # Samples of the regular suites (every test app is a namespace forked from a template);
+      # the full suites were not run on libSQL (docs/datastores.md).
+      - name: Run samples of the regular suites on libSQL
+        run: |
+          go test -count=1 ./core -run '^TestRecord|^TestCollection' -timeout 20m
+          go test -count=1 ./apis -run '^TestRecordCrud' -timeout 30m

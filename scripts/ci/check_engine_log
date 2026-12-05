@@ -1,0 +1,38 @@
+#!/bin/sh
+# Checks the log of `go test -v` for an engine job of .github/workflows/engines.yml (#106).
+#
+#   scripts/ci/check_engine_log <log> <least number of passing tests>
+#
+# Fails on a failed test, a panic, a skip that is not a documented known gap (`known_gap`
+# in the test name or in the message printed just before the skip line), and a run that
+# passes fewer tests than the minimum: a green that ran nothing verified nothing.
+set -eu
+
+log="${1:?usage: check_engine_log <log> <min pass>}"
+min="${2:?usage: check_engine_log <log> <min pass>}"
+
+pass=$(grep -c -- '--- PASS' "$log" || true)
+fail=$(grep -c -- '--- FAIL\|^FAIL\|^panic:' "$log" || true)
+echo "passed: $pass (minimum $min), failed: $fail"
+
+echo "known gaps (skipped on purpose):"
+awk '
+  /known_gap\(/ { prev = $0 }
+  /--- SKIP/ {
+    if ($0 ~ /known_gap/ || prev != "") { gap++ } else { print "::error::unexpected skip: " $0; bad++ }
+    prev = ""
+  }
+  /^=== RUN/ { prev = (prev ~ /known_gap\(/ ? prev : "") }
+  END { printf "  %d skips are known gaps\n", gap; exit bad > 0 }
+' "$log" || exit 1
+
+if [ "$fail" -gt 0 ]; then
+  echo "::error::failed tests:"
+  grep -- '--- FAIL\|^FAIL\|^panic:' "$log" | head -50
+  exit 1
+fi
+
+if [ "$pass" -lt "$min" ]; then
+  echo "::error::only $pass tests passed, expected at least $min (the suite ran too little, or was skipped)"
+  exit 1
+fi
