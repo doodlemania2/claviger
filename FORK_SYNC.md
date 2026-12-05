@@ -289,6 +289,7 @@ Fork-only files for #93: `core/session.go`, `core/ban.go`, `migrations/178000060
 | `apis/record_helpers.go` | `checkMFA` rewritten for per-account TOTP enforcement (`core.HasActiveTOTP`, passkey exemption, TOTP required as the second factor for enrolled accounts, zero-duration guard `mfaSessionDuration`); the 401 MFA body is built by `mfaRequiredBody` (adds `"totp": true`) (#90). |
 | `apis/record_auth.go` | One line: `bindTOTPApi(sub)` (#90). |
 | `core/base.go` | One line: `app.registerTOTPHooks()` (#90). |
+| `core/base.go` | Three calls in `registerBaseHooks`, after `app.registerTOTPHooks()`: `app.registerPastoralHooks()` (#86), `app.registerPastoralExpiryHooks()` (#86-5) and `app.registerPastoralVaultHooks()` (#86-6). Re-add all three if upstream rewrites that list; `go test -run Pastoral ./core/ ./apis/` fails without them. |
 | `cmd/superuser.go` | One line: `superuserTOTPDisableCommand` registered (#90). |
 | `core/collection_query_test.go`, `apis/collection_import_test.go`, `apis/collection_test.go` | System collection counts 18 to 19 and `_totps` in the list (#90). Other batch-3 collections add to these counts too. |
 
