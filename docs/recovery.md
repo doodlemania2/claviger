@@ -50,6 +50,10 @@ Issuing with `channel: sms` is refused with a 400, before any code exists, when 
 
 The texts are written in the person's language. Each text sent writes one audit entry, `recovery_sms_sent`, with `meta.kind` (`link` or `notice`), `meta.orgId`, `meta.user` and the channel. It never holds the number, the link or the report token. The number of texts is bounded by the issue limit (5 codes per staff member per hour), since each code sends at most one link text and one notice.
 
+## A person with a pastoral author vault
+
+Recovery removes the person's old passkeys. If the person has an **author vault** (`docs/pastoral-notes.md`, "The author vault"), recovery does not delete or change it: the wrapped vault key stays on the server. But the passkey that unlocked the vault is gone, so the person must unlock it with their **printed recovery key** and then add a passkey again on the vault page. The new passkey cannot open the vault on its own. Staff cannot restore a vault and the recovery code does not reset it: tell the person to find their printed recovery key. A person who recovers and has lost that key too has lost their vault notes for good.
+
 ## Staff checklist
 
 - [ ] The person is in front of me, or on a video call I can trust.
