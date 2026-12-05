@@ -1,6 +1,8 @@
 package apis_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -112,7 +114,7 @@ func (env *sameWindowEnv) start(t *testing.T, c *http.Client, link string) strin
 
 	var bind *http.Cookie
 	for _, ck := range res.Cookies() {
-		if strings.HasPrefix(ck.Name, "claviger_oauth2_") {
+		if strings.HasPrefix(ck.Name, "claviger_oauth2b_") {
 			bind = ck
 		}
 	}
@@ -136,37 +138,47 @@ func (env *sameWindowEnv) answer(t *testing.T, c *http.Client, q url.Values) *ht
 	return res
 }
 
-// the ticket of a "#oauth2=<state>.<ticket>" Location
-func ticketOf(t *testing.T, res *http.Response, state string) string {
+// the answer sends the browser back to its page with only the state, and the
+// ticket as an HttpOnly cookie
+func expectBack(t *testing.T, res *http.Response, state string) {
 	t.Helper()
 
-	loc := res.Header.Get("Location")
-	prefix := "/oidc/login?authRequestID=abc#oauth2=" + state + "."
-	if res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, prefix) {
+	if loc := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || loc != "/oidc/login?authRequestID=abc#oauth2="+state {
 		t.Fatalf("redirect: %d %q", res.StatusCode, loc)
 	}
 
-	ticket := strings.TrimPrefix(loc, prefix)
-	if len(ticket) < 30 {
-		t.Fatalf("redirect: ticket %q", ticket)
+	var ticket *http.Cookie
+	for _, ck := range res.Cookies() {
+		if strings.HasPrefix(ck.Name, "claviger_oauth2t_") {
+			ticket = ck
+		}
 	}
-
-	return ticket
+	if ticket == nil || !ticket.HttpOnly || ticket.SameSite != http.SameSiteLaxMode || len(ticket.Value) < 30 || ticket.MaxAge <= 0 || ticket.MaxAge > 120 {
+		t.Fatalf("redirect: ticket cookie %+v", ticket)
+	}
 }
 
-func (env *sameWindowEnv) finish(t *testing.T, c *http.Client, state, ticket string) (int, map[string]any) {
+func (env *sameWindowEnv) finish(t *testing.T, c *http.Client, state string) (int, map[string]any) {
 	t.Helper()
 
-	status, out, _ := env.postJSON(t, c, "/api/oauth2-same-window/finish", map[string]any{"state": state, "ticket": ticket})
+	status, out, _ := env.postJSON(t, c, "/api/oauth2-same-window/finish", map[string]any{"state": state})
 
 	return status, out
+}
+
+// put a cookie of an attempt into a browser by hand (a forged ticket or binding)
+func (env *sameWindowEnv) plant(t *testing.T, c *http.Client, kind, state, value string) {
+	t.Helper()
+
+	sum := sha256.Sum256([]byte(state))
+	u, _ := url.Parse(env.srv.URL + "/api/oauth2-same-window/finish")
+	c.Jar.SetCookies(u, []*http.Cookie{{Name: "claviger_oauth2" + kind + "_" + hex.EncodeToString(sum[:])[:16], Value: value, Path: "/api/oauth2-same-window"}})
 }
 
 func swCode(out map[string]any) string {
 	b, _ := json.Marshal(out)
 	return string(b)
 }
-
 func TestOAuth2SameWindowStartRefuses(t *testing.T) {
 	env := newSameWindowEnv(t)
 	c := newBrowser(t)
@@ -210,6 +222,20 @@ func TestOAuth2SameWindowStartRefuses(t *testing.T) {
 		t.Errorf("form body: status %d", res.StatusCode)
 	}
 
+	// another site's script (Sec-Fetch-Site: cross-site) cannot start one either
+	raw, _ := json.Marshal(startBody(""))
+	req, _ := http.NewRequest(http.MethodPost, env.srv.URL+"/api/oauth2-same-window/start", strings.NewReader(string(raw)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	res, err = c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 400 {
+		t.Errorf("cross-site script: status %d", res.StatusCode)
+	}
+
 	// the device page is an allowed return
 	b := startBody("")
 	b["returnTo"] = "/oidc/device/verify?ref=x"
@@ -238,70 +264,81 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 		state := env.start(t, b, "")
 
 		res := env.answer(t, b, url.Values{"state": {state}, "code": {"code-1"}})
-		ticket := ticketOf(t, res, state)
+		expectBack(t, res, state)
 		if strings.Contains(res.Header.Get("Location"), "code-1") {
 			t.Fatal("the code must not be in the page URL")
 		}
 
-		// a second answer for the same state is refused (and spends the attempt)
-		again := env.answer(t, newBrowser(t), url.Values{"state": {state}, "code": {"code-2"}})
-		if loc := again.Header.Get("Location"); loc != "/oidc/login?authRequestID=abc#oauth2=expired" {
-			t.Fatalf("second answer: %d %q", again.StatusCode, loc)
-		}
-
-		status, out := env.finish(t, b, state, ticket)
-		if status != 400 {
-			t.Fatalf("finish after a second answer should be refused: %d %v", status, out)
-		}
-	})
-
-	t.Run("one browser, happy path", func(t *testing.T) {
-		b := newBrowser(t)
-		state := env.start(t, b, "")
-		ticket := ticketOf(t, env.answer(t, b, url.Values{"state": {state}, "code": {"code-1"}}), state)
-
-		status, out := env.finish(t, b, state, ticket)
+		status, out := env.finish(t, b, state)
 		if status != 200 || out["code"] != "code-1" || out["codeVerifier"] != "verifier-1" || out["provider"] != "apple" || out["collection"] != "users" {
 			t.Fatalf("finish: %d %v", status, out)
 		}
 
 		// used once
-		if status, out := env.finish(t, b, state, ticket); status != 400 || !strings.Contains(swCode(out), `"invalid"`) {
+		if status, out := env.finish(t, b, state); status != 400 || !strings.Contains(swCode(out), `"invalid"`) {
 			t.Fatalf("second finish: %d %v", status, out)
 		}
 	})
 
-	t.Run("started by one party, answered by another: neither gets the code", func(t *testing.T) {
-		// the attacker starts, and gets the victim to sign in at the provider with that state
-		attacker := newBrowser(t)
-		victim := newBrowser(t)
-		state := env.start(t, attacker, "")
-		ticket := ticketOf(t, env.answer(t, victim, url.Values{"state": {state}, "code": {"victims-code"}}), state)
+	t.Run("a second answer for the same state spends the attempt", func(t *testing.T) {
+		b := newBrowser(t)
+		state := env.start(t, b, "")
+		expectBack(t, env.answer(t, b, url.Values{"state": {state}, "code": {"code-1"}}), state)
 
-		// the attacker has the cookie but not the ticket
-		for _, guess := range []string{"", "x", strings.Repeat("a", 40)} {
-			status, out := env.finish(t, attacker, state, guess)
-			if status != 400 || strings.Contains(swCode(out), "victims-code") {
-				t.Fatalf("attacker without the ticket: %d %v", status, out)
-			}
+		again := env.answer(t, newBrowser(t), url.Values{"state": {state}, "code": {"code-2"}})
+		if loc := again.Header.Get("Location"); loc != "/oidc/login?authRequestID=abc#oauth2=expired" {
+			t.Fatalf("second answer: %d %q", again.StatusCode, loc)
 		}
 
-		// and the attempt is spent, so the victim's own page (ticket, no cookie) gets nothing either
-		status, out := env.finish(t, victim, state, ticket)
-		if status != 400 || strings.Contains(swCode(out), "victims-code") {
-			t.Fatalf("victim: %d %v", status, out)
+		if status, out := env.finish(t, b, state); status != 400 {
+			t.Fatalf("finish after a second answer should be refused: %d %v", status, out)
 		}
 	})
 
-	t.Run("the browser that came back but did not start gets nothing", func(t *testing.T) {
-		attacker := newBrowser(t)
-		victim := newBrowser(t)
-		state := env.start(t, attacker, "")
-		ticket := ticketOf(t, env.answer(t, victim, url.Values{"state": {state}, "code": {"victims-code"}}), state)
+	// the attack: the attacker starts an attempt and gets the victim to sign in
+	// at the provider with its state
+	attackerStarts := func(t *testing.T) (attacker, victim *http.Client, state string) {
+		attacker, victim = newBrowser(t), newBrowser(t)
+		state = env.start(t, attacker, "")
+		expectBack(t, env.answer(t, victim, url.Values{"state": {state}, "code": {"victims-code"}}), state)
+		return attacker, victim, state
+	}
 
-		status, out := env.finish(t, victim, state, ticket)
+	t.Run("started by one party, answered by another: the starter has no ticket", func(t *testing.T) {
+		attacker, _, state := attackerStarts(t)
+
+		status, out := env.finish(t, attacker, state)
 		if status != 400 || !strings.Contains(swCode(out), `"other_browser"`) || strings.Contains(swCode(out), "victims-code") {
-			t.Fatalf("victim without the cookie: %d %v", status, out)
+			t.Fatalf("attacker without a ticket: %d %v", status, out)
+		}
+	})
+
+	t.Run("started by one party, answered by another: a forged ticket fails on a live attempt", func(t *testing.T) {
+		attacker, _, state := attackerStarts(t)
+		env.plant(t, attacker, "t", state, strings.Repeat("a", 40))
+
+		status, out := env.finish(t, attacker, state)
+		if status != 400 || !strings.Contains(swCode(out), `"other_browser"`) || strings.Contains(swCode(out), "victims-code") {
+			t.Fatalf("attacker with a forged ticket: %d %v", status, out)
+		}
+	})
+
+	t.Run("started by one party, answered by another: the answering browser has no binding", func(t *testing.T) {
+		_, victim, state := attackerStarts(t)
+
+		status, out := env.finish(t, victim, state)
+		if status != 400 || !strings.Contains(swCode(out), `"other_browser"`) || strings.Contains(swCode(out), "victims-code") {
+			t.Fatalf("victim without the binding: %d %v", status, out)
+		}
+	})
+
+	t.Run("started by one party, answered by another: a race spends the attempt for both", func(t *testing.T) {
+		attacker, victim, state := attackerStarts(t)
+
+		s1, o1 := env.finish(t, victim, state)
+		s2, o2 := env.finish(t, attacker, state)
+		if s1 != 400 || s2 != 400 || strings.Contains(swCode(o1)+swCode(o2), "victims-code") {
+			t.Fatalf("race: %d %v / %d %v", s1, o1, s2, o2)
 		}
 	})
 
@@ -324,25 +361,25 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 		res.Body.Close()
-		ticket := ticketOf(t, res, state)
+		expectBack(t, res, state)
 
-		status, out := env.finish(t, b, state, ticket)
+		status, out := env.finish(t, b, state)
 		if status != 200 || out["code"] != "apple-code" || out["linkToken"] != link {
 			t.Fatalf("finish: %d %v", status, out)
 		}
 	})
 
-	t.Run("two attempts in one browser keep their own bindings", func(t *testing.T) {
+	t.Run("two attempts in one browser keep their own cookies", func(t *testing.T) {
 		b := newBrowser(t)
 		s1 := env.start(t, b, "")
 		s2 := env.start(t, b, "")
-		t1 := ticketOf(t, env.answer(t, b, url.Values{"state": {s1}, "code": {"c1"}}), s1)
-		t2 := ticketOf(t, env.answer(t, b, url.Values{"state": {s2}, "code": {"c2"}}), s2)
+		expectBack(t, env.answer(t, b, url.Values{"state": {s1}, "code": {"c1"}}), s1)
+		expectBack(t, env.answer(t, b, url.Values{"state": {s2}, "code": {"c2"}}), s2)
 
-		if status, out := env.finish(t, b, s1, t1); status != 200 || out["code"] != "c1" {
+		if status, out := env.finish(t, b, s1); status != 200 || out["code"] != "c1" {
 			t.Fatalf("first: %d %v", status, out)
 		}
-		if status, out := env.finish(t, b, s2, t2); status != 200 || out["code"] != "c2" {
+		if status, out := env.finish(t, b, s2); status != 200 || out["code"] != "c2" {
 			t.Fatalf("second: %d %v", status, out)
 		}
 	})
@@ -350,9 +387,9 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 	t.Run("the provider's error (cancelled at Apple)", func(t *testing.T) {
 		b := newBrowser(t)
 		state := env.start(t, b, "")
-		ticket := ticketOf(t, env.answer(t, b, url.Values{"state": {state}, "error": {"user_cancelled_authorize"}}), state)
+		expectBack(t, env.answer(t, b, url.Values{"state": {state}, "error": {"user_cancelled_authorize"}}), state)
 
-		if status, out := env.finish(t, b, state, ticket); status != 400 || !strings.Contains(swCode(out), `"provider"`) {
+		if status, out := env.finish(t, b, state); status != 400 || !strings.Contains(swCode(out), `"provider"`) {
 			t.Fatalf("finish: %d %v", status, out)
 		}
 	})
@@ -361,7 +398,7 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 		b := newBrowser(t)
 		state := env.start(t, b, "")
 
-		if status, _ := env.finish(t, b, state, "x"); status != 400 {
+		if status, _ := env.finish(t, b, state); status != 400 {
 			t.Fatalf("finish: %d", status)
 		}
 	})
@@ -373,7 +410,8 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 		}
 		body, _ := io.ReadAll(res.Body)
 		res.Body.Close()
-		if res.StatusCode != 400 || res.Header.Get("Location") != "" || !strings.Contains(string(body), "no longer valid") {
+		if res.StatusCode != 400 || res.Header.Get("Location") != "" || !strings.Contains(string(body), "no longer valid") ||
+			res.Header.Get("X-Content-Type-Options") != "nosniff" {
 			t.Fatalf("unknown state: %d %q", res.StatusCode, body)
 		}
 	})
@@ -386,20 +424,39 @@ func TestOAuth2SameWindowFlow(t *testing.T) {
 	})
 }
 
-func TestOAuth2SameWindowPerIPLimit(t *testing.T) {
+func TestOAuth2SameWindowPerIPEviction(t *testing.T) {
 	env := newSameWindowEnv(t)
 	b := newBrowser(t)
 
-	// rate limits are off in the test app's settings, so the live-attempt cap is what stops it
-	got429 := false
-	for i := 0; i < 25; i++ {
-		status, _, _ := env.postJSON(t, b, "/api/oauth2-same-window/start", startBody(""))
-		if status == http.StatusTooManyRequests {
-			got429 = i == 20
-			break
+	// 20 live attempts per IP: the 21st start evicts the oldest unanswered one
+	// instead of refusing (the 30-a-minute rate limit is not reached here)
+	first := env.start(t, b, "")
+	for i := 0; i < 20; i++ {
+		env.start(t, b, "")
+	}
+
+	res, err := newBrowser(t).Get(env.srv.URL + "/api/oauth2-redirect?state=" + first + "&code=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 400 || res.Header.Get("Location") != "" {
+		t.Fatalf("the oldest attempt should have been evicted: %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+}
+
+func TestOAuth2SameWindowHTTPSCookies(t *testing.T) {
+	env := newSameWindowEnv(t)
+	env.app.Settings().Meta.AppURL = "https://sso.example.com"
+
+	_, out, res := env.postJSON(t, newBrowser(t), "/api/oauth2-same-window/start", startBody(""))
+	var bind *http.Cookie
+	for _, ck := range res.Cookies() {
+		if strings.HasPrefix(ck.Name, "__Host-claviger_oauth2b_") {
+			bind = ck
 		}
 	}
-	if !got429 {
-		t.Fatal("expected the 21st live attempt from one IP to be refused")
+	if bind == nil || !bind.Secure || !bind.HttpOnly || bind.Path != "/" || bind.Domain != "" {
+		t.Fatalf("https binding cookie: %+v (%v)", bind, out)
 	}
 }

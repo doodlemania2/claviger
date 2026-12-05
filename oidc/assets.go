@@ -299,9 +299,10 @@ function providerLabel(methods, name) {
   return (p && (p.displayName || p.name)) || name;
 }
 
-// back from the provider: "#oauth2=<state>.<ticket>", or "#oauth2=expired"
+// back from the provider: "#oauth2=<state>", or "#oauth2=expired" (the
+// ticket that proves this browser came back is an HttpOnly cookie)
 async function oauthReturn(methods) {
-  const m = /^#oauth2=(?:(expired)|([A-Za-z0-9_]+)\.([A-Za-z0-9]+))$/.exec(window.location.hash);
+  const m = /^#oauth2=(?:(expired)|([A-Za-z0-9_]+))$/.exec(window.location.hash);
   if (!m) return false;
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
   if (m[1]) { fail(t("js.oidc.oauthReturnFailed")); return false; }
@@ -310,7 +311,7 @@ async function oauthReturn(methods) {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ state: m[2], ticket: m[3] }),
+    body: JSON.stringify({ state: m[2] }),
   });
   const b = await res.json().catch(() => ({}));
   if (!res.ok || !b.code) {

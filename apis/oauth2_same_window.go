@@ -33,19 +33,21 @@ import (
 //     under a random state with the prefix below and binds it to this browser
 //     with an HttpOnly cookie named after the state (only its hash is kept).
 //  2. The browser goes to the provider with that state. /api/oauth2-redirect
-//     sees the prefix, stores the provider's answer on the attempt together
-//     with a fresh one-time ticket, and sends the browser back to the page
-//     (303) with "#oauth2=<state>.<ticket>" in the fragment.
-//  3. finish: the page posts state and ticket; with the starting browser's
-//     cookie it gets the code and verifier once (the attempt is deleted on the
-//     first try), and exchanges them at auth-with-oauth2 as before.
+//     sees the prefix, stores the provider's answer on the attempt with the
+//     hash of a fresh one-time ticket, gives the ticket to the browser that
+//     came back as a second HttpOnly cookie, and sends it back to the page
+//     (303) with only "#oauth2=<state>" in the fragment.
+//  3. finish: the page posts the state; with both cookies (the starting
+//     browser's binding and the returning browser's ticket) it gets the code
+//     and verifier once (the attempt is deleted on the first try), and
+//     exchanges them at auth-with-oauth2 as before.
 //
-// The two secrets travel apart, so the answer only counts in the browser that
-// both started the attempt (cookie) and came back from the provider (ticket).
-// Someone who starts an attempt and gets another person to sign in at the
-// provider with its state has the cookie but never sees the ticket; that
-// person has the ticket but not the cookie. The code is never in the URL of a
-// page (a provider that answers with a query string puts it in the
+// The answer only counts in the browser that both started the attempt and
+// came back from the provider. Someone who starts an attempt and gets another
+// person to sign in at the provider with its state has the binding but never
+// the ticket: it is a cookie in that person's browser, never in a URL, so it
+// cannot be carried on by a redirect either. The code is never in the URL of
+// a page (a provider that answers with a query string puts it in the
 // /api/oauth2-redirect request, as upstream does).
 //
 // Attempts are held in memory: start, the provider's answer and finish must
@@ -100,14 +102,17 @@ func oauth2SameWindowFlows(app core.App) *oauth2SameWindowStore {
 	}).(*oauth2SameWindowStore)
 }
 
-// put stores a new attempt. It drops expired ones first, and refuses when the
-// store, or this IP's share of it, is full.
+// put stores a new attempt. It drops expired ones first. When this IP already
+// has its share of live attempts, its oldest one that has no answer yet makes
+// room (abandoned attempts, or a shared IP, must not lock anyone out); it
+// refuses only when the whole store is full.
 func (s *oauth2SameWindowStore) put(state string, f *oauth2SameWindowFlow) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := time.Now()
 	perIP := 0
+	oldest := ""
 	for k, v := range s.flows {
 		if now.After(v.expires) {
 			delete(s.flows, k)
@@ -115,10 +120,17 @@ func (s *oauth2SameWindowStore) put(state string, f *oauth2SameWindowFlow) bool 
 		}
 		if v.ip == f.ip {
 			perIP++
+			if !v.answered && (oldest == "" || v.expires.Before(s.flows[oldest].expires)) {
+				oldest = k
+			}
 		}
 	}
 
-	if len(s.flows) >= oauth2SameWindowMaxFlows || perIP >= oauth2SameWindowMaxFlowsPerIP {
+	if perIP >= oauth2SameWindowMaxFlowsPerIP && oldest != "" {
+		delete(s.flows, oldest)
+	}
+
+	if len(s.flows) >= oauth2SameWindowMaxFlows {
 		return false
 	}
 
@@ -201,17 +213,29 @@ func oauth2SameWindowSecure(e *core.RequestEvent) bool {
 // attempt, so two tabs (or a start forced from another site) cannot replace
 // each other's binding. Over https it is a __Host- cookie (Secure, Path=/, no
 // Domain), so a sibling subdomain cannot plant one.
-func oauth2SameWindowCookie(e *core.RequestEvent, state string) (name, path string) {
+//
+// kind is "b" for the binding set by start, "t" for the ticket set by the
+// redirect.
+func oauth2SameWindowCookie(e *core.RequestEvent, kind, state string) (name, path string) {
 	suffix := oauth2SameWindowHash(state)[:16]
 	if oauth2SameWindowSecure(e) {
-		return "__Host-claviger_oauth2_" + suffix, "/"
+		return "__Host-claviger_oauth2" + kind + "_" + suffix, "/"
 	}
 
-	return "claviger_oauth2_" + suffix, oauth2SameWindowPath
+	return "claviger_oauth2" + kind + "_" + suffix, oauth2SameWindowPath
 }
 
-func oauth2SameWindowSetCookie(e *core.RequestEvent, state, value string, maxAge int) {
-	name, path := oauth2SameWindowCookie(e, state)
+func oauth2SameWindowCookieValue(e *core.RequestEvent, kind, state string) string {
+	name, _ := oauth2SameWindowCookie(e, kind, state)
+	if c, err := e.Request.Cookie(name); err == nil {
+		return c.Value
+	}
+
+	return ""
+}
+
+func oauth2SameWindowSetCookie(e *core.RequestEvent, kind, state, value string, maxAge int) {
+	name, path := oauth2SameWindowCookie(e, kind, state)
 	e.SetCookie(&http.Cookie{
 		Name:     name,
 		Value:    value,
@@ -223,14 +247,23 @@ func oauth2SameWindowSetCookie(e *core.RequestEvent, state, value string, maxAge
 	})
 }
 
-// a JSON body only: a cross-site form cannot start or finish an attempt
+// a same-origin JSON request only: a cross-site form cannot start or finish an
+// attempt, and neither can another site's script (CORS allows any origin
+// without credentials, which would still spend this IP's share of attempts)
 func oauth2SameWindowJSON(e *core.RequestEvent) bool {
+	if site := e.Request.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		return false
+	}
+
 	mt, _, err := mime.ParseMediaType(e.Request.Header.Get("Content-Type"))
 	return err == nil && mt == "application/json"
 }
 
 // oauth2SameWindowReturnTo accepts only a hosted page that runs login.js
-// ("/oidc/login?..." or "/oidc/device/verify?..."), written plainly.
+// ("/oidc/login?..." or "/oidc/device/verify?..."), written plainly. Percent
+// escapes are refused outright (no dot-segment tricks); the pages' own query
+// values (request ids, refs) are base64url and never need one. If one ever
+// does, allow it here deliberately.
 func oauth2SameWindowReturnTo(raw string) string {
 	if raw == "" || len(raw) > 1000 || strings.ContainsAny(raw, "#\\%\t\r\n ") {
 		return ""
@@ -320,14 +353,14 @@ func oauth2SameWindowStart(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("", nil)
 	}
 
-	oauth2SameWindowSetCookie(e, state, bind, int(oauth2SameWindowLifetime.Seconds()))
+	oauth2SameWindowSetCookie(e, "b", state, bind, int(oauth2SameWindowLifetime.Seconds()))
 
 	return e.JSON(http.StatusOK, map[string]any{"state": state})
 }
 
 // oauth2SameWindowRedirect is the /api/oauth2-redirect branch for a state made
-// by start: it records the answer with a fresh ticket and sends the browser
-// back to its page with state and ticket in the fragment.
+// by start: it records the answer with a fresh ticket, gives the ticket to this
+// browser as a cookie, and sends it back to its page with only the state.
 func oauth2SameWindowRedirect(e *core.RequestEvent, data OAuth2RedirectData) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
 	e.Response.Header().Set("Referrer-Policy", "no-referrer")
@@ -340,6 +373,8 @@ func oauth2SameWindowRedirect(e *core.RequestEvent, data OAuth2RedirectData) err
 	case oauth2SameWindowStale:
 		// back to the page, which says the sign-in did not complete
 		e.App.Logger().Warn("Expired or already answered OAuth2 same-window attempt", "userIP", e.RealIP())
+		oauth2SameWindowSetCookie(e, "b", data.State, "", -1)
+		oauth2SameWindowSetCookie(e, "t", data.State, "", -1)
 		return e.Redirect(http.StatusSeeOther, returnTo+"#oauth2=expired")
 	default:
 		// nothing to go back to (an unknown attempt, or the server restarted)
@@ -354,8 +389,12 @@ func oauth2SameWindowRedirect(e *core.RequestEvent, data OAuth2RedirectData) err
 		}
 	}
 
+	// Lax is enough: a cookie set by a top-level navigation's response is kept,
+	// Apple's cross-site form_post included, and finish is a same-origin request
+	oauth2SameWindowSetCookie(e, "t", data.State, ticket, int(oauth2SameWindowAnswerTTL.Seconds()))
+
 	// 303 also turns Apple's form_post into a GET of the page
-	return e.Redirect(http.StatusSeeOther, returnTo+"#oauth2="+data.State+"."+ticket)
+	return e.Redirect(http.StatusSeeOther, returnTo+"#oauth2="+data.State)
 }
 
 func oauth2SameWindowFinish(e *core.RequestEvent) error {
@@ -366,22 +405,21 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 	}
 
 	body := struct {
-		State  string `json:"state"`
-		Ticket string `json:"ticket"`
+		State string `json:"state"`
 	}{}
-	if err := e.BindBody(&body); err != nil || !strings.HasPrefix(body.State, oauth2SameWindowStatePrefix) || len(body.State) > 100 || len(body.Ticket) > 100 {
+	if err := e.BindBody(&body); err != nil || !strings.HasPrefix(body.State, oauth2SameWindowStatePrefix) || len(body.State) > 100 {
 		return oauth2SameWindowError(e, "invalid", "The sign-in is no longer valid. Start again.")
 	}
 
 	f := oauth2SameWindowFlows(e.App).take(body.State)
 
-	cookieName, _ := oauth2SameWindowCookie(e, body.State)
-	bind := ""
-	if c, err := e.Request.Cookie(cookieName); err == nil {
-		bind = c.Value
-	}
+	bind := oauth2SameWindowCookieValue(e, "b", body.State)
+	ticket := oauth2SameWindowCookieValue(e, "t", body.State)
 	if bind != "" {
-		oauth2SameWindowSetCookie(e, body.State, "", -1)
+		oauth2SameWindowSetCookie(e, "b", body.State, "", -1)
+	}
+	if ticket != "" {
+		oauth2SameWindowSetCookie(e, "t", body.State, "", -1)
 	}
 
 	if f == nil || time.Now().After(f.expires) || !f.answered {
@@ -389,7 +427,7 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 	}
 
 	// the browser that started the attempt (cookie) and came back from the provider (ticket)
-	if !oauth2SameWindowSameHash(f.bindHash, bind) || !oauth2SameWindowSameHash(f.ticketHash, body.Ticket) {
+	if !oauth2SameWindowSameHash(f.bindHash, bind) || !oauth2SameWindowSameHash(f.ticketHash, ticket) {
 		return oauth2SameWindowError(e, "other_browser", "The sign-in was started in another browser.")
 	}
 
@@ -422,6 +460,7 @@ func oauth2SameWindowLostPage(e *core.RequestEvent) error {
 	h := e.Response.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("X-Robots-Tag", "noindex")
+	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	e.Response.WriteHeader(http.StatusBadRequest)
 
