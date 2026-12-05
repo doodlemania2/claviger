@@ -325,7 +325,7 @@ var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(`
 
 // renderExt renders a page of extTemplate with the strict page policy.
 func (m *module) renderExt(e *core.RequestEvent, status int, d extData) error {
-	m.pageHeaders(e, d.Page, d.Brand)
+	m.pageHeaders(e, d.Page, d.Brand, false)
 
 	if d.Text == nil {
 		d.Text = apis.NewPageText(e, "")

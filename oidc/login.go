@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -26,41 +25,6 @@ const pagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-s
 // maxSignInAge is how old the Claviger session may be when it is presented to
 // finish an authorize request: it has to be the sign-in that just happened.
 const maxSignInAge = 15 * time.Minute
-
-// loginCSP is the policy of the sign-in page. Like /passkeys, it opens the
-// domains of the captcha provider (and only those) when a captcha is required
-// for password or passkey sign-in; otherwise it is exactly pagesCSP.
-func loginCSP(cfg core.CaptchaConfig) string {
-	if !cfg.IsRequired(core.CaptchaActionLogin) && !cfg.IsRequired(core.CaptchaActionPasskeyLogin) {
-		return pagesCSP
-	}
-
-	script, frame, connect, style := apis.CaptchaWidgetSources(cfg.Provider)
-	if script == "" {
-		return pagesCSP
-	}
-
-	csp := pagesCSP
-	csp = strings.Replace(csp, "script-src 'self'", "script-src 'self'"+script, 1)
-	csp = strings.Replace(csp, "style-src 'self'", "style-src 'self'"+style, 1)
-	csp = strings.Replace(csp, "connect-src 'self'", "connect-src 'self'"+connect, 1)
-
-	return strings.Replace(csp, "frame-ancestors 'none'", "frame-src"+frame+"; frame-ancestors 'none'", 1)
-}
-
-func (m *module) pageHeaders(e *core.RequestEvent, page string, b brand) {
-	h := e.Response.Header()
-
-	csp := pagesCSP
-	if page == "login" {
-		csp = loginCSP(m.app.Settings().Captcha)
-	}
-
-	h.Set("Content-Security-Policy", withLogoOrigin(csp, b.LogoURL))
-	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("X-Content-Type-Options", "nosniff")
-}
 
 var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
@@ -85,7 +49,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<
 <label>{{.Text.T "js.identityLabel"}}<input name="identity" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username webauthn" required></label>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.signIn"}}</button>
-<p id="forgotRow" hidden><button id="forgotBtn" type="button" class="link">{{.Text.T "js.forgot.link"}}</button></p>
+<p id="forgotRow" hidden><button id="forgotBtn" type="button" class="link">{{.Text.T "js.forgot.link"}}</button></p>{{template "signuprow" .}}
 </form>
 <form id="forgot" hidden>
 <p class="sub">{{.Text.T "js.forgot.lead"}}</p>
@@ -129,7 +93,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<
 <div class="or"><span>{{.Text.T "js.or"}}</span></div>
 <button id="passkey" type="button" class="secondary">{{.Text.T "js.passkeySignIn"}}</button>
 </div>
-<p id="status" class="msg err" role="alert" hidden></p>
+{{template "signup" .}}<p id="status" class="msg err" role="alert" hidden></p>
 {{end}}
 {{if eq .Page "consent"}}
 <p class="sub">{{.Text.HTML "oidc.consent.wantsHtml" (.Text.Args "client" .ClientName "account" .AccountHTML)}}</p>
@@ -158,10 +122,11 @@ type pageData struct {
 	// fork-local (#97): the language of the page; render fills it in when the caller did not
 	Text        *apis.PageText
 	AccountHTML template.HTML
+	SignUp      *signUpView // fork-local (#155): set when the sign-in page offers "Create account"
 }
 
 func (m *module) render(e *core.RequestEvent, status int, d pageData) error {
-	m.pageHeaders(e, d.Page, d.Brand)
+	m.pageHeaders(e, d.Page, d.Brand, d.SignUp != nil)
 
 	if d.Text == nil {
 		d.Text = apis.NewPageText(e, "")
@@ -354,7 +319,7 @@ func (m *module) loginPage(e *core.RequestEvent) error {
 	return m.render(e, http.StatusOK, pageData{
 		Title: text.T("js.signIn"), Heading: text.T("js.signIn"), Page: "login", RequestID: id,
 		Collection: col.Name, ClientName: client.Name, Brand: m.brandOf(client), Script: assetURL("login.js"), Text: text,
-		LoginHint: req.d.LoginHint,
+		LoginHint: req.d.LoginHint, SignUp: m.signUpOf(col),
 	})
 }
 

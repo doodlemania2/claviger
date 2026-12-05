@@ -75,10 +75,18 @@ func TestLoginPageCSPOpensOnlyTheCaptchaProvider(t *testing.T) {
 		t.Fatalf("no captcha required: the policy must stay strict: %s", base)
 	}
 
-	// required only for an action the hosted page never performs: unchanged
+	// required only for an action this page does not perform (the collection takes no sign-ups): unchanged
+	setUsersCreateRule(t, e, nil)
 	requireCaptchaFor(t, e, core.CaptchaActions{SignUp: true})
 	if got := csp(); got != base {
 		t.Fatalf("signup captcha must not change the sign-in page policy:\n%s", got)
+	}
+
+	// with sign-up offered, the page performs it and opens the provider
+	setUsersCreateRule(t, e, strPtr(""))
+	requireCaptchaFor(t, e, core.CaptchaActions{SignUp: true})
+	if !strings.Contains(csp(), "challenges.cloudflare.com") {
+		t.Fatal("a sign-up captcha must open the provider on a page that offers sign-up")
 	}
 
 	requireCaptchaFor(t, e, core.CaptchaActions{Login: true})
