@@ -107,7 +107,7 @@ func TestEveryHostedPageCarriesAccessibleMode(t *testing.T) {
 				t.Errorf("%s: toggle label %q", path, m[1])
 			}
 
-			for _, want := range []string{`href="/a11y/a11y-mode.css"`, `src="/a11y/a11y-mode.js"`, `<main `, `class="skip" href="#app"`, `id="app"`} {
+			for _, want := range []string{`href="/a11y/a11y-mode.css?v=`, `src="/a11y/a11y-mode.js?v=`, `<main `, `class="skip" href="#app"`, `id="app"`} {
 				if !strings.Contains(body, want) {
 					t.Errorf("%s?lang=%s: missing %s", path, lang, want)
 				}

@@ -18,7 +18,7 @@ func TestOAuth2DonePage(t *testing.T) {
 			Method:          http.MethodGet,
 			URL:             "/api/oauth2-done?r=success",
 			ExpectedStatus:  200,
-			ExpectedContent: []string{"You can close this window.", `<script src="/api/oauth2-done.js">`},
+			ExpectedContent: []string{"You can close this window.", `<script src="/api/oauth2-done.js?v=`},
 			ExpectedEvents:  map[string]int{"*": 0},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				csp := res.Header.Get("Content-Security-Policy")

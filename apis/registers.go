@@ -297,7 +297,7 @@ type certificateData struct {
 	Issued, Issuer, IssueId string
 }
 
-var certificateTemplate = template.Must(template.New("certificate").Parse(`<!doctype html>
+var certificateTemplate = template.Must(template.New("certificate").Parse(versionOrgsAssetRefs(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
 <meta charset="utf-8">
@@ -349,7 +349,7 @@ var certificateTemplate = template.Must(template.New("certificate").Parse(`<!doc
 </main>
 </body>
 </html>
-`))
+`)))
 
 func registerCertificate(e *core.RequestEvent) error {
 	if err := registerGate(e); err != nil {

@@ -19,7 +19,7 @@ import (
 // strings from the message catalog and accessible mode. It answers 404 when
 // consents are not available at all.
 
-var consentPagesTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(`
+var consentPagesTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).Parse(versionOrgsAssetRefs(`
 {{define "consentpurposes"}}{{template "head" .}}
 <main class="card wide" id="app" data-page="consentpurposes" data-slug="{{.Slug}}" data-collection="{{.Collection}}">
 <p id="pstatus" class="msg err" role="alert" tabindex="-1" hidden></p>
@@ -70,7 +70,7 @@ var consentPagesTemplates = template.Must(template.Must(orgsPageTemplates.Clone(
 </main>
 <script type="module" src="/orgs/assets/consents.js"></script>
 </body></html>{{end}}
-`))
+`)))
 
 func bindConsentPages(app core.App) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
