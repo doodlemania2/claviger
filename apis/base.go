@@ -74,6 +74,7 @@ func NewRouter(app core.App) (*router.Router[*core.RequestEvent], error) {
 
 	// Inline end-user passkey self-service page
 	bindPasskeysPage(app)
+	bindAccountPages(app)     // fork-local: hosted confirm pages of the auth emails
 	bindOrgsPages(app)        // fork-local (#79b)
 	bindRecoveryPages(app)    // fork-local (#83)
 	bindHouseholdsPages(app)  // fork-local (#80)
