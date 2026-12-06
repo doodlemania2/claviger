@@ -83,6 +83,11 @@ test("Vault page: set up, write a note, and unlock again with the passkey and wi
     const ctx = await browser.newContext({ baseURL: base });
     const page = await ctx.newPage();
     watch(page, problems);
+    // the vault page must never send PRF key material to the server: no register-finish body carries prf results
+    const finishBodies: string[] = [];
+    page.on("request", (req) => {
+        if (req.method() === "POST" && req.url().includes("/register-finish")) finishBodies.push(req.postData() || "");
+    });
     await parkConditionalMediation(page);
     await addAuthenticator(ctx, page, true);
     await registerPasskey(page);
@@ -111,10 +116,22 @@ test("Vault page: set up, write a note, and unlock again with the passkey and wi
     await expect(page.locator("#vstatus")).toContainText("Recovery key checked");
 
     // the passkey slot (PRF)
+    // the existing passkey (made on /passkeys without a prf request) cannot answer PRF: the page says so
+    await page.locator("#prfAdd").click();
+    await expect(page.locator("#vstatus")).toContainText("does not support unlocking with a passkey");
+    // (the passkey slot is optional: #finish stays available, the recovery key alone is enough)
+
     // a passkey made for the purpose asks for PRF at creation, which the virtual authenticator needs before it
     // will answer PRF (the plain /passkeys registration above does not ask, so #prfAdd reports "no PRF")
     await page.locator("#prfNew").click();
     await expect(page.locator("#vstatus")).toContainText("The passkey can now unlock the vault");
+    // the passkey made here went through register-finish, and none of that traffic carried prf results
+    expect(finishBodies.length).toBeGreaterThan(0);
+    for (const body of finishBodies) {
+        const results = JSON.parse(body)?.clientExtensionResults?.prf?.results;
+        expect(results).toBeUndefined();
+        expect(body).not.toMatch(/"first"|"second"/);
+    }
     await page.locator("#finish").click();
     await expect(page.locator("#vstatus")).toContainText("Your vault is ready");
     await expect(page.locator("#notes")).toBeVisible();
