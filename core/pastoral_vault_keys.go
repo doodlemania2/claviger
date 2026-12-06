@@ -235,18 +235,8 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 			return err
 		}
 
-		row.Set("recoveryWrap", in.RecoveryWrap)
-		row.Set("prfWrap", in.PRFWrap)
-		row.Set("prfCredentialId", in.PRFCredentialId)
-
-		if err := txApp.Save(row); err != nil {
-			if created && isVaultKeyUniqueErr(err) {
-				// lost the enroll race: the other writer's row committed first
-				// (PostgreSQL READ COMMITTED lets both pass the read above)
-				return errVaultAlreadyEnrolled()
-			}
-
-			return wrapOrgSaveErr(err)
+		if err := writeVaultSlots(txApp, row, in, created); err != nil {
+			return err
 		}
 
 		return writeVaultAudit(txApp, ctx, row, created)
@@ -256,6 +246,25 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 	}
 
 	return row, created, nil
+}
+
+// writeVaultSlots sets the three slots and saves the row.
+func writeVaultSlots(txApp App, row *Record, in VaultKeyInput, created bool) error {
+	row.Set("recoveryWrap", in.RecoveryWrap)
+	row.Set("prfWrap", in.PRFWrap)
+	row.Set("prfCredentialId", in.PRFCredentialId)
+
+	if err := txApp.Save(row); err != nil {
+		if created && isVaultKeyUniqueErr(err) {
+			// lost the enroll race: the other writer's row committed first
+			// (PostgreSQL READ COMMITTED lets both pass the read above)
+			return errVaultAlreadyEnrolled()
+		}
+
+		return wrapOrgSaveErr(err)
+	}
+
+	return nil
 }
 
 // VaultKeyVersion names the current content of a key row (a hash of its three
