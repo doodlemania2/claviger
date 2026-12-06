@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 )
@@ -24,6 +25,10 @@ func TestRunInTransactionRetryingAfterFuncs(t *testing.T) {
 
 	errRetryable := errors.New("fake retryable")
 	isRetryable := func(err error) bool { return errors.Is(err, errRetryable) }
+
+	prevBackoff := txBackoff
+	txBackoff = func(int) time.Duration { return 0 }
+	defer func() { txBackoff = prevBackoff }()
 
 	run := func(retry bool, failFirst int) (bodyRuns int, callbackErrs []error, err error) {
 		err = app.runInTransactionRetrying(db, retry, isRetryable, func(txApp App) error {
@@ -72,4 +77,58 @@ func TestRunInTransactionRetryingAfterFuncs(t *testing.T) {
 			t.Fatalf("runs=%d callbacks=%d, want %d runs and one error callback", runs, len(cbs), txMaxAttempts)
 		}
 	})
+}
+
+type retryInsertModel struct {
+	BaseModel
+	Name string `db:"name"`
+}
+
+func (m *retryInsertModel) TableName() string { return "retry_insert" }
+
+// A model built outside the body and inserted inside it must be new again on
+// the next attempt, otherwise Save issues an UPDATE that matches no row and the
+// transaction "succeeds" without the row.
+func TestRunInTransactionRetryingRestoresNewState(t *testing.T) {
+	app := NewBaseApp(BaseAppConfig{DataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	defer app.ResetBootstrapState()
+
+	if _, err := app.DB().NewQuery("CREATE TABLE retry_insert (id TEXT PRIMARY KEY, name TEXT)").Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	prevBackoff := txBackoff
+	txBackoff = func(int) time.Duration { return 0 }
+	defer func() { txBackoff = prevBackoff }()
+
+	db := app.NonconcurrentDB().Unwrap().(*dbx.DB)
+	errRetryable := errors.New("fake retryable")
+
+	m := &retryInsertModel{Name: "a"}
+	m.Id = "abc"
+	runs := 0
+	err := app.runInTransactionRetrying(db, true, func(err error) bool { return errors.Is(err, errRetryable) }, func(txApp App) error {
+		runs++
+		if err := txApp.Save(m); err != nil {
+			return err
+		}
+		if runs == 1 {
+			return errRetryable
+		}
+		return nil
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var n int
+	if err := app.DB().NewQuery("SELECT COUNT(*) FROM retry_insert").Row(&n); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 2 || n != 1 {
+		t.Fatalf("runs=%d rows=%d, want 2 runs and exactly 1 row", runs, n)
+	}
 }
