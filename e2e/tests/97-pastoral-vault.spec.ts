@@ -139,6 +139,13 @@ test("Vault page: set up, write a note, and unlock again with the passkey and wi
     await page.getByRole("button", { name: "Open" }).click();
     await expect(page.locator("#noteList pre")).toHaveText(secret);
 
+    // locking empties the opened text and the recovery key from the page
+    await page.locator("#lock").click();
+    await expect(page.locator("#unlock")).toBeVisible();
+    expect(await page.locator("#noteList").innerText()).toBe("");
+    expect(await page.locator("#rkCode").innerText()).toBe("");
+    expect(await page.locator("#noteText").inputValue()).toBe("");
+
     // a fresh page load: locked again, and the recovery key opens it
     await page.reload();
     await expect(page.locator("#unlock")).toBeVisible();

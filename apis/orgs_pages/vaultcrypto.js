@@ -133,8 +133,20 @@ async function slotKey(secret, salt, kind) {
   );
 }
 
+// The AAD fields are joined with "|" and no length prefix, so a field that held
+// a "|" could shift a boundary. Every id is checked first. Record and
+// collection ids are lowercase letters, digits and "_" ("pbc_123..."); a
+// credential id is base64url (it may be empty for the recovery slot).
+const ID_RE = /^[a-z0-9_]{1,64}$/;
+const CRED_RE = /^[A-Za-z0-9_-]{0,2048}$/;
+
+function checkId(value, re) {
+  if (typeof value !== "string" || !re.test(value)) throw new VaultError("badid");
+  return value;
+}
+
 function slotAad(kind, ctx) {
-  return enc.encode([LABEL, "slot", kind, ctx.orgId, ctx.userId, ctx.credentialId || ""].join("|"));
+  return enc.encode([LABEL, "slot", kind, checkId(ctx.orgId, ID_RE), checkId(ctx.userId, ID_RE), checkId(ctx.credentialId || "", CRED_RE)].join("|"));
 }
 
 // wrapVaultKey seals vk under the secret. kind is "recovery" or "prf";
@@ -163,12 +175,16 @@ export async function unwrapVaultKey(wrap, secret, kind, ctx) {
 
 // ---- notes ----------------------------------------------------------------
 
+function noteIds(ctx) {
+  return [checkId(ctx.collectionId, ID_RE), checkId(ctx.noteId, ID_RE), checkId(ctx.keyId, ID_RE)];
+}
+
 function cekAad(ctx) {
-  return enc.encode([LABEL, "cek", ctx.collectionId, ctx.noteId, ctx.keyId].join("|"));
+  return enc.encode([LABEL, "cek", ...noteIds(ctx)].join("|"));
 }
 
 function noteAad(ctx) {
-  return enc.encode([LABEL, "note", ctx.collectionId, ctx.noteId, ctx.keyId].join("|"));
+  return enc.encode([LABEL, "note", ...noteIds(ctx)].join("|"));
 }
 
 async function vaultCryptoKey(vk) {
@@ -239,16 +255,17 @@ export async function prfSupport() {
 }
 
 // prfAssert asks a passkey for its PRF output for this org (one prompt, user
-// verification required). With a credentialId it asks that passkey only. It
+// verification required). With a credentialId it asks that passkey only; else
+// with allowIds (the person's own credential ids) it asks those only. It
 // throws VaultError "noprf" when the passkey returns no PRF result. The
 // challenge is random and never sent anywhere: this is a local unlock, not a
 // sign-in.
-export async function prfAssert(orgId, credentialId) {
+export async function prfAssert(orgId, credentialId, allowIds) {
   const publicKey = {
     challenge: randomBytes(32),
     userVerification: "required",
     timeout: 120000,
-    allowCredentials: credentialId ? [{ type: "public-key", id: b64u.dec(credentialId) }] : [],
+    allowCredentials: (credentialId ? [credentialId] : allowIds || []).map((id) => ({ type: "public-key", id: b64u.dec(id) })),
     extensions: { prf: { eval: { first: enc.encode(LABEL + "|prf|" + orgId) } } },
   };
   const cred = await navigator.credentials.get({ publicKey });

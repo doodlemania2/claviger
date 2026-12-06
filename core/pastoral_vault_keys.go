@@ -50,6 +50,10 @@ type VaultStatus struct {
 	PRFCredentialId      string
 	PRFCredentialPresent bool
 	Version              string
+	// CredentialIds are the caller's own passkeys' credential ids, so the page
+	// can ask only those for the PRF output (a passkey of another account
+	// would open nothing and confuse the setup).
+	CredentialIds []string
 }
 
 // FindVaultKey returns the vault key row of the person in the org, or nil.
@@ -97,6 +101,8 @@ func PastoralVaultStatus(app App, auth *Record, orgRef string) (*VaultStatus, er
 	st := &VaultStatus{Org: org.Id, Enabled: PastoralVaultEnabled(org)}
 	st.Collection, st.CollectionId = vaultNotesCollection(app)
 
+	st.CredentialIds = ownCredentialIds(app, auth.Id)
+
 	if row == nil {
 		return st, nil
 	}
@@ -115,6 +121,24 @@ func PastoralVaultStatus(app App, auth *Record, orgRef string) (*VaultStatus, er
 	}
 
 	return st, nil
+}
+
+// ownCredentialIds returns the credential ids (base64url) of the person's passkeys.
+func ownCredentialIds(app App, userId string) []string {
+	ids := []string{}
+
+	rows, err := app.FindAllRecords(CollectionNameWebAuthnCredentials, dbx.HashExp{"recordRef": userId})
+	if err != nil {
+		return ids
+	}
+
+	for _, r := range rows {
+		if id := r.GetString("credentialId"); id != "" {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids
 }
 
 // vaultNotesCollection names the pastoral collection that can hold vault

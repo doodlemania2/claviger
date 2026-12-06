@@ -753,5 +753,6 @@
   "js.vault.stepUpFailed": "Kailangan ng kamakailang pagsusuri ng passkey, at hindi ito natapos.",
   "js.vault.tooLong": "Mas mahaba sa {max} bytes ang tala.",
   "js.vault.conflict": "Nagbago ang iyong vault sa ibang tab o ibang device, kaya walang na-save. Nai-reload na ng page ang kasalukuyang estado. I-unlock ang vault at subukang muli.",
-  "orgs.vault.notes.newKeyNote": "Ang bagong recovery key ay muling nagse-seal sa parehong vault key; hindi nito pinapalitan ang key na nagpoprotekta sa iyong mga tala. Ang sinumang may hawak pa ng lumang naka-print na key at lumang kopya ng data ng iyong vault (backup o replica) ay makakapagbukas ng lahat ng tala, luma at bago. Sirain ang lumang naka-print na key. Wala pa ang pag-rotate ng mismong vault key."
+  "orgs.vault.notes.newKeyNote": "Ang bagong recovery key ay muling nagse-seal sa parehong vault key; hindi nito pinapalitan ang key na nagpoprotekta sa iyong mga tala. Ang sinumang may hawak pa ng lumang naka-print na key at lumang kopya ng data ng iyong vault (backup o replica) ay makakapagbukas ng lahat ng tala, luma at bago. Sirain ang lumang naka-print na key. Wala pa ang pag-rotate ng mismong vault key.",
+  "js.vault.prfForeign": "Ang passkey na iyon ay hindi sa iyong account. Pumili ng passkey na ginawa mo para sa account na ito, o gamitin ang recovery key."
 }

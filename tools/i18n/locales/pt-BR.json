@@ -753,5 +753,6 @@
   "js.vault.stepUpFailed": "É preciso uma verificação recente com a chave de acesso, e ela não foi concluída.",
   "js.vault.tooLong": "A nota é maior que {max} bytes.",
   "js.vault.conflict": "Seu cofre mudou em outra aba ou em outro dispositivo, então nada foi salvo. A página recarregou o estado atual. Desbloqueie o cofre e tente de novo.",
-  "orgs.vault.notes.newKeyNote": "Uma nova chave de recuperação sela novamente a mesma chave do cofre; ela não troca a chave que protege suas notas. Quem ainda tiver a chave impressa antiga e uma cópia antiga dos dados do seu cofre (um backup ou uma réplica) pode abrir todas as notas, passadas e futuras. Destrua a chave impressa antiga. A rotação da própria chave do cofre ainda não existe."
+  "orgs.vault.notes.newKeyNote": "Uma nova chave de recuperação sela novamente a mesma chave do cofre; ela não troca a chave que protege suas notas. Quem ainda tiver a chave impressa antiga e uma cópia antiga dos dados do seu cofre (um backup ou uma réplica) pode abrir todas as notas, passadas e futuras. Destrua a chave impressa antiga. A rotação da própria chave do cofre ainda não existe.",
+  "js.vault.prfForeign": "Essa passkey não pertence à sua conta. Escolha uma passkey criada para esta conta ou use a chave de recuperação."
 }

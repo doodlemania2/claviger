@@ -468,6 +468,11 @@ func TestPastoralVaultWriteIsCompareAndSwap(t *testing.T) {
 		t.Fatalf("enroll: %d %v", s, first)
 	}
 
+	// the status lists the caller's own passkey ids (none here), for the PRF prompt
+	if ids, ok := first["credentialIds"].([]any); !ok || len(ids) != 0 {
+		t.Fatalf("credentialIds: %v", first["credentialIds"])
+	}
+
 	row := core.FindVaultKey(env.app, orgP1, orgUserID("dave"))
 	before := row.GetString("recoveryWrap")
 

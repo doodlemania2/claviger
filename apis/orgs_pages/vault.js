@@ -134,6 +134,7 @@ async function detectPrf() {
 
 function prfProblem(e) {
   if (e && e.code === "noprf") say(t("js.vault.prfNoSupport"));
+  else if (e && e.code === "foreign") say(t("js.vault.prfForeign"));
   else if (e && e.name === "NotAllowedError") say(t("js.vault.prfCancelled"));
   else say(t("js.vault.prfFailed", { error: (e && e.message) || "" }));
 }
@@ -161,7 +162,13 @@ async function registerPrfPasskey() {
 async function prfSlot(vk, makeNew) {
   let credentialId = "";
   if (makeNew) credentialId = await registerPrfPasskey();
-  const got = await vc.prfAssert(state.status.org, credentialId || "");
+  const own = state.status.credentialIds || [];
+  const got = await vc.prfAssert(state.status.org, credentialId || "", own);
+  // a passkey of another account would give an output that opens nothing of ours
+  if (!credentialId && !own.includes(got.credentialId)) {
+    got.output.fill(0);
+    throw Object.assign(new Error("foreign"), { code: "foreign" });
+  }
   const wrap = await vc.wrapVaultKey(vk, got.output, "prf", ctx({ credentialId: got.credentialId }));
   got.output.fill(0);
   return { prfWrap: wrap, prfCredentialId: got.credentialId };

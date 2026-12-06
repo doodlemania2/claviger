@@ -752,5 +752,6 @@
   "js.vault.stepUpFailed": "A recent passkey check is needed, and it did not complete.",
   "js.vault.tooLong": "The note is longer than {max} bytes.",
   "js.vault.conflict": "Your vault changed in another tab or on another device, so nothing was saved. The page has reloaded the current state. Unlock the vault and try again.",
-  "orgs.vault.notes.newKeyNote": "A new recovery key seals the same vault key again. It does not change the key that protects your notes. Anyone who still holds the old printed key and an old copy of your vault data (a backup or a replica) can open every note, past and future. Destroy the old printed key. Rotating the vault key itself is not built yet."
+  "orgs.vault.notes.newKeyNote": "A new recovery key seals the same vault key again. It does not change the key that protects your notes. Anyone who still holds the old printed key and an old copy of your vault data (a backup or a replica) can open every note, past and future. Destroy the old printed key. Rotating the vault key itself is not built yet.",
+  "js.vault.prfForeign": "That passkey does not belong to your account. Choose a passkey you made for this account, or use the recovery key."
 }

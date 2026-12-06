@@ -30,6 +30,7 @@ func vaultStatusJSON(st *core.VaultStatus) map[string]any {
 		"recoveryWrap": st.RecoveryWrap, "prfWrap": st.PRFWrap, "prfCredentialId": st.PRFCredentialId,
 		// false after staff-vouched recovery removed the passkey: unlock with the recovery key, then add a passkey again
 		"prfCredentialPresent": st.PRFCredentialPresent,
+		"credentialIds":        st.CredentialIds,
 		"plaintextMax":         core.VaultPlaintextMax,
 	}
 }
