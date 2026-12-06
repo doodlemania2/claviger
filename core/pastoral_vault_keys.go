@@ -229,6 +229,8 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 			row = NewRecord(col)
 			row.Set("org", org.Id)
 			row.Set("user", auth.Id)
+		} else if err := claimVaultRow(txApp, row); err != nil {
+			return err
 		}
 
 		row.Set("recoveryWrap", in.RecoveryWrap)
@@ -303,4 +305,29 @@ func writeVaultAudit(app App, ctx context.Context, row *Record, created bool) er
 	applyAuditContext(ctx, entry)
 
 	return WriteAuditEntry(app, ctx, entry, nil)
+}
+
+// claimVaultRow takes the row lock with a no-op UPDATE that matches only the
+// slots read above. Under PostgreSQL READ COMMITTED a concurrent replace that
+// committed in between makes the WHERE fail on re-check (0 rows), so the
+// second writer gets a 409 instead of overwriting; on SQLite the transaction
+// already serializes writers and the UPDATE matches 1 row.
+func claimVaultRow(txApp App, row *Record) error {
+	res, err := txApp.NonconcurrentDB().Update(row.Collection().Name,
+		dbx.Params{"recoveryWrap": row.GetString("recoveryWrap")},
+		dbx.HashExp{
+			"id":              row.Id,
+			"recoveryWrap":    row.GetString("recoveryWrap"),
+			"prfWrap":         row.GetString("prfWrap"),
+			"prfCredentialId": row.GetString("prfCredentialId"),
+		}).Execute()
+	if err != nil {
+		return err
+	}
+
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return orgErr(409, "The vault changed since this page loaded. Reload the page.")
+	}
+
+	return nil
 }
