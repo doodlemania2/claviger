@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 )
 
 // Fork-local (Claviger #86, 86-6 stage 2): the wrapped vault keys.
@@ -233,12 +235,8 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 			return err
 		}
 
-		row.Set("recoveryWrap", in.RecoveryWrap)
-		row.Set("prfWrap", in.PRFWrap)
-		row.Set("prfCredentialId", in.PRFCredentialId)
-
-		if err := txApp.Save(row); err != nil {
-			return wrapOrgSaveErr(err)
+		if err := writeVaultSlots(txApp, row, in, created); err != nil {
+			return err
 		}
 
 		return writeVaultAudit(txApp, ctx, row, created)
@@ -248,6 +246,25 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 	}
 
 	return row, created, nil
+}
+
+// writeVaultSlots sets the three slots and saves the row.
+func writeVaultSlots(txApp App, row *Record, in VaultKeyInput, created bool) error {
+	row.Set("recoveryWrap", in.RecoveryWrap)
+	row.Set("prfWrap", in.PRFWrap)
+	row.Set("prfCredentialId", in.PRFCredentialId)
+
+	if err := txApp.Save(row); err != nil {
+		if created && isVaultKeyUniqueErr(err) {
+			// lost the enroll race: the other writer's row committed first
+			// (PostgreSQL READ COMMITTED lets both pass the read above)
+			return errVaultAlreadyEnrolled()
+		}
+
+		return wrapOrgSaveErr(err)
+	}
+
+	return nil
 }
 
 // VaultKeyVersion names the current content of a key row (a hash of its three
@@ -261,6 +278,30 @@ func VaultKeyVersion(row *Record) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func errVaultAlreadyEnrolled() error {
+	return orgErr(409, "A vault is already set up for you in this org. Reload the page and unlock it.")
+}
+
+// isVaultKeyUniqueErr reports a violation of the unique (org, user) index. The
+// record save normalizes every dialect's unique error into per-field
+// validation errors (core/validators), so it is recognized by the code on the
+// index's own columns.
+func isVaultKeyUniqueErr(err error) bool {
+	var errs validation.Errors
+	if !errors.As(err, &errs) {
+		return false
+	}
+
+	for _, name := range []string{"org", "user"} {
+		var ve validation.Error
+		if e, ok := errs[name]; ok && errors.As(e, &ve) && ve.Code() == "validation_not_unique" {
+			return true
+		}
+	}
+
+	return false
+}
+
 // checkVaultExpect makes the write a compare-and-swap. An enroll (expect
 // empty) needs that no row exists; a replace needs the row to still have the
 // version the caller saw. Anything else is a 409, and nothing is written: a
@@ -271,7 +312,7 @@ func checkVaultExpect(row *Record, expect string) error {
 	case row == nil && expect == "":
 		return nil
 	case row != nil && expect == "":
-		return orgErr(409, "A vault is already set up for you in this org. Reload the page and unlock it.")
+		return errVaultAlreadyEnrolled()
 	case row == nil:
 		return orgErr(409, "The vault changed since this page loaded. Reload the page.")
 	case subtle.ConstantTimeCompare([]byte(VaultKeyVersion(row)), []byte(expect)) != 1:
@@ -307,14 +348,21 @@ func writeVaultAudit(app App, ctx context.Context, row *Record, created bool) er
 	return WriteAuditEntry(app, ctx, entry, nil)
 }
 
-// claimVaultRow takes the row lock with a no-op UPDATE that matches only the
-// slots read above. Under PostgreSQL READ COMMITTED a concurrent replace that
+// claimVaultRow takes the row lock with an UPDATE that matches only the slots
+// read above. Under PostgreSQL READ COMMITTED a concurrent replace that
 // committed in between makes the WHERE fail on re-check (0 rows), so the
 // second writer gets a 409 instead of overwriting; on SQLite the transaction
 // already serializes writers and the UPDATE matches 1 row.
+//
+// The UPDATE must really change the row: MySQL (no CLIENT_FOUND_ROWS here)
+// reports 0 affected rows for an UPDATE that sets a column to its current
+// value, which would 409 every replace. recoveryWrap is a required slot that
+// is never empty, so blanking it always changes the row on every dialect; the
+// Save that follows in the same transaction writes the new wrap, and a failure
+// rolls the blank back.
 func claimVaultRow(txApp App, row *Record) error {
 	res, err := txApp.NonconcurrentDB().Update(row.Collection().Name,
-		dbx.Params{"recoveryWrap": row.GetString("recoveryWrap")},
+		dbx.Params{"recoveryWrap": ""},
 		dbx.HashExp{
 			"id":              row.Id,
 			"recoveryWrap":    row.GetString("recoveryWrap"),

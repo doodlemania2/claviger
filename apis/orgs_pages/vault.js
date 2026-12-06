@@ -62,6 +62,7 @@ function clearRecoveryKey() {
 function wipe() {
   if (state.vk) state.vk.fill(0);
   state.vk = null;
+  if (state.pending && state.pending.vk) state.pending.vk.fill(0);
   state.pending = null;
   clearRecoveryKey();
   $("noteList").textContent = "";
@@ -285,6 +286,7 @@ async function unlockWithPasskey() {
     await enterNotes();
   } catch (e) {
     if (e && e.code === "decrypt") say(t("js.vault.prfWrongKey"));
+    else if (e && e.code === "badid") say(t("js.vault.badId"));
     else prfProblem(e);
   } finally {
     working(false);
@@ -304,9 +306,11 @@ async function unlockWithRecovery(ev) {
     try {
       state.vk = await vc.unwrapVaultKey(state.status.recoveryWrap, key, "recovery", ctx());
     } catch (e) {
-      return say(t("js.vault.recoveryWrong"));
+      key.fill(0);
+      return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
     }
     key.fill(0);
+    $("unlockKey").value = "";
     await enterNotes();
   } finally {
     working(false);
@@ -484,7 +488,12 @@ $("rkCancel").addEventListener("click", () => {
   say("");
   show("notes");
 });
-window.addEventListener("pagehide", wipe);
+// pagehide must also change what is shown: after a back-forward cache restore the
+// page is not reloaded, so a visible notes screen would have no key left.
+window.addEventListener("pagehide", () => {
+  lock(false);
+  if (state.status && !state.status.enrolled) startEnroll(false);
+});
 root.addEventListener("click", touch);
 root.addEventListener("keydown", touch);
 

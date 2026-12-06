@@ -135,9 +135,10 @@ async function slotKey(secret, salt, kind) {
 
 // The AAD fields are joined with "|" and no length prefix, so a field that held
 // a "|" could shift a boundary. Every id is checked first. Record and
-// collection ids are lowercase letters, digits and "_" ("pbc_123..."); a
-// credential id is base64url (it may be empty for the recovery slot).
-const ID_RE = /^[a-z0-9_]{1,64}$/;
+// collection ids are letters, digits, "_" and "-" (a custom id pattern may use
+// capitals); "|" stays out. A credential id is base64url (it may be empty for
+// the recovery slot).
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const CRED_RE = /^[A-Za-z0-9_-]{0,2048}$/;
 
 function checkId(value, re) {
