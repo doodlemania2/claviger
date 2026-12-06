@@ -2,6 +2,7 @@ package apis_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestOrgsAssetURLIsVersionedAndRefusesUnknownNames(t *testing.T) {
 	}
 
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "unknown asset") {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "unknown asset") {
 			t.Fatalf("an unknown asset is a programming error: %v", r)
 		}
 	}()

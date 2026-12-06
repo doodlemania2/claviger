@@ -60,8 +60,17 @@ func TestSealedNoteReadsAreAuditedAsFetched(t *testing.T) {
 	vaultMust(t, err)
 	vaultMust(t, core.AuditSealedNoteReads(w.app, w.requestAs(super), w.notes, []*core.Record{vn}))
 
-	if rows = w.audit(core.AuditActionRead); len(rows) != 2 || !strings.Contains(toJSON(t, rows[1].Get("meta")), `"superuser":true`) {
-		t.Fatalf("superuser entry: %v", rows)
+	rows = w.audit(core.AuditActionRead)
+
+	supers := 0
+	for _, r := range rows {
+		if strings.Contains(toJSON(t, r.Get("meta")), `"superuser":true`) {
+			supers++
+		}
+	}
+
+	if len(rows) != 2 || supers != 1 {
+		t.Fatalf("one superuser entry: %v", rows)
 	}
 }
 

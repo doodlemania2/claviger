@@ -1,23 +1,38 @@
 package core_test
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+
 	"github.com/doodlemania2/claviger/core"
 )
 
-// wantFieldErr expects a validation error that names the field; why labels the case.
-func wantFieldErr(t *testing.T, err error, field, why string) {
+// wantFieldErr expects a validation error keyed on exactly this field, with
+// exactly this code; why labels the case.
+func wantFieldErr(t *testing.T, err error, field, code, why string) {
 	t.Helper()
 
 	if err == nil {
 		t.Fatalf("%s: expected an error on %s", why, field)
 	}
 
-	if !strings.Contains(err.Error(), field) {
-		t.Fatalf("%s: the error must name %s: %v", why, field, err)
+	var ve validation.Errors
+	if !errors.As(err, &ve) {
+		t.Fatalf("%s: expected validation errors, got %T: %v", why, err, err)
+	}
+
+	fe, ok := ve[field]
+	if !ok {
+		t.Fatalf("%s: the error must be keyed on %s: %v", why, field, err)
+	}
+
+	coded, ok := fe.(validation.Error)
+	if !ok || coded.Code() != code {
+		t.Fatalf("%s: want code %s on %s, got %v", why, code, field, fe)
 	}
 }
 
@@ -67,13 +82,13 @@ func TestVaultNoteIsAlwaysSealedAndCiphertextOnly(t *testing.T) {
 	}
 
 	// the server refuses everything that is not a clv1 envelope for this key
-	for name, body := range map[string]string{
-		"plain text":  "the family is struggling and asked for prayer",
-		"wrong key":   vaultEnv("zzzzzzzzzzzzzzz"),
-		"bad version": strings.Replace(vaultEnv(row.Id), "clv1", "clv2", 1),
+	for name, c := range map[string]struct{ body, code string }{
+		"plain text":  {"the family is struggling and asked for prayer", "validation_vault_body"},
+		"wrong key":   {vaultEnv("zzzzzzzzzzzzzzz"), "validation_vault_key"},
+		"bad version": {strings.Replace(vaultEnv(row.Id), "clv1", "clv2", 1), "validation_vault_body"},
 	} {
-		_, err := w.tryNote(body, nil)
-		wantFieldErr(t, err, "body", name)
+		_, err := w.tryNote(c.body, nil)
+		wantFieldErr(t, err, "body", c.code, name)
 	}
 
 	// an ordinary note is not touched by any of it
@@ -88,7 +103,7 @@ func TestVaultNoteNeedsAnEnrolledAuthorInAnOptedInOrg(t *testing.T) {
 
 	// no key row yet
 	_, err := w.tryNote(vaultEnv("abcdefghijklmno"), nil)
-	wantFieldErr(t, err, "body", "no key")
+	wantFieldErr(t, err, "body", "validation_vault_no_key", "no key")
 
 	row := w.enroll()
 
@@ -97,17 +112,17 @@ func TestVaultNoteNeedsAnEnrolledAuthorInAnOptedInOrg(t *testing.T) {
 	vaultMust(t, err)
 
 	_, err = w.tryNote(vaultEnv(row.Id), map[string]any{"author": w.holder.Id})
-	wantFieldErr(t, err, "body", "not the author's key")
+	wantFieldErr(t, err, "body", "validation_vault_key", "not the author's key")
 
 	// a visibility that is neither private nor sealed
 	_, err = w.tryNote(vaultEnv(row.Id), map[string]any{"visibility": core.PastoralVisibilityClergy})
-	wantFieldErr(t, err, "vault", "level")
+	wantFieldErr(t, err, "vault", "validation_vault_level", "level")
 
 	// the org turned the vault off
 	w.setVault(false)
 
 	_, err = w.tryNote(vaultEnv(row.Id), nil)
-	wantFieldErr(t, err, "vault", "disabled")
+	wantFieldErr(t, err, "vault", "validation_vault_disabled", "disabled")
 }
 
 func TestVaultNoteImmutableFlagAndVisibility(t *testing.T) {
@@ -127,23 +142,23 @@ func TestVaultNoteImmutableFlagAndVisibility(t *testing.T) {
 	r := reload(vn.Id)
 	r.Set("vault", false)
 	r.Set("body", "now plain")
-	wantFieldErr(t, w.app.Save(r), "vault", "immutable")
+	wantFieldErr(t, w.app.Save(r), "vault", "validation_vault_immutable", "immutable")
 
 	// into the vault
 	r = reload(plain.Id)
 	r.Set("vault", true)
 	r.Set("body", vaultEnv(row.Id))
-	wantFieldErr(t, w.app.Save(r), "vault", "immutable")
+	wantFieldErr(t, w.app.Save(r), "vault", "validation_vault_immutable", "immutable")
 
 	// a wider visibility
 	r = reload(vn.Id)
 	r.Set("visibility", core.PastoralVisibilityClergy)
-	wantFieldErr(t, w.app.Save(r), "visibility", "keeps")
+	wantFieldErr(t, w.app.Save(r), "visibility", "validation_vault_visibility", "keeps")
 
 	// a plaintext edit
 	r = reload(vn.Id)
 	r.Set("body", "plain edit")
-	wantFieldErr(t, w.app.Save(r), "body", "plain")
+	wantFieldErr(t, w.app.Save(r), "body", "validation_vault_body", "plain")
 
 	// unsealing is silently undone
 	r = reload(vn.Id)
@@ -156,8 +171,13 @@ func TestVaultNoteImmutableFlagAndVisibility(t *testing.T) {
 
 	// a new envelope is an ordinary edit
 	r = reload(vn.Id)
-	r.Set("body", vaultEnv(row.Id))
+	next := vaultEnv(row.Id)
+	r.Set("body", next)
 	vaultMust(t, w.app.Save(r))
+
+	if got := reload(vn.Id).GetString("body"); got != next {
+		t.Fatalf("the new envelope is stored: %q", got)
+	}
 }
 
 func TestVaultNoteSurvivesTheLossOfTheKeyRow(t *testing.T) {
@@ -183,11 +203,11 @@ func TestVaultNoteSurvivesTheLossOfTheKeyRow(t *testing.T) {
 	// a new body, a new author or a new org needs the key row again
 	r = reload()
 	r.Set("body", vaultEnv(row.Id))
-	wantFieldErr(t, w.app.Save(r), "body", "no key")
+	wantFieldErr(t, w.app.Save(r), "body", "validation_vault_no_key", "no key")
 
 	r = reload()
 	r.Set("author", w.holder.Id)
-	wantFieldErr(t, w.app.Save(r), "body", "other author")
+	wantFieldErr(t, w.app.Save(r), "body", "validation_vault_no_key", "other author")
 }
 
 func TestBreakGlassIsRefusedForVaultNotes(t *testing.T) {

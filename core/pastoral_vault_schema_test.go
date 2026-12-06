@@ -39,13 +39,15 @@ func TestPastoralVaultKeysCollectionShape(t *testing.T) {
 func TestEnsurePastoralVaultKeysIsIdempotent(t *testing.T) {
 	w := newVaultWorld(t)
 
-	keys, _ := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	keys, err := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	vaultMust(t, err)
 
 	if err := core.EnsurePastoralVaultKeys(w.app); err != nil {
 		t.Fatal(err)
 	}
 
-	again, _ := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	again, err := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	vaultMust(t, err)
 	if again.Id != keys.Id {
 		t.Fatal("an existing collection is left alone")
 	}
@@ -54,10 +56,11 @@ func TestEnsurePastoralVaultKeysIsIdempotent(t *testing.T) {
 func TestEnsurePastoralVaultKeysCreatesAMissingCollection(t *testing.T) {
 	w := newVaultWorld(t)
 
-	keys, _ := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	keys, err := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	vaultMust(t, err)
 	// system collections are protected from deletion by the model hooks; the
 	// migration that made it also owns its removal, so drop the table the same way
-	if _, err := w.app.DB().NewQuery("DROP TABLE `" + keys.Name + "`").Execute(); err != nil {
+	if _, err := w.app.DB().NewQuery("DROP TABLE {{" + keys.Name + "}}").Execute(); err != nil {
 		t.Fatal(err)
 	}
 

@@ -92,10 +92,11 @@ func TestDirectVaultKeyWritesAreAudited(t *testing.T) {
 
 func TestDirectVaultKeyWriteInsideATransactionSharesItsFate(t *testing.T) {
 	w := newVaultWorld(t)
-	keys, _ := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	keys, err := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	vaultMust(t, err)
 
 	// committed together
-	err := w.app.RunInTransaction(func(tx core.App) error {
+	err = w.app.RunInTransaction(func(tx core.App) error {
 		r := core.NewRecord(keys)
 		r.Set("org", w.org.Id)
 		r.Set("user", w.author.Id)
@@ -137,7 +138,8 @@ func TestDirectVaultKeyWriteRecordsTheActor(t *testing.T) {
 	w := newVaultWorld(t)
 
 	ctx := core.WithAuditContext(t.Context(), core.NewAuditActorFromRecord(w.holder), "203.0.113.9")
-	keys, _ := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	keys, err := w.app.FindCollectionByNameOrId(core.CollectionNamePastoralVaultKeys)
+	vaultMust(t, err)
 
 	r := core.NewRecord(keys)
 	r.Set("org", w.org.Id)
@@ -153,8 +155,17 @@ func TestDirectVaultKeyWriteRecordsTheActor(t *testing.T) {
 	// without a context the entry is the system's
 	w.directRow(map[string]any{"user": w.holder.Id})
 
-	if e = w.audit(core.AuditActionVaultDirectCreate); len(e) != 2 || e[1].GetString("actorType") != core.AuditActorTypeSystem {
-		t.Fatalf("system entry: %v", e)
+	e = w.audit(core.AuditActionVaultDirectCreate)
+
+	system := 0
+	for _, r := range e {
+		if r.GetString("actorType") == core.AuditActorTypeSystem {
+			system++
+		}
+	}
+
+	if len(e) != 2 || system != 1 {
+		t.Fatalf("one system entry beside the first: %v", e)
 	}
 }
 

@@ -171,7 +171,7 @@ func (w *vaultWorld) tryNote(body string, extra map[string]any) (*core.Record, e
 func (w *vaultWorld) audit(action string) []*core.Record {
 	w.t.Helper()
 
-	rows, err := w.app.FindRecordsByFilter(core.CollectionNameAuditLog, "action={:a}", "created", 0, 0, dbx.Params{"a": action})
+	rows, err := w.app.FindRecordsByFilter(core.CollectionNameAuditLog, "action={:a}", "created,id", 0, 0, dbx.Params{"a": action})
 	vaultMust(w.t, err)
 
 	return rows
