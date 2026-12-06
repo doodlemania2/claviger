@@ -97,6 +97,7 @@
     "apis/settings_sms.go",
     "apis/sql_dialect.go",
     "apis/sso.go",
+    "apis/webauthn_prf_output.go",
     "apis/webhooks.go",
     "cmd/backups.go",
     "cmd/households.go",

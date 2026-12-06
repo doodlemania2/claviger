@@ -775,11 +775,11 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 		credentials: existingCreds,
 	}
 
-	parsedResponse, err := parseRegistrationResponse(bodyBytes, entry.Session)
+	parsedResponse, session, err := parseRegistrationResponse(bodyBytes, *entry.Session)
 	if err != nil {
 		return e.BadRequestError("Failed to verify WebAuthn registration.", err)
 	}
-	cred, err := wa.CreateCredential(user, *entry.Session, parsedResponse)
+	cred, err := wa.CreateCredential(user, session, parsedResponse)
 	if err != nil {
 		return e.BadRequestError("Failed to verify WebAuthn registration.", err)
 	}
