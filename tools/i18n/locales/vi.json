@@ -754,5 +754,6 @@
   "js.vault.tooLong": "Ghi chú dài hơn {max} byte.",
   "js.vault.conflict": "Kho của bạn đã thay đổi ở một tab khác hoặc thiết bị khác nên chưa có gì được lưu. Trang đã tải lại trạng thái hiện tại. Hãy mở khóa kho và thử lại.",
   "orgs.vault.notes.newKeyNote": "Khóa khôi phục mới niêm phong lại cùng một khóa kho; nó không đổi khóa đang bảo vệ ghi chú của bạn. Ai còn giữ khóa in cũ và một bản sao cũ của dữ liệu kho (bản sao lưu hoặc bản sao chép) vẫn mở được mọi ghi chú, cũ và mới. Hãy hủy khóa in cũ. Việc xoay chính khóa kho chưa có.",
-  "js.vault.prfForeign": "Passkey đó không thuộc tài khoản của bạn. Hãy chọn passkey bạn đã tạo cho tài khoản này hoặc dùng khóa khôi phục."
+  "js.vault.prfForeign": "Passkey đó không thuộc tài khoản của bạn. Hãy chọn passkey bạn đã tạo cho tài khoản này hoặc dùng khóa khôi phục.",
+  "js.vault.badId": "Không mở được kho vì một mã định danh trên trang này không hợp lệ. Hãy tải lại trang."
 }

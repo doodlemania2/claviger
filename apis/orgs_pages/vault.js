@@ -285,6 +285,7 @@ async function unlockWithPasskey() {
     await enterNotes();
   } catch (e) {
     if (e && e.code === "decrypt") say(t("js.vault.prfWrongKey"));
+    else if (e && e.code === "badid") say(t("js.vault.badId"));
     else prfProblem(e);
   } finally {
     working(false);
@@ -304,7 +305,7 @@ async function unlockWithRecovery(ev) {
     try {
       state.vk = await vc.unwrapVaultKey(state.status.recoveryWrap, key, "recovery", ctx());
     } catch (e) {
-      return say(t("js.vault.recoveryWrong"));
+      return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
     }
     key.fill(0);
     await enterNotes();
