@@ -213,8 +213,13 @@ async function checkRecoveryKey(ev) {
   if (typed.length !== shown.length || typed.some((b, i) => b !== shown[i])) return say(t("js.vault.recoveryMismatch"));
 
   const vk = state.rekey ? state.vk : vc.randomBytes(32);
-  const recoveryWrap = await vc.wrapVaultKey(vk, typed, "recovery", ctx());
-  const back = await vc.unwrapVaultKey(recoveryWrap, typed, "recovery", ctx());
+  let recoveryWrap, back;
+  try {
+    recoveryWrap = await vc.wrapVaultKey(vk, typed, "recovery", ctx());
+    back = await vc.unwrapVaultKey(recoveryWrap, typed, "recovery", ctx());
+  } catch (e) {
+    return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
+  }
   if (back.length !== vk.length || back.some((b, i) => b !== vk[i])) return say(t("js.vault.recoveryWrong"));
   back.fill(0);
 
@@ -360,7 +365,7 @@ function noteRow(rec) {
       text.hidden = false;
       open.textContent = t("js.vault.hide");
     } catch (e) {
-      say(t("js.vault.openFailed"));
+      say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.openFailed"));
     }
   });
   del.addEventListener("click", async () => {
@@ -386,7 +391,8 @@ async function saveNote(ev) {
     // the server refuses a ciphertext that happens to look like text (about one in a million): seal again
     for (let attempt = 0; attempt < 3; attempt++) {
       const id = vc.newNoteId();
-      const body = await vc.sealNote(state.vk, text, noteCtx(id));
+      const vk = state.vk;
+      const body = await vc.sealNote(vk, text, noteCtx(id));
       const r = await api("/api/collections/" + encodeURIComponent(state.status.collection) + "/records", {
         method: "POST", token: session.get(),
         body: { id, org: state.status.org, author: state.me.id, visibility: "private", sealed: true, vault: true, body },
@@ -407,7 +413,8 @@ async function saveNote(ev) {
 async function addPasskeyToVault(makeNew) {
   working(true);
   try {
-    const slot = await prfSlot(state.vk, makeNew);
+    const vk = state.vk;
+    const slot = await prfSlot(vk, makeNew);
     const body = Object.assign({ org: state.status.org, recoveryWrap: state.status.recoveryWrap, expect: state.status.version || "" }, slot);
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
     if (r.status === 409) return conflict();

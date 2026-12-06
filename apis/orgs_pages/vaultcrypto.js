@@ -166,9 +166,11 @@ export async function unwrapVaultKey(wrap, secret, kind, ctx) {
   const parts = String(wrap).split(".");
   if (parts.length !== 3) throw new VaultError("format");
   const [salt, iv, ct] = parts.map((p) => b64u.dec(p));
+  // built before the try: a bad id is "badid", not a failed decrypt
+  const aad = slotAad(kind, ctx);
   const key = await slotKey(secret, salt, kind);
   try {
-    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: slotAad(kind, ctx) }, key, ct));
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: aad }, key, ct));
   } catch (e) {
     throw new VaultError("decrypt");
   }
@@ -214,12 +216,15 @@ export async function openNote(vk, envelope, ctx) {
   const parts = String(envelope).split(".");
   if (parts.length !== 6 || parts[0] !== "clv1" || parts[1] !== ctx.keyId) throw new VaultError("format");
   const [wrapIV, wrapped, iv, ct] = parts.slice(2).map((p) => b64u.dec(p));
+  // built before the try: a bad id is "badid", not a failed decrypt
+  const cekAd = cekAad(ctx);
+  const noteAd = noteAad(ctx);
   try {
     const cekBytes = new Uint8Array(await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: wrapIV, additionalData: cekAad(ctx) }, await vaultCryptoKey(vk), wrapped));
+      { name: "AES-GCM", iv: wrapIV, additionalData: cekAd }, await vaultCryptoKey(vk), wrapped));
     const cek = await crypto.subtle.importKey("raw", cekBytes, "AES-GCM", false, ["decrypt"]);
     cekBytes.fill(0);
-    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: noteAad(ctx) }, cek, ct);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: noteAd }, cek, ct);
     return dec.decode(plain);
   } catch (e) {
     throw new VaultError("decrypt");
