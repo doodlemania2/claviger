@@ -39,7 +39,7 @@ func TestBatchCauseUnwrapsApiErrors(t *testing.T) {
 	}
 
 	// layers are followed up to a limit, so a cycle of wrappers cannot hang it
-	deep := error(driver)
+	deep := driver
 	for range 12 {
 		deep = router.NewApiError(http.StatusBadRequest, "layer", deep)
 	}
