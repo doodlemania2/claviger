@@ -45,6 +45,12 @@ func (env *pastoralEnv) enroll(who string) (int, map[string]any) {
 	}, env.fresh(who))
 }
 
+func (env *pastoralEnv) replace(who, expect string) (int, map[string]any) {
+	return env.do(http.MethodPut, "/api/pastoral-vault", map[string]any{
+		"org": orgP1, "recoveryWrap": vaultWrapString(), "expect": expect,
+	}, env.fresh(who))
+}
+
 func (env *pastoralEnv) vaultNote(who, keyID, body string, extra map[string]any) (int, map[string]any) {
 	payload := map[string]any{
 		"org": orgP1, "author": orgUserID(who), "visibility": "private", "vault": true, "body": body,
@@ -144,7 +150,7 @@ func TestPastoralVaultEnrollOnlyForSelf(t *testing.T) {
 	// replacing keeps the same row (so every note envelope keeps naming it)
 	keyID := body["keyId"]
 
-	s, body = env.enroll("dave")
+	s, body = env.replace("dave", body["version"].(string))
 	if s != http.StatusOK || body["keyId"] != keyID {
 		t.Fatalf("replace: %d %v", s, body)
 	}
@@ -450,5 +456,137 @@ func TestPastoralVaultSchemaUpgrade(t *testing.T) {
 	keys := mustCollection(t, env.app, core.CollectionNamePastoralVaultKeys)
 	if keys.ListRule != nil || keys.ViewRule != nil || keys.CreateRule != nil || keys.UpdateRule != nil || keys.DeleteRule != nil {
 		t.Fatal("the key rows are served by /api/pastoral-vault only")
+	}
+}
+
+func TestPastoralVaultWriteIsCompareAndSwap(t *testing.T) {
+	env := newPastoralEnv(t)
+	env.enableVault(true)
+
+	s, first := env.enroll("dave")
+	if s != http.StatusCreated {
+		t.Fatalf("enroll: %d %v", s, first)
+	}
+
+	// the status lists the caller's own passkey ids (none here), for the PRF prompt
+	if ids, ok := first["credentialIds"].([]any); !ok || len(ids) != 0 {
+		t.Fatalf("credentialIds: %v", first["credentialIds"])
+	}
+
+	row := core.FindVaultKey(env.app, orgP1, orgUserID("dave"))
+	before := row.GetString("recoveryWrap")
+
+	// a stale second enroll (two tabs on the enroll screen) is refused and changes nothing
+	if s, body := env.enroll("dave"); s != http.StatusConflict {
+		t.Fatalf("double enroll: %d %v", s, body)
+	}
+
+	if after := core.FindVaultKey(env.app, orgP1, orgUserID("dave")); after.Id != row.Id || after.GetString("recoveryWrap") != before {
+		t.Fatal("a refused enroll must leave the row unchanged")
+	}
+
+	// a replace made against an old version is refused
+	if s, body := env.replace("dave", "0123"); s != http.StatusConflict {
+		t.Fatalf("stale replace: %d %v", s, body)
+	}
+
+	if core.FindVaultKey(env.app, orgP1, orgUserID("dave")).GetString("recoveryWrap") != before {
+		t.Fatal("a refused replace must leave the row unchanged")
+	}
+
+	// a fresh replace works, and moves the version on: the old one is now stale
+	s, second := env.replace("dave", first["version"].(string))
+	if s != http.StatusOK || second["version"] == first["version"] || second["keyId"] != first["keyId"] {
+		t.Fatalf("fresh replace: %d %v", s, second)
+	}
+
+	if s, _ := env.replace("dave", first["version"].(string)); s != http.StatusConflict {
+		t.Fatalf("replace with the version before the last one: %d", s)
+	}
+
+	// a replace for someone who never enrolled is refused too
+	if s, _ := env.do(http.MethodPut, "/api/pastoral-vault", map[string]any{
+		"org": orgP1, "recoveryWrap": vaultWrapString(), "expect": "abc",
+	}, env.fresh("carol")); s != http.StatusConflict {
+		t.Fatalf("replace without a row: %d", s)
+	}
+}
+
+func TestPastoralVaultNoteSurvivesLostKeyRow(t *testing.T) {
+	env := newPastoralEnv(t)
+	env.enableVault(true)
+
+	_, st := env.enroll("dave")
+	keyID, _ := st["keyId"].(string)
+
+	_, note := env.vaultNote("dave", keyID, vaultEnvelope(keyID), map[string]any{"subject": orgUserID("carol")})
+	id, _ := note["id"].(string)
+	url := "/api/collections/" + pastoralCol + "/records/" + id
+
+	// the author is erased: the key row goes, the note stays as ciphertext
+	row := core.FindVaultKey(env.app, orgP1, orgUserID("dave"))
+	orgMust(t, env.app.Delete(row))
+
+	// erasing the subject must still unlink the note
+	if _, _, err := core.UnlinkPastoralSubject(env.app, nil, orgUserID("carol")); err != nil {
+		t.Fatalf("unlink after the key row is gone: %v", err)
+	}
+
+	rec, err := env.app.FindRecordById(pastoralCol, id)
+	orgMust(t, err)
+
+	if rec.GetString("subject") != "" {
+		t.Fatal("the subject must be unlinked")
+	}
+
+	// a moderator archive works too
+	if s, resp := env.do(http.MethodPatch, url, map[string]any{"archived": true}, env.plain("frank")); s != http.StatusOK {
+		t.Fatalf("archive after the key row is gone: %d %v", s, resp)
+	}
+
+	// but a new body still needs a key row
+	if s, resp := env.do(http.MethodPatch, url, map[string]any{"body": vaultEnvelope(keyID)}, env.plain("dave")); s != http.StatusBadRequest {
+		t.Fatalf("a new body without a key row: %d %v", s, resp)
+	}
+}
+
+func TestPastoralVaultDirectWritesAreAudited(t *testing.T) {
+	env := newPastoralEnv(t)
+	env.enableVault(true)
+
+	if s, _ := env.enroll("dave"); s != http.StatusCreated {
+		t.Fatalf("enroll: %d", s)
+	}
+
+	// the route's own writes are not logged twice
+	for _, a := range []string{core.AuditActionVaultDirectCreate, core.AuditActionVaultDirectUpdate} {
+		if n := len(env.audit(a)); n != 0 {
+			t.Fatalf("%s through SaveVaultKey: %d", a, n)
+		}
+	}
+
+	row := core.FindVaultKey(env.app, orgP1, orgUserID("dave"))
+
+	// a direct overwrite
+	row.Set("recoveryWrap", vaultWrapString())
+	orgMust(t, env.app.Save(row))
+
+	rows := env.audit(core.AuditActionVaultDirectUpdate)
+	if len(rows) != 1 || !strings.Contains(toJSON(rows[0].Get("meta")), "recoveryWrap") {
+		t.Fatalf("direct update entries: %d", len(rows))
+	}
+
+	// a direct delete (what an erasure or an org cascade does too)
+	orgMust(t, env.app.Delete(row))
+
+	rows = env.audit(core.AuditActionVaultDirectDelete)
+	if len(rows) != 1 || rows[0].GetString("targetId") != row.Id {
+		t.Fatalf("direct delete entries: %d", len(rows))
+	}
+
+	// no key material, and no user id, in the entries
+	meta := toJSON(rows[0].Get("meta")) + toJSON(rows[0].Get("before")) + toJSON(rows[0].Get("after"))
+	if strings.Contains(meta, row.GetString("recoveryWrap")) || strings.Contains(meta, orgUserID("dave")) {
+		t.Fatalf("the entry leaks: %s", meta)
 	}
 }

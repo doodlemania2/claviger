@@ -48,10 +48,29 @@ function working(on) {
 
 // ---- session ----------------------------------------------------------------
 
-function lock(announce) {
+// clearRecoveryKey forgets the recovery key the page showed: the variable and
+// the printed copy and the retyped copy in the DOM.
+function clearRecoveryKey() {
+  delete state.rk;
+  $("rkCode").textContent = "";
+  $("rkRetype").value = "";
+}
+
+// wipe drops everything secret the page holds: the vault key, the recovery key,
+// the opened note texts and the draft. Called on lock, on a conflict and when
+// the page is hidden.
+function wipe() {
   if (state.vk) state.vk.fill(0);
   state.vk = null;
   state.pending = null;
+  clearRecoveryKey();
+  $("noteList").textContent = "";
+  $("noteText").value = "";
+  $("unlockKey").value = "";
+}
+
+function lock(announce) {
+  wipe();
   clearTimeout(state.idle);
   if (state.status && state.status.enrolled) {
     show("unlock");
@@ -66,7 +85,7 @@ function touch() {
 }
 
 function signOut() {
-  if (state.vk) state.vk.fill(0);
+  wipe();
   session.clear();
   location.reload();
 }
@@ -115,6 +134,7 @@ async function detectPrf() {
 
 function prfProblem(e) {
   if (e && e.code === "noprf") say(t("js.vault.prfNoSupport"));
+  else if (e && e.code === "foreign") say(t("js.vault.prfForeign"));
   else if (e && e.name === "NotAllowedError") say(t("js.vault.prfCancelled"));
   else say(t("js.vault.prfFailed", { error: (e && e.message) || "" }));
 }
@@ -142,7 +162,13 @@ async function registerPrfPasskey() {
 async function prfSlot(vk, makeNew) {
   let credentialId = "";
   if (makeNew) credentialId = await registerPrfPasskey();
-  const got = await vc.prfAssert(state.status.org, credentialId || "");
+  const own = state.status.credentialIds || [];
+  const got = await vc.prfAssert(state.status.org, credentialId || "", own);
+  // a passkey of another account would give an output that opens nothing of ours
+  if (!credentialId && !own.includes(got.credentialId)) {
+    got.output.fill(0);
+    throw Object.assign(new Error("foreign"), { code: "foreign" });
+  }
   const wrap = await vc.wrapVaultKey(vk, got.output, "prf", ctx({ credentialId: got.credentialId }));
   got.output.fill(0);
   return { prfWrap: wrap, prfCredentialId: got.credentialId };
@@ -220,12 +246,18 @@ async function finishEnroll() {
   if (!p) return;
   working(true);
   try {
-    const body = { org: state.status.org, recoveryWrap: p.recoveryWrap, prfWrap: p.prfWrap, prfCredentialId: p.prfCredentialId };
+    // expect: the version this page saw. Empty means "I am enrolling": the server refuses it when a vault exists
+    const body = {
+      org: state.status.org, recoveryWrap: p.recoveryWrap, prfWrap: p.prfWrap, prfCredentialId: p.prfCredentialId,
+      expect: state.rekey ? state.status.version || "" : "",
+    };
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
+    if (r.status === 409) return conflict();
     if (!r.ok) return say(t("js.vault.saveFailed", { error: errorText(r) }));
     state.status = r.body;
     state.vk = p.vk;
     state.pending = null;
+    clearRecoveryKey();
     say(t("js.vault.enrolled"), "ok");
     await enterNotes();
   } finally {
@@ -372,8 +404,9 @@ async function addPasskeyToVault(makeNew) {
   working(true);
   try {
     const slot = await prfSlot(state.vk, makeNew);
-    const body = Object.assign({ org: state.status.org, recoveryWrap: state.status.recoveryWrap }, slot);
+    const body = Object.assign({ org: state.status.org, recoveryWrap: state.status.recoveryWrap, expect: state.status.version || "" }, slot);
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
+    if (r.status === 409) return conflict();
     if (!r.ok) return say(t("js.vault.saveFailed", { error: errorText(r) }));
     state.status = r.body;
     $("prfAdd2").hidden = true;
@@ -384,6 +417,15 @@ async function addPasskeyToVault(makeNew) {
   } finally {
     working(false);
   }
+}
+
+// conflict: the server refused a write because the vault changed since this page
+// loaded (another tab or device). Nothing was written. Drop everything held in
+// memory, read the current state and say so; never retry with the old state.
+async function conflict() {
+  wipe();
+  await load();
+  say(t("js.vault.conflict"));
 }
 
 // ---- start --------------------------------------------------------------------------------
@@ -438,9 +480,11 @@ $("prfAdd2").addEventListener("click", () => addPasskeyToVault(false));
 $("prfNew2").addEventListener("click", () => addPasskeyToVault(true));
 $("rkCancel").addEventListener("click", () => {
   state.pending = null;
+  clearRecoveryKey();
   say("");
   show("notes");
 });
+window.addEventListener("pagehide", wipe);
 root.addEventListener("click", touch);
 root.addEventListener("keydown", touch);
 

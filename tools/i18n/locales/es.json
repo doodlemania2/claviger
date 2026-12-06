@@ -751,5 +751,8 @@
   "js.vault.saved": "La nota se cifró y se guardó.",
   "js.vault.saveFailed": "No se pudo guardar: {error}",
   "js.vault.stepUpFailed": "Hace falta una verificación reciente con la llave de acceso y no se completó.",
-  "js.vault.tooLong": "La nota supera los {max} bytes."
+  "js.vault.tooLong": "La nota supera los {max} bytes.",
+  "js.vault.conflict": "Tu bóveda cambió en otra pestaña o en otro dispositivo, así que no se guardó nada. La página volvió a cargar el estado actual. Desbloquea la bóveda e inténtalo de nuevo.",
+  "orgs.vault.notes.newKeyNote": "Una nueva clave de recuperación vuelve a sellar la misma clave de la bóveda; no cambia la clave que protege tus notas. Quien conserve la clave impresa anterior y una copia antigua de los datos de tu bóveda (una copia de seguridad o una réplica) puede abrir todas las notas, pasadas y futuras. Destruye la clave impresa anterior. Rotar la clave de la bóveda aún no está disponible.",
+  "js.vault.prfForeign": "Esa passkey no pertenece a tu cuenta. Elige una passkey que hayas creado para esta cuenta o usa la clave de recuperación."
 }

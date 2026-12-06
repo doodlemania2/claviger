@@ -83,6 +83,7 @@ var vaultPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone()).
 <button id="prfAdd2" type="button" class="secondary" hidden>{{.Text.T "orgs.vault.notes.addPasskey"}}</button>
 <button id="prfNew2" type="button" class="secondary" hidden>{{.Text.T "orgs.vault.enroll.prfNew"}}</button>
 <button id="lock" type="button" class="secondary">{{.Text.T "orgs.vault.lock"}}</button></span></header>
+<p class="muted" id="newKeyNote">{{.Text.T "orgs.vault.notes.newKeyNote"}}</p>
 <form id="noteForm">
 <label>{{.Text.T "orgs.vault.notes.new"}}<textarea id="noteText" rows="6" required></textarea></label>
 <button type="submit">{{.Text.T "orgs.vault.notes.save"}}</button>

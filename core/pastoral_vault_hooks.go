@@ -27,6 +27,8 @@ func vaultFieldErr(field, code, msg string) error {
 }
 
 func (app *BaseApp) registerPastoralVaultHooks() {
+	app.registerPastoralVaultAuditHooks()
+
 	app.OnRecordValidate(CollectionNameOrgs).Bind(&hook.Handler[*RecordEvent]{
 		Id: "__clvPastoralVaultSetting__",
 		Func: func(e *RecordEvent) error {
@@ -96,6 +98,13 @@ func checkVaultNoteShape(app App, rec, orig *Record, existing bool) error {
 		}
 	} else if err := checkNewVaultNote(app, rec); err != nil {
 		return err
+	}
+
+	// An update that leaves the body alone (unlinking the subject, a moderator
+	// archive) must still work after the author's key row is gone: erasure
+	// deletes it, and the ciphertext it sealed is then permanent.
+	if existing && rec.GetString("body") == orig.GetString("body") {
+		return nil
 	}
 
 	return checkVaultBody(app, rec)

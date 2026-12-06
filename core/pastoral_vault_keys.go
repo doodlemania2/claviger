@@ -2,6 +2,10 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 )
@@ -27,6 +31,9 @@ type VaultKeyInput struct {
 	RecoveryWrap    string
 	PRFWrap         string
 	PRFCredentialId string
+	// Expect is the Version of the row the caller last saw; empty means an
+	// enroll, which fails when a row exists.
+	Expect string
 }
 
 // VaultStatus is what the vault page needs to unlock: the wrapped keys of the
@@ -42,6 +49,11 @@ type VaultStatus struct {
 	PRFWrap              string
 	PRFCredentialId      string
 	PRFCredentialPresent bool
+	Version              string
+	// CredentialIds are the caller's own passkeys' credential ids, so the page
+	// can ask only those for the PRF output (a passkey of another account
+	// would open nothing and confuse the setup).
+	CredentialIds []string
 }
 
 // FindVaultKey returns the vault key row of the person in the org, or nil.
@@ -89,6 +101,8 @@ func PastoralVaultStatus(app App, auth *Record, orgRef string) (*VaultStatus, er
 	st := &VaultStatus{Org: org.Id, Enabled: PastoralVaultEnabled(org)}
 	st.Collection, st.CollectionId = vaultNotesCollection(app)
 
+	st.CredentialIds = ownCredentialIds(app, auth.Id)
+
 	if row == nil {
 		return st, nil
 	}
@@ -98,6 +112,7 @@ func PastoralVaultStatus(app App, auth *Record, orgRef string) (*VaultStatus, er
 	st.RecoveryWrap = row.GetString("recoveryWrap")
 	st.PRFWrap = row.GetString("prfWrap")
 	st.PRFCredentialId = row.GetString("prfCredentialId")
+	st.Version = VaultKeyVersion(row)
 
 	if st.PRFCredentialId != "" {
 		_, err := app.FindFirstRecordByFilter(CollectionNameWebAuthnCredentials, "recordRef={:u} && credentialId={:c}",
@@ -106,6 +121,24 @@ func PastoralVaultStatus(app App, auth *Record, orgRef string) (*VaultStatus, er
 	}
 
 	return st, nil
+}
+
+// ownCredentialIds returns the credential ids (base64url) of the person's passkeys.
+func ownCredentialIds(app App, userId string) []string {
+	ids := []string{}
+
+	rows, err := app.FindAllRecords(CollectionNameWebAuthnCredentials, dbx.HashExp{"recordRef": userId})
+	if err != nil {
+		return ids
+	}
+
+	for _, r := range rows {
+		if id := r.GetString("credentialId"); id != "" {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids
 }
 
 // vaultNotesCollection names the pastoral collection that can hold vault
@@ -174,20 +207,34 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 		return nil, false, orgErr(404, "The author vault is not available.")
 	}
 
-	row := FindVaultKey(app, org.Id, auth.Id)
-	created := row == nil
+	var (
+		row     *Record
+		created bool
+	)
 
-	if created {
-		row = NewRecord(col)
-		row.Set("org", org.Id)
-		row.Set("user", auth.Id)
-	}
-
-	row.Set("recoveryWrap", in.RecoveryWrap)
-	row.Set("prfWrap", in.PRFWrap)
-	row.Set("prfCredentialId", in.PRFCredentialId)
+	// The read, the compare and the write share one transaction, so two tabs
+	// cannot both pass the check; the unique (org, user) index backs it up.
+	ctx = vaultSaveContext(ctx)
 
 	err = app.RunInTransaction(func(txApp App) error {
+		txApp = txApp.WithContext(ctx)
+		row = FindVaultKey(txApp, org.Id, auth.Id)
+		created = row == nil
+
+		if err := checkVaultExpect(row, in.Expect); err != nil {
+			return err
+		}
+
+		if created {
+			row = NewRecord(col)
+			row.Set("org", org.Id)
+			row.Set("user", auth.Id)
+		}
+
+		row.Set("recoveryWrap", in.RecoveryWrap)
+		row.Set("prfWrap", in.PRFWrap)
+		row.Set("prfCredentialId", in.PRFCredentialId)
+
 		if err := txApp.Save(row); err != nil {
 			return wrapOrgSaveErr(err)
 		}
@@ -199,6 +246,37 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 	}
 
 	return row, created, nil
+}
+
+// VaultKeyVersion names the current content of a key row (a hash of its three
+// slots, never the slots themselves). A replace must carry the version it was
+// made against.
+func VaultKeyVersion(row *Record) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{
+		row.Id, row.GetString("recoveryWrap"), row.GetString("prfWrap"), row.GetString("prfCredentialId"),
+	}, "\x00")))
+
+	return hex.EncodeToString(sum[:])
+}
+
+// checkVaultExpect makes the write a compare-and-swap. An enroll (expect
+// empty) needs that no row exists; a replace needs the row to still have the
+// version the caller saw. Anything else is a 409, and nothing is written: a
+// second enroll would otherwise replace the vault key and strand every note
+// sealed under the first.
+func checkVaultExpect(row *Record, expect string) error {
+	switch {
+	case row == nil && expect == "":
+		return nil
+	case row != nil && expect == "":
+		return orgErr(409, "A vault is already set up for you in this org. Reload the page and unlock it.")
+	case row == nil:
+		return orgErr(409, "The vault changed since this page loaded. Reload the page.")
+	case subtle.ConstantTimeCompare([]byte(VaultKeyVersion(row)), []byte(expect)) != 1:
+		return orgErr(409, "The vault changed since this page loaded (another tab or device). Reload the page and try again.")
+	}
+
+	return nil
 }
 
 func writeVaultAudit(app App, ctx context.Context, row *Record, created bool) error {
