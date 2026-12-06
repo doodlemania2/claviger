@@ -192,7 +192,7 @@ func TestSMSSignInPageOffersTheForm(t *testing.T) {
 	rec := b.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
 	page := rec.Body.String()
 
-	for _, want := range []string{`id="smsPhone"`, `autocomplete="one-time-code"`, `data-login-hint="&#43;12125550123"`} {
+	for _, want := range []string{`id="smsPhone"`, `id="smsConsent" class="muted" hidden`, `rel="noopener noreferrer"`, `js.sms.consent`, `autocomplete="one-time-code"`, `data-login-hint="&#43;12125550123"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the sign-in page lacks %s", want)
 		}

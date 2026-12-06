@@ -74,7 +74,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<
 <div class="or" id="smsOr"><span>{{.Text.T "js.or"}}</span></div>
 <form id="smsPhone">
 <label>{{.Text.T "js.sms.phoneLabel"}}<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="status"></label>
-<button type="submit">{{.Text.T "js.sms.send"}}</button>
+<button type="submit">{{.Text.T "js.sms.send"}}</button><p id="smsConsent" class="muted" hidden><span id="smsConsentText"></span> <a id="smsTerms" href="#" target="_blank" rel="noopener noreferrer" hidden>{{.Text.T "js.sms.terms"}}</a> <a id="smsPrivacy" href="#" target="_blank" rel="noopener noreferrer" hidden>{{.Text.T "js.sms.privacy"}}</a></p>
 </form>
 <form id="smsCode" hidden>
 <p id="smsSent" class="muted" role="status"></p>

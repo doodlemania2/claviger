@@ -69,6 +69,11 @@ type smsOTPResponse struct {
 	Duration int64    `json:"duration"`
 	Length   int      `json:"length"`
 	SignUp   bool     `json:"signUp"`
+
+	// Carrier opt-in consent shown by the hosted sign-in page (all optional).
+	SenderName string `json:"senderName,omitempty"`
+	TermsURL   string `json:"termsUrl,omitempty"`
+	PrivacyURL string `json:"privacyUrl,omitempty"`
 }
 
 type authMethodsResponse struct {
@@ -143,6 +148,10 @@ func recordAuthMethods(e *core.RequestEvent) error {
 			Duration: collection.SMSOTP.CodeDuration(),
 			Length:   collection.SMSOTP.CodeLength(),
 			SignUp:   collection.SMSOTP.SignUp,
+
+			SenderName: collection.SMSOTP.SenderName,
+			TermsURL:   collection.SMSOTP.TermsURL,
+			PrivacyURL: collection.SMSOTP.PrivacyURL,
 		}
 	}
 

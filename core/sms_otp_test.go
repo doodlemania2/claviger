@@ -105,6 +105,16 @@ func TestSMSOTPCollectionValidation(t *testing.T) {
 		{"verified field not bool", func(c *core.Collection) { c.SMSOTP.VerifiedField = "phone" }, "verifiedField"},
 		{"no regions", func(c *core.Collection) { c.SMSOTP.AllowedRegions = nil }, "allowedRegions"},
 		{"unknown region", func(c *core.Collection) { c.SMSOTP.AllowedRegions = []string{"XX"} }, "allowedRegions"},
+		{"sender and links", func(c *core.Collection) {
+			c.SMSOTP.SenderName = "Example Co"
+			c.SMSOTP.TermsURL = "https://example.com/terms"
+			c.SMSOTP.PrivacyURL = "http://localhost:8090/privacy"
+		}, ""},
+		{"javascript terms url", func(c *core.Collection) { c.SMSOTP.TermsURL = "javascript:alert(1)" }, "termsUrl"},
+		{"data privacy url", func(c *core.Collection) { c.SMSOTP.PrivacyURL = "data:text/html,x" }, "privacyUrl"},
+		{"relative terms url", func(c *core.Collection) { c.SMSOTP.TermsURL = "/terms" }, "termsUrl"},
+		{"ftp privacy url", func(c *core.Collection) { c.SMSOTP.PrivacyURL = "ftp://example.com/p" }, "privacyUrl"},
+		{"sender too long", func(c *core.Collection) { c.SMSOTP.SenderName = strings.Repeat("a", 101) }, "senderName"},
 		{"template without code", func(c *core.Collection) { c.SMSOTP.Template = "hello" }, "template"},
 		{"duration too short", func(c *core.Collection) { c.SMSOTP.Duration = 10 }, "duration"},
 		{"length too short", func(c *core.Collection) { c.SMSOTP.Length = 3 }, "length"},

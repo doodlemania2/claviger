@@ -342,3 +342,30 @@ func TestSMSOTPAuthMethods(t *testing.T) {
 		t.Fatalf("users auth-methods must not mention smsOtp: %v", body)
 	}
 }
+
+func TestSMSOTPAuthMethodsCarryTheConsentOptions(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+
+	_, body := env.do(http.MethodGet, "/api/collections/bidders/auth-methods", nil, "")
+	s, _ := body["smsOtp"].(map[string]any)
+	for _, k := range []string{"senderName", "termsUrl", "privacyUrl"} {
+		if _, ok := s[k]; ok {
+			t.Fatalf("%s must be absent when unset: %v", k, s)
+		}
+	}
+
+	env.col.SMSOTP.SenderName = "Example Co"
+	env.col.SMSOTP.TermsURL = "https://example.com/terms"
+	env.col.SMSOTP.PrivacyURL = "https://example.com/privacy"
+	if err := env.app.Save(env.col); err != nil {
+		t.Fatal(err)
+	}
+
+	_, body = env.do(http.MethodGet, "/api/collections/bidders/auth-methods", nil, "")
+	s, _ = body["smsOtp"].(map[string]any)
+	if s["senderName"] != "Example Co" || s["termsUrl"] != "https://example.com/terms" || s["privacyUrl"] != "https://example.com/privacy" {
+		t.Fatalf("consent options: %v", s)
+	}
+}
