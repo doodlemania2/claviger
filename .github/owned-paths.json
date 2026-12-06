@@ -123,6 +123,7 @@
     "core/checkin_hooks.go",
     "core/checkin_kiosk.go",
     "core/checkin_session.go",
+    "core/collection_cache_rollback.go",
     "core/collection_webauthn_validate.go",
     "core/consent.go",
     "core/credential.go",
