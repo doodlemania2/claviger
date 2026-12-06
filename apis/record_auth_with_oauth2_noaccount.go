@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/router"
@@ -45,7 +46,11 @@ func oauth2EmailDomain(email string) string {
 
 	// the address comes from the provider; a DNS name is at most 253 characters
 	if len(domain) > maxLoggedEmailDomain {
-		domain = domain[:maxLoggedEmailDomain]
+		n := maxLoggedEmailDomain
+		for n > 0 && !utf8.RuneStart(domain[n]) {
+			n-- // cut on a character boundary, never inside a multi-byte rune
+		}
+		domain = domain[:n]
 	}
 
 	return domain
