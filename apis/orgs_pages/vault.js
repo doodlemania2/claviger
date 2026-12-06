@@ -153,9 +153,14 @@ async function registerPrfPasskey() {
   publicKey = helpers.decodePublicKeyOptions(publicKey);
   publicKey.extensions = Object.assign({}, publicKey.extensions, { prf: {} });
   const cred = await navigator.credentials.create({ publicKey });
+  const att = helpers.encodeAttestation(cred);
+  // the server needs only prf.enabled; a PRF output is key material and never
+  // leaves the page (none is asked for here, this guards a later "eval")
+  const prfOut = att.clientExtensionResults && att.clientExtensionResults.prf;
+  if (prfOut) att.clientExtensionResults.prf = { enabled: !!prfOut.enabled };
   await client._fetch(client._path() + "/register-finish", {
     method: "POST",
-    body: JSON.stringify(Object.assign({ sessionToken: begin.sessionToken, name: t("js.vault.passkeyName") }, helpers.encodeAttestation(cred))),
+    body: JSON.stringify(Object.assign({ sessionToken: begin.sessionToken, name: t("js.vault.passkeyName") }, att)),
   });
   return vc.b64u.enc(new Uint8Array(cred.rawId));
 }
