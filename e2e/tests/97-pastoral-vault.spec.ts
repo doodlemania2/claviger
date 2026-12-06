@@ -75,6 +75,10 @@ test.beforeAll(async () => {
 test("Vault page: set up, write a note, and unlock again with the passkey and with the recovery key", async ({ browser, problems }) => {
     // the step-up prompt and the PRF prompts reach the console as nothing, but a refused first save is a 4xx
     problems.ignore(/status of 403/);
+    // /passkeys and the hosted sign-in start a discoverable passkey sign-in in the background when they load.
+    // The whole suite runs from one IP and by this late spec the per-IP login-begin budget (20 a minute) can be
+    // spent, so that one call may answer 429 (same reasoning as 96-walkthrough-overlay). Only that route is ignored.
+    problems.ignore(/status of 429 .*\/auth-with-webauthn\/login-begin-discoverable/);
     const { base } = state();
     const ctx = await browser.newContext({ baseURL: base });
     const page = await ctx.newPage();
@@ -89,7 +93,7 @@ test("Vault page: set up, write a note, and unlock again with the passkey and wi
     // the page says the limit and the break-glass rule up front
     await expect(page.getByText("it does not defend against a host that changes the page's code")).toBeVisible();
     await expect(page.getByText("Break-glass access is disabled for vault notes")).toBeVisible();
-    await expect(page.getByText("your vault notes are gone for good")).toBeVisible();
+    await expect(page.getByRole("note").filter({ hasText: "your vault notes are gone for good" })).toBeVisible();
 
     // the recovery key must be typed back before setup can finish
     await page.locator("#rkMake").click();
@@ -107,7 +111,9 @@ test("Vault page: set up, write a note, and unlock again with the passkey and wi
     await expect(page.locator("#vstatus")).toContainText("Recovery key checked");
 
     // the passkey slot (PRF)
-    await page.locator("#prfAdd").click();
+    // a passkey made for the purpose asks for PRF at creation, which the virtual authenticator needs before it
+    // will answer PRF (the plain /passkeys registration above does not ask, so #prfAdd reports "no PRF")
+    await page.locator("#prfNew").click();
     await expect(page.locator("#vstatus")).toContainText("The passkey can now unlock the vault");
     await page.locator("#finish").click();
     await expect(page.locator("#vstatus")).toContainText("Your vault is ready");

@@ -58,17 +58,20 @@ test("OIDC login page: Create account only where guests may sign up, and it cont
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByLabel("Email or username")).toBeHidden();
 
-    // the collection's password rule, from the server
+    // the collection's password rule, from the server. The form's own minlength would stop a short password in
+    // the browser first (checked below), so switch native validation off to reach the server's answer.
+    await expect(page.locator("form#signup input[name=password]")).toHaveAttribute("minlength", "8");
+    await page.locator("form#signup").evaluate((f: HTMLFormElement) => (f.noValidate = true));
     const email = `signup-${Date.now()}@example.com`;
     await page.getByLabel("Your email address").fill(email);
-    await page.getByLabel("Password", { exact: true }).fill("short");
+    await page.locator("form#signup").getByLabel("Password", { exact: true }).fill("short");
     await page.getByLabel("Type the password again").fill("short");
     await page.getByRole("button", { name: "Create account", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText(/password/i);
 
     // an address that has an account gets the generic answer, not "already taken"
     await page.getByLabel("Your email address").fill(user.email);
-    await page.getByLabel("Password", { exact: true }).fill("a-fine-password-1");
+    await page.locator("form#signup").getByLabel("Password", { exact: true }).fill("a-fine-password-1");
     await page.getByLabel("Type the password again").fill("a-fine-password-1");
     await page.getByRole("button", { name: "Create account", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("We could not create an account with those details");
