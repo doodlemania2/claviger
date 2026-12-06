@@ -307,14 +307,21 @@ func writeVaultAudit(app App, ctx context.Context, row *Record, created bool) er
 	return WriteAuditEntry(app, ctx, entry, nil)
 }
 
-// claimVaultRow takes the row lock with a no-op UPDATE that matches only the
-// slots read above. Under PostgreSQL READ COMMITTED a concurrent replace that
+// claimVaultRow takes the row lock with an UPDATE that matches only the slots
+// read above. Under PostgreSQL READ COMMITTED a concurrent replace that
 // committed in between makes the WHERE fail on re-check (0 rows), so the
 // second writer gets a 409 instead of overwriting; on SQLite the transaction
 // already serializes writers and the UPDATE matches 1 row.
+//
+// The UPDATE must really change the row: MySQL (no CLIENT_FOUND_ROWS here)
+// reports 0 affected rows for an UPDATE that sets a column to its current
+// value, which would 409 every replace. recoveryWrap is a required slot that
+// is never empty, so blanking it always changes the row on every dialect; the
+// Save that follows in the same transaction writes the new wrap, and a failure
+// rolls the blank back.
 func claimVaultRow(txApp App, row *Record) error {
 	res, err := txApp.NonconcurrentDB().Update(row.Collection().Name,
-		dbx.Params{"recoveryWrap": row.GetString("recoveryWrap")},
+		dbx.Params{"recoveryWrap": ""},
 		dbx.HashExp{
 			"id":              row.Id,
 			"recoveryWrap":    row.GetString("recoveryWrap"),
