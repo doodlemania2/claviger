@@ -220,6 +220,8 @@ async function checkRecoveryKey(ev) {
   } catch (e) {
     return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
   }
+  // the page was hidden meanwhile: wipe() zeroed vk
+  if (state.rekey && state.vk !== vk) return;
   if (back.length !== vk.length || back.some((b, i) => b !== vk[i])) return say(t("js.vault.recoveryWrong"));
   back.fill(0);
 
@@ -238,7 +240,10 @@ async function checkRecoveryKey(ev) {
 async function addPrfToPending(makeNew) {
   working(true);
   try {
-    Object.assign(state.pending, await prfSlot(state.pending.vk, makeNew));
+    const p = state.pending;
+    const slot = await prfSlot(p.vk, makeNew);
+    if (state.pending !== p) return; // wiped while waiting
+    Object.assign(p, slot);
     say(t("js.vault.prfOk"), "ok");
   } catch (e) {
     prfProblem(e);
@@ -258,6 +263,7 @@ async function finishEnroll() {
       expect: state.rekey ? state.status.version || "" : "",
     };
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
+    if (state.pending !== p) return; // wiped while the PUT ran: p.vk is zeroed
     if (r.status === 409) return conflict();
     if (!r.ok) return say(t("js.vault.saveFailed", { error: errorText(r) }));
     state.status = r.body;
@@ -393,6 +399,7 @@ async function saveNote(ev) {
       const id = vc.newNoteId();
       const vk = state.vk;
       const body = await vc.sealNote(vk, text, noteCtx(id));
+      if (state.vk !== vk) return; // locked while sealing
       const r = await api("/api/collections/" + encodeURIComponent(state.status.collection) + "/records", {
         method: "POST", token: session.get(),
         body: { id, org: state.status.org, author: state.me.id, visibility: "private", sealed: true, vault: true, body },
@@ -415,8 +422,10 @@ async function addPasskeyToVault(makeNew) {
   try {
     const vk = state.vk;
     const slot = await prfSlot(vk, makeNew);
+    if (state.vk !== vk) return; // locked while waiting for the passkey
     const body = Object.assign({ org: state.status.org, recoveryWrap: state.status.recoveryWrap, expect: state.status.version || "" }, slot);
     const r = await authed((tok) => api("/api/pastoral-vault", { method: "PUT", body, token: tok }));
+    if (state.vk !== vk) return;
     if (r.status === 409) return conflict();
     if (!r.ok) return say(t("js.vault.saveFailed", { error: errorText(r) }));
     state.status = r.body;
