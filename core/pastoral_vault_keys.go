@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 )
 
 // Fork-local (Claviger #86, 86-6 stage 2): the wrapped vault keys.
@@ -238,6 +240,12 @@ func SaveVaultKey(app App, ctx context.Context, auth *Record, in VaultKeyInput) 
 		row.Set("prfCredentialId", in.PRFCredentialId)
 
 		if err := txApp.Save(row); err != nil {
+			if created && isVaultKeyUniqueErr(err) {
+				// lost the enroll race: the other writer's row committed first
+				// (PostgreSQL READ COMMITTED lets both pass the read above)
+				return errVaultAlreadyEnrolled()
+			}
+
 			return wrapOrgSaveErr(err)
 		}
 
@@ -261,6 +269,30 @@ func VaultKeyVersion(row *Record) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func errVaultAlreadyEnrolled() error {
+	return orgErr(409, "A vault is already set up for you in this org. Reload the page and unlock it.")
+}
+
+// isVaultKeyUniqueErr reports a violation of the unique (org, user) index. The
+// record save normalizes every dialect's unique error into per-field
+// validation errors (core/validators), so it is recognized by the code on the
+// index's own columns.
+func isVaultKeyUniqueErr(err error) bool {
+	var errs validation.Errors
+	if !errors.As(err, &errs) {
+		return false
+	}
+
+	for _, name := range []string{"org", "user"} {
+		var ve validation.Error
+		if e, ok := errs[name]; ok && errors.As(e, &ve) && ve.Code() == "validation_not_unique" {
+			return true
+		}
+	}
+
+	return false
+}
+
 // checkVaultExpect makes the write a compare-and-swap. An enroll (expect
 // empty) needs that no row exists; a replace needs the row to still have the
 // version the caller saw. Anything else is a 409, and nothing is written: a
@@ -271,7 +303,7 @@ func checkVaultExpect(row *Record, expect string) error {
 	case row == nil && expect == "":
 		return nil
 	case row != nil && expect == "":
-		return orgErr(409, "A vault is already set up for you in this org. Reload the page and unlock it.")
+		return errVaultAlreadyEnrolled()
 	case row == nil:
 		return orgErr(409, "The vault changed since this page loaded. Reload the page.")
 	case subtle.ConstantTimeCompare([]byte(VaultKeyVersion(row)), []byte(expect)) != 1:
