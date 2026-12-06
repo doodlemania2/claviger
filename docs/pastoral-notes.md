@@ -166,6 +166,8 @@ The note id is chosen by the page (15 characters, `a-z0-9`) so that it can be bo
 
 **What the server receives:** the two slots (`recoveryWrap`, optionally `prfWrap` with the id of its passkey), and envelopes. **What it never receives:** the note text, the CEK, the VK, the PRF output, or the recovery key. All derivation and decryption run in the browser; the vault key lives in memory only while the vault is unlocked, and the page locks it after 5 minutes without activity.
 
+**What the encryption does not bind.** The associated data names the collection, the note id and the key id, so an envelope cannot be moved into another note. It does **not** bind the note's `subject`, `kind`, created time or author, or its `archived` and `expiresAt` values. Those are plain fields the server controls, so a server (or an operator with database access) could relabel a note, point it at another subject or change its kind, and the ciphertext would still open. **Rollback is not detected either:** the server can put back an older ciphertext of the same note (or a deleted note's envelope under the same id) and the author's page opens it as if it were current, because nothing in the envelope carries a version or a counter. Treat the vault as protecting what a note *says* from the server, not who or what it is labelled as.
+
 **What the server checks.** It cannot tell ciphertext from noise, but a vault note must be a well-formed `clv1` envelope: the right prefix and number of parts, a key id that is the author's own key row in that org, a 12-byte IV, a 48-byte wrapped CEK, and a ciphertext longer than a bare tag that does not look like text. Anything else is refused with a 400 naming `body`, so a client cannot store plaintext as a vault note. The `body` is an `encryptedText` field, so the server also seals the envelope with the field-encryption key; and, as for every `encryptedText` field, a filter, sort or rule on `body` is refused.
 
 ### Setting up, and the recovery key
@@ -176,6 +178,8 @@ On `/pastoral-vault/<org slug>` a person signs in, and the page:
 2. asks them to **type it back**, and proves it works before going on: it seals the new vault key under the typed key and opens it again. Setup cannot finish before this passes;
 3. offers to add a passkey as a second unlock (optional);
 4. sends the slots to `PUT /api/pastoral-vault`, which needs a **fresh passkey** check (the page runs the step-up prompt when the server asks).
+
+The write is a compare-and-swap, checked in the same transaction as the write. An enroll is refused with **409** when the person already has a vault; a replace (a new recovery key, or adding a passkey) must carry the `version` it was made against and is refused with 409 when the row has changed since (another tab or device). Without that, a second tab still on the enroll screen would replace the vault key and strand every note written by the first. On a 409 nothing is written; the page wipes what it holds, reloads the state and says so.
 
 > **Lose both and the note is gone.** If the recovery key and the passkey unlock are both lost, the vault notes can never be read again. Nobody can restore them: not the church, not the server operator, not a superuser. Keep the recovery key somewhere safe, away from the device, ideally in two places. The page says this before it shows the key.
 
@@ -230,8 +234,8 @@ Erasing a person's account deletes their `_pastoralVaultKeys` row (`docs/erasure
 ### Routes
 
 ```
-GET /api/pastoral-vault?org=<id|slug>    the caller's own wrapped keys, key id, collection and whether the PRF passkey still exists; 404 when the org has not opted in and the caller has no vault
-PUT /api/pastoral-vault                  {org, recoveryWrap, prfWrap?, prfCredentialId?}; enroll or replace the caller's own slots; a fresh passkey; 201 the first time, 200 after
+GET /api/pastoral-vault?org=<id|slug>    the caller's own wrapped keys, key id, `version`, collection, the ids of the caller's own passkeys (`credentialIds`) and whether the PRF passkey still exists; 404 when the org has not opted in and the caller has no vault
+PUT /api/pastoral-vault                  {org, recoveryWrap, prfWrap?, prfCredentialId?, expect?}; enroll (no `expect`; 409 when a row exists) or replace (`expect` = the `version` of the status the page last read; 409 when it is stale) the caller's own slots; a fresh passkey; 201 the first time, 200 after
 GET /pastoral-vault/<org slug>           the hosted vault page
 ```
 
