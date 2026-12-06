@@ -62,6 +62,7 @@ function clearRecoveryKey() {
 function wipe() {
   if (state.vk) state.vk.fill(0);
   state.vk = null;
+  if (state.pending && state.pending.vk) state.pending.vk.fill(0);
   state.pending = null;
   clearRecoveryKey();
   $("noteList").textContent = "";
@@ -305,9 +306,11 @@ async function unlockWithRecovery(ev) {
     try {
       state.vk = await vc.unwrapVaultKey(state.status.recoveryWrap, key, "recovery", ctx());
     } catch (e) {
+      key.fill(0);
       return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
     }
     key.fill(0);
+    $("unlockKey").value = "";
     await enterNotes();
   } finally {
     working(false);
