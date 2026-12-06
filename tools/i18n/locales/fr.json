@@ -737,7 +737,7 @@
   "js.vault.open": "Ouvrir",
   "js.vault.openFailed": "Cette note n'a pas pu être déchiffrée.",
   "js.vault.passkeyName": "Passkey du coffre",
-  "js.vault.prfCancelled": "La demande de passkey a été annulée ou a expiré.",
+  "js.vault.prfDeclined": "La demande de passkey a été annulée ou a expiré.",
   "js.vault.prfDead": "La passkey qui déverrouillait ce coffre n'existe plus, par exemple après une récupération de compte. Déverrouillez avec la clé de récupération, puis ajoutez de nouveau une passkey.",
   "js.vault.prfFailed": "La passkey n'a pas pu être utilisée : {error}",
   "js.vault.prfNoSupport": "Ce navigateur ou cette passkey ne permet pas le déverrouillage par passkey (WebAuthn PRF). La clé de récupération fonctionne toujours.",

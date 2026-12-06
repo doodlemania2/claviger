@@ -737,7 +737,7 @@
   "js.vault.open": "Abrir",
   "js.vault.openFailed": "Não foi possível descriptografar esta nota.",
   "js.vault.passkeyName": "Chave de acesso do cofre",
-  "js.vault.prfCancelled": "A solicitação da chave de acesso foi cancelada ou expirou.",
+  "js.vault.prfDeclined": "A solicitação da chave de acesso foi cancelada ou expirou.",
   "js.vault.prfDead": "A chave de acesso que desbloqueava este cofre não existe mais, por exemplo após a recuperação da conta. Desbloqueie com a chave de recuperação e adicione uma chave de acesso novamente.",
   "js.vault.prfFailed": "Não foi possível usar a chave de acesso: {error}",
   "js.vault.prfNoSupport": "Este navegador ou esta chave de acesso não permite desbloquear com chave de acesso (WebAuthn PRF). A chave de recuperação continua funcionando.",

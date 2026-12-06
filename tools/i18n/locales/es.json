@@ -737,7 +737,7 @@
   "js.vault.open": "Abrir",
   "js.vault.openFailed": "No se pudo descifrar esta nota.",
   "js.vault.passkeyName": "Llave de acceso de la bóveda",
-  "js.vault.prfCancelled": "La solicitud de la llave de acceso se canceló o caducó.",
+  "js.vault.prfDeclined": "La solicitud de la llave de acceso se canceló o caducó.",
   "js.vault.prfDead": "La llave de acceso que desbloqueaba esta bóveda ya no existe, por ejemplo tras recuperar la cuenta. Desbloquea con la clave de recuperación y vuelve a añadir una llave de acceso.",
   "js.vault.prfFailed": "No se pudo usar la llave de acceso: {error}",
   "js.vault.prfNoSupport": "Este navegador o esta llave de acceso no admite el desbloqueo con llave de acceso (WebAuthn PRF). La clave de recuperación sigue funcionando.",

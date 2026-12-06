@@ -737,7 +737,7 @@
   "js.vault.open": "Mở",
   "js.vault.openFailed": "Không giải mã được ghi chú này.",
   "js.vault.passkeyName": "Passkey của kho",
-  "js.vault.prfCancelled": "Yêu cầu passkey đã bị hủy hoặc hết thời gian.",
+  "js.vault.prfDeclined": "Yêu cầu passkey đã bị hủy hoặc hết thời gian.",
   "js.vault.prfDead": "Passkey từng mở khóa kho này không còn nữa, ví dụ sau khi khôi phục tài khoản. Hãy mở khóa bằng khóa khôi phục rồi thêm lại passkey.",
   "js.vault.prfFailed": "Không dùng được passkey: {error}",
   "js.vault.prfNoSupport": "Trình duyệt hoặc passkey này không hỗ trợ mở khóa bằng passkey (WebAuthn PRF). Khóa khôi phục vẫn dùng được.",

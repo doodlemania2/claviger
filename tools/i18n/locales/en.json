@@ -736,7 +736,7 @@
   "js.vault.open": "Open",
   "js.vault.openFailed": "This note could not be decrypted.",
   "js.vault.passkeyName": "Vault passkey",
-  "js.vault.prfCancelled": "The passkey prompt was cancelled or timed out.",
+  "js.vault.prfDeclined": "The passkey prompt was cancelled or timed out.",
   "js.vault.prfDead": "The passkey that unlocked this vault is gone, for example after account recovery. Unlock with the recovery key, then add a passkey again.",
   "js.vault.prfFailed": "The passkey could not be used: {error}",
   "js.vault.prfNoSupport": "This browser or passkey does not support unlocking with a passkey (WebAuthn PRF). The recovery key still works.",

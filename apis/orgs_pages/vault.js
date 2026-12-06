@@ -138,7 +138,7 @@ async function detectPrf() {
 function prfProblem(e) {
   if (e && e.code === "noprf") say(t("js.vault.prfNoSupport"));
   else if (e && e.code === "foreign") say(t("js.vault.prfForeign"));
-  else if (e && e.name === "NotAllowedError") say(t("js.vault.prfCancelled"));
+  else if (e && e.name === "NotAllowedError") say(t("js.vault.prfDeclined"));
   else say(t("js.vault.prfFailed", { error: (e && e.message) || "" }));
 }
 

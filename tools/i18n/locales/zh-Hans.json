@@ -737,7 +737,7 @@
   "js.vault.open": "打开",
   "js.vault.openFailed": "无法解密这条笔记。",
   "js.vault.passkeyName": "保险库通行密钥",
-  "js.vault.prfCancelled": "通行密钥提示已取消或已超时。",
+  "js.vault.prfDeclined": "通行密钥提示已取消或已超时。",
   "js.vault.prfDead": "曾用于解锁此保险库的通行密钥已不存在，例如在账户恢复之后。请用恢复密钥解锁，然后重新添加通行密钥。",
   "js.vault.prfFailed": "无法使用通行密钥：{error}",
   "js.vault.prfNoSupport": "此浏览器或通行密钥不支持用通行密钥解锁（WebAuthn PRF）。恢复密钥仍然有效。",

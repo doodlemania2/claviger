@@ -737,7 +737,7 @@
   "js.vault.open": "Buksan",
   "js.vault.openFailed": "Hindi ma-decrypt ang tala na ito.",
   "js.vault.passkeyName": "Passkey ng vault",
-  "js.vault.prfCancelled": "Nakansela o nag-time out ang prompt ng passkey.",
+  "js.vault.prfDeclined": "Nakansela o nag-time out ang prompt ng passkey.",
   "js.vault.prfDead": "Wala na ang passkey na nag-unlock sa vault na ito, halimbawa pagkatapos ng account recovery. Mag-unlock gamit ang recovery key, saka magdagdag muli ng passkey.",
   "js.vault.prfFailed": "Hindi magamit ang passkey: {error}",
   "js.vault.prfNoSupport": "Hindi sinusuportahan ng browser o passkey na ito ang pag-unlock gamit ang passkey (WebAuthn PRF). Gumagana pa rin ang recovery key.",
