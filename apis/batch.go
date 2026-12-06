@@ -181,7 +181,12 @@ type batchProcessor struct {
 }
 
 func (p *batchProcessor) Process(batch []*core.InternalRequest, timeout time.Duration) error {
+	// fork: a retried attempt must not verify a single-use captcha token again
+	captchaCache := attachCaptchaCache(p.baseEvent)
+
 	return p.app.RunInTransaction(func(txApp core.App) error {
+		captchaCache.beginAttempt()
+
 		// fork (#177): the transaction may run again (see core.RunInTransaction),
 		// so the per attempt state is reset here and not once per Process call
 		p.results = make([]*BatchRequestResult, 0, len(batch))

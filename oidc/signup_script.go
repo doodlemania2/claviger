@@ -8,9 +8,11 @@ const signupJS = `
 // The account is created through the ordinary records API, so the collection's
 // create rule, field validation, hooks, rate limit and sign-up captcha all apply.
 // The page then signs in with the new password and finishes the authorize request
-// like the password form does. Whatever the server says about the email address
-// (taken, refused by a domain rule), the page says the same thing: it never
-// tells a visitor whether an account exists.
+// like the password form does. The page shows one generic message for every
+// failure (taken address, refused by a domain rule), but success versus that
+// message still tells a visitor whether an address can be registered, so it is
+// an oracle. It is bounded by the rate limit and the sign-up captcha (see
+// docs/oidc.md), not removed.
 const signupForm = root.querySelector("#signup");
 const signupRow = root.querySelector("#signupRow");
 let signupHid = [];

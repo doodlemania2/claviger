@@ -44,36 +44,57 @@ func (app *BaseApp) runInTransaction(db dbx.Builder, fn func(txApp App) error, i
 		// run as part of the already existing transaction
 		return fn(app)
 	case *dbx.DB:
-		// fork (#106): CockroachDB (and MySQL on a deadlock) abort a transaction
+		// fork (#106): CockroachDB, PostgreSQL and MySQL abort a transaction
 		// that conflicts with another one and expect the client to run it again.
-		retry := dialect.Of(txOrDB).Retries()
-
-		for attempt := 1; ; attempt++ {
-			var txApp *BaseApp
-			txErr := txOrDB.TransactionalContext(app.Context(), nil, func(tx *dbx.Tx) error {
-				txApp = app.createTxApp(tx, isForAuxDB)
-				return fn(txApp)
-			})
-
-			// execute all after event calls on transaction complete
-			var afterFuncErr error
-			if txApp != nil && txApp.txInfo != nil {
-				afterFuncErr = txApp.txInfo.runAfterFuncs(txErr)
-			}
-
-			if txErr != nil && retry && attempt < txMaxAttempts && isRetryableTxError(txOrDB, txErr) {
-				time.Sleep(txRetryDelay(attempt))
-				continue
-			}
-
-			if afterFuncErr != nil {
-				return errors.Join(txErr, afterFuncErr)
-			}
-
-			return txErr
-		}
+		return app.runInTransactionRetrying(txOrDB, dialect.Of(txOrDB).Retries(), func(err error) bool {
+			return isRetryableTxError(txOrDB, err)
+		}, fn, isForAuxDB)
 	default:
 		return errors.New("failed to start transaction (unknown db type)")
+	}
+}
+
+// runInTransactionRetrying runs fn in a transaction and, when retry is true and
+// isRetryable accepts the error, runs it again up to txMaxAttempts times.
+//
+// The body of fn can therefore run more than once: it must not do outside
+// effects (mail, webhooks, captcha, counters). The OnComplete callbacks (the
+// After*Error and After*Success model hooks) run once, for the final outcome
+// only; those of an attempt that is about to be retried are dropped.
+func (app *BaseApp) runInTransactionRetrying(
+	db *dbx.DB,
+	retry bool,
+	isRetryable func(error) bool,
+	fn func(txApp App) error,
+	isForAuxDB bool,
+) error {
+	for attempt := 1; ; attempt++ {
+		var txApp *BaseApp
+		txErr := db.TransactionalContext(app.Context(), nil, func(tx *dbx.Tx) error {
+			txApp = app.createTxApp(tx, isForAuxDB)
+			return fn(txApp)
+		})
+
+		if txErr != nil && retry && attempt < txMaxAttempts && isRetryable(txErr) {
+			// another attempt follows: the failed one has no outcome to report
+			if txApp != nil && txApp.txInfo != nil {
+				txApp.txInfo.discardAfterFuncs()
+			}
+			time.Sleep(txRetryDelay(attempt))
+			continue
+		}
+
+		// execute all after event calls on transaction complete
+		var afterFuncErr error
+		if txApp != nil && txApp.txInfo != nil {
+			afterFuncErr = txApp.txInfo.runAfterFuncs(txErr)
+		}
+
+		if afterFuncErr != nil {
+			return errors.Join(txErr, afterFuncErr)
+		}
+
+		return txErr
 	}
 }
 
@@ -116,6 +137,13 @@ func (a *TxAppInfo) OnComplete(fn func(txErr error) error) {
 	defer a.mu.Unlock()
 
 	a.afterFuncs = append(a.afterFuncs, fn)
+}
+
+func (a *TxAppInfo) discardAfterFuncs() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.afterFuncs = nil
 }
 
 // note: can be called only once because TxAppInfo is cleared
