@@ -18,7 +18,8 @@ const IDLE_MS = 5 * 60 * 1000;
 
 // me: the signed-in person; status: GET /api/pastoral-vault; vk: the vault key
 // while unlocked; pending: the keys being enrolled, not yet sent
-const state = { me: null, status: null, vk: null, pending: null, prf: "unknown", idle: 0, rekey: false };
+// gen counts wipes: an async step that started before a wipe() drops its result.
+const state = { me: null, status: null, vk: null, pending: null, prf: "unknown", idle: 0, rekey: false, gen: 0 };
 
 function say(text, kind) {
   const s = $("vstatus");
@@ -60,6 +61,7 @@ function clearRecoveryKey() {
 // the opened note texts and the draft. Called on lock, on a conflict and when
 // the page is hidden.
 function wipe() {
+  state.gen++;
   if (state.vk) state.vk.fill(0);
   state.vk = null;
   if (state.pending && state.pending.vk) state.pending.vk.fill(0);
@@ -212,7 +214,9 @@ async function checkRecoveryKey(ev) {
   }
   if (typed.length !== shown.length || typed.some((b, i) => b !== shown[i])) return say(t("js.vault.recoveryMismatch"));
 
-  const vk = state.rekey ? state.vk : vc.randomBytes(32);
+  const gen = state.gen;
+  const rekey = state.rekey;
+  const vk = rekey ? state.vk : vc.randomBytes(32);
   let recoveryWrap, back;
   try {
     recoveryWrap = await vc.wrapVaultKey(vk, typed, "recovery", ctx());
@@ -220,8 +224,12 @@ async function checkRecoveryKey(ev) {
   } catch (e) {
     return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
   }
-  // the page was hidden meanwhile: wipe() zeroed vk
-  if (state.rekey && state.vk !== vk) return;
+  // the page was hidden meanwhile: wipe() reset it, so drop this result
+  if (state.gen !== gen) {
+    if (!rekey) vk.fill(0); // a fresh key; on re-key vk is the live vault key
+    if (back) back.fill(0);
+    return;
+  }
   if (back.length !== vk.length || back.some((b, i) => b !== vk[i])) return say(t("js.vault.recoveryWrong"));
   back.fill(0);
 
@@ -291,9 +299,12 @@ async function unlockWithPasskey() {
   working(true);
   try {
     const s = state.status;
+    const gen = state.gen;
     const got = await vc.prfAssert(s.org, s.prfCredentialId);
-    state.vk = await vc.unwrapVaultKey(s.prfWrap, got.output, "prf", ctx({ credentialId: s.prfCredentialId }));
+    const vk = await vc.unwrapVaultKey(s.prfWrap, got.output, "prf", ctx({ credentialId: s.prfCredentialId }));
     got.output.fill(0);
+    if (state.gen !== gen) return vk.fill(0);
+    state.vk = vk;
     await enterNotes();
   } catch (e) {
     if (e && e.code === "decrypt") say(t("js.vault.prfWrongKey"));
@@ -314,14 +325,18 @@ async function unlockWithRecovery(ev) {
     } catch (e) {
       return say(t("js.vault.recoveryBad"));
     }
+    const gen = state.gen;
+    let vk;
     try {
-      state.vk = await vc.unwrapVaultKey(state.status.recoveryWrap, key, "recovery", ctx());
+      vk = await vc.unwrapVaultKey(state.status.recoveryWrap, key, "recovery", ctx());
     } catch (e) {
       key.fill(0);
       return say(e && e.code === "badid" ? t("js.vault.badId") : t("js.vault.recoveryWrong"));
     }
     key.fill(0);
     $("unlockKey").value = "";
+    if (state.gen !== gen) return vk.fill(0);
+    state.vk = vk;
     await enterNotes();
   } finally {
     working(false);
@@ -499,6 +514,7 @@ $("newKey").addEventListener("click", () => startEnroll(true));
 $("prfAdd2").addEventListener("click", () => addPasskeyToVault(false));
 $("prfNew2").addEventListener("click", () => addPasskeyToVault(true));
 $("rkCancel").addEventListener("click", () => {
+  state.gen++; // a re-key step still awaiting must not show Finish afterwards
   state.pending = null;
   clearRecoveryKey();
   say("");
