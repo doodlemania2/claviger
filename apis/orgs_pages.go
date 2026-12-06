@@ -97,7 +97,7 @@ const orgsPageHead = `{{define "head"}}<!doctype html>
 </section>{{end}}
 `
 
-var orgsPageTemplates = template.Must(template.New("pages").Parse(orgsPageHead + `
+var orgsPageTemplates = template.Must(template.New("pages").Parse(versionOrgsAssetRefs(orgsPageHead + `
 {{define "error"}}{{template "head" .}}
 <main class="card" id="app">
 <h1>{{.Heading}}</h1>
@@ -210,7 +210,7 @@ var orgsPageTemplates = template.Must(template.New("pages").Parse(orgsPageHead +
 <script type="module" src="/orgs/assets/admin.js"></script>
 </body></html>{{end}}
 
-`))
+`)))
 
 type orgsPageData struct {
 	Title, Heading, Message  string
@@ -353,17 +353,17 @@ func orgsAsset(e *core.RequestEvent) error {
 		return e.NotFoundError("", nil)
 	}
 
-	raw, err := orgsPagesFS.ReadFile("orgs_pages/" + name)
-	if err != nil {
+	body, ok := orgsAssetBodies[name]
+	if !ok {
 		return e.NotFoundError("", nil)
 	}
 
 	h := e.Response.Header()
 	h.Set("Content-Type", contentType)
-	h.Set("Cache-Control", "public, max-age=300")
+	h.Set("Cache-Control", AssetCacheControl(e.Request.URL.Query().Get("v"), orgsAssetHashes[name]))
 	h.Set("X-Content-Type-Options", "nosniff")
 
-	_, err = e.Response.Write(raw)
+	_, err := e.Response.Write([]byte(body))
 
 	return err
 }

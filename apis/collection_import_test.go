@@ -13,7 +13,7 @@ import (
 func TestCollectionsImport(t *testing.T) {
 	t.Parallel()
 
-	totalCollections := 62
+	totalCollections := 63
 
 	scenarios := []tests.ApiScenario{
 		{

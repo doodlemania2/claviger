@@ -1,7 +1,10 @@
 package apis
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
+	"sync"
 
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
@@ -40,7 +43,73 @@ const (
 	CaptchaFailedCode = "captcha_failed"
 
 	captchaVerifierStoreKey = "__clvCaptchaVerifier__"
+	captchaCacheStoreKey    = "__clvCaptchaCache__"
 )
+
+// captchaAttemptCache remembers the captcha checks that passed during one
+// batch, so that a transaction run again by the retry loop (Postgres,
+// CockroachDB, MySQL; #106, #177) does not verify a token twice: a provider
+// accepts a token once, so the repeat would fail the retry.
+//
+// Checks are matched by their position in the attempt (the n-th check of the
+// batch), not by the token alone, and the token hash has to match too. Two
+// sign-ups in one batch that reuse one token therefore still reach the
+// provider twice, and the second is refused as before. The cache lives on the
+// request event of the batch and is never shared between requests.
+type captchaAttemptCache struct {
+	mu     sync.Mutex
+	passed []string // hash of action and token per check position, "" when not passed
+	pos    int
+}
+
+// attachCaptchaCache stores a cache on the base event of a batch. The batch
+// copies the event store into every sub-request event, so they share it.
+func attachCaptchaCache(e *core.RequestEvent) *captchaAttemptCache {
+	c := &captchaAttemptCache{}
+	e.Set(captchaCacheStoreKey, c)
+
+	return c
+}
+
+// beginAttempt rewinds the position; call it at the start of every attempt.
+func (c *captchaAttemptCache) beginAttempt() {
+	if c == nil {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.pos = 0
+}
+
+func captchaCheckKey(action, token string) string {
+	sum := sha256.Sum256([]byte(action + "\x00" + token))
+
+	return hex.EncodeToString(sum[:])
+}
+
+// next claims the next check position and reports whether it already passed
+// with the same action and token in an earlier attempt.
+func (c *captchaAttemptCache) next(key string) (idx int, passed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	idx = c.pos
+	c.pos++
+
+	return idx, idx < len(c.passed) && c.passed[idx] == key
+}
+
+func (c *captchaAttemptCache) markPassed(idx int, key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for len(c.passed) <= idx {
+		c.passed = append(c.passed, "")
+	}
+	c.passed[idx] = key
+}
 
 // captcha outcomes (metric label values)
 const (
@@ -104,6 +173,20 @@ func captchaVerifierFor(app core.App, cfg core.CaptchaConfig) (captcha.Verifier,
 	})
 }
 
+// captchaCacheLookup claims the next check position of the batch cache of e (if
+// it has one) and reports whether that check already passed.
+func captchaCacheLookup(e *core.RequestEvent, action, token string) (cache *captchaAttemptCache, idx int, key string, passed bool) {
+	c, ok := e.Get(captchaCacheStoreKey).(*captchaAttemptCache)
+	if !ok || c == nil {
+		return nil, 0, "", false
+	}
+
+	key = captchaCheckKey(action, token)
+	idx, passed = c.next(key)
+
+	return c, idx, key, passed
+}
+
 // checkCaptcha enforces the captcha for the action. It returns nil when the
 // action does not require one.
 func checkCaptcha(e *core.RequestEvent, action string) error {
@@ -129,6 +212,12 @@ func checkCaptcha(e *core.RequestEvent, action string) error {
 		return captchaFailedError(e)
 	}
 
+	cache, cacheIdx, cacheKey, alreadyPassed := captchaCacheLookup(e, action, token)
+	if alreadyPassed {
+		// this check passed in an earlier attempt of the same batch
+		return nil
+	}
+
 	verifier, err := captchaVerifierFor(e.App, cfg)
 	if err == nil {
 		var res captcha.Result
@@ -142,6 +231,10 @@ func checkCaptcha(e *core.RequestEvent, action string) error {
 		if err == nil {
 			if res.Success {
 				record(captchaOutcomeSuccess)
+				if cache != nil {
+					cache.markPassed(cacheIdx, cacheKey)
+				}
+
 				return nil
 			}
 

@@ -20,11 +20,10 @@ concurrency:
 
 jobs:
   presence:
-    uses: doodlemania2/fleet-presence-dispatch/.github/workflows/presence-dispatch.yml@03a6a8ce5653d26611b84e8a643a55ebbd5fbf2e # main 2026-12-05
+    uses: doodlemania2/fleet-presence-dispatch/.github/workflows/presence-dispatch.yml@34fcda7c341680f7533ba79a1ecfdf6d211fa05c # main 2026-12-05, Forgejo canonical
     with:
       property: claviger
       targets: '["doodlemania2/claviger-site"]'
       runner: tdp-linux
-      kit_ref: 03a6a8ce5653d26611b84e8a643a55ebbd5fbf2e
     secrets:
       site_dispatch_token: ${{ secrets.SOCIALS_TOKEN }}

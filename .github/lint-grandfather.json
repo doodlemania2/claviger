@@ -1624,13 +1624,7 @@
       "file": "core/pastoral_hooks.go",
       "func": "auditSealedNoteReads",
       "kind": "cyclo",
-      "value": 25
-    },
-    {
-      "file": "core/pastoral_hooks.go",
-      "func": "auditSealedNoteReads",
-      "kind": "funlen",
-      "value": 95
+      "value": 22
     },
     {
       "file": "core/phone_region.go",
@@ -2146,7 +2140,7 @@
       "file": "oidc/login.go",
       "func": "",
       "kind": "filelen",
-      "value": 765
+      "value": 730
     },
     {
       "file": "oidc/login.go",
@@ -2422,7 +2416,7 @@
       "file": "tools/dialect/postgres.go",
       "func": "",
       "kind": "filelen",
-      "value": 718
+      "value": 702
     },
     {
       "file": "tools/dialect/postgres.go",

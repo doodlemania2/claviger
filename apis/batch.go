@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/filesystem"
 	"github.com/doodlemania2/claviger/tools/router"
 	"github.com/doodlemania2/claviger/tools/routine"
@@ -160,6 +162,7 @@ func batchTransaction(e *core.RequestEvent) error {
 		}
 
 		if err := bp.Process(e.Batch, txTimeout); err != nil {
+			logBatchTxFailure(e.App, err)
 			return firstApiError(err, e.BadRequestError("Batch transaction failed.", err))
 		}
 
@@ -178,19 +181,27 @@ type batchProcessor struct {
 }
 
 func (p *batchProcessor) Process(batch []*core.InternalRequest, timeout time.Duration) error {
-	p.results = make([]*BatchRequestResult, 0, len(batch))
-
-	if p.stopCh != nil {
-		close(p.stopCh)
-	}
-	p.stopCh = make(chan struct{}, 1)
-
-	if p.errCh != nil {
-		close(p.errCh)
-	}
-	p.errCh = make(chan error, 1)
+	// fork: a retried attempt must not verify a single-use captcha token again
+	captchaCache := attachCaptchaCache(p.baseEvent)
 
 	return p.app.RunInTransaction(func(txApp core.App) error {
+		captchaCache.beginAttempt()
+
+		// fork (#177): the transaction may run again (see core.RunInTransaction),
+		// so the per attempt state is reset here and not once per Process call
+		p.results = make([]*BatchRequestResult, 0, len(batch))
+		p.failedIndex = 0
+
+		if p.stopCh != nil {
+			close(p.stopCh)
+		}
+		p.stopCh = make(chan struct{}, 1)
+
+		if p.errCh != nil {
+			close(p.errCh)
+		}
+		p.errCh = make(chan error, 1)
+
 		// used to interupts the recursive processing calls in case of a timeout or connection close
 		defer func() {
 			p.stopCh <- struct{}{}
@@ -198,6 +209,13 @@ func (p *batchProcessor) Process(batch []*core.InternalRequest, timeout time.Dur
 
 		routine.FireAndForget(func() {
 			err := p.process(txApp, batch, 0)
+
+			if err != nil && dialect.Of(txApp.DB()).IsRetryable(batchCause(err)) {
+				// fork (#177): hand a deadlock or serialization failure to the
+				// transaction retry loop instead of reporting a failed request
+				p.errCh <- batchCause(err)
+				return
+			}
 
 			if err != nil {
 				err = validation.Errors{
@@ -547,4 +565,40 @@ func (e BatchResponseError) MarshalJSON() ([]byte, error) {
 		"code":     e.code,
 		"response": e.err,
 	})
+}
+
+// batchCause digs the driver error out of the ApiError layers that the
+// request handlers wrap it in (ApiError has no Unwrap, only RawData).
+func batchCause(err error) error {
+	for range 8 {
+		var apiErr *router.ApiError
+		if !errors.As(err, &apiErr) {
+			return err
+		}
+		inner, ok := apiErr.RawData().(error)
+		if !ok || inner == nil {
+			return err
+		}
+		err = inner
+	}
+	return err
+}
+
+// logBatchTxFailure (#177) records why a batch transaction ultimately failed:
+// the SQLSTATE code (a failure class, never row data) and the error type, so a
+// failure that the client only sees as "Batch transaction failed." can be
+// diagnosed. Request level failures (validation, rules) are not logged.
+func logBatchTxFailure(app core.App, err error) {
+	var apiErr *router.ApiError
+	var valErrs validation.Errors
+	if errors.As(err, &valErrs) || errors.As(err, &apiErr) {
+		return
+	}
+
+	cause := batchCause(err)
+	app.Logger().Warn(
+		"Batch transaction failed",
+		"sqlstate", dialect.SQLState(cause),
+		"errorType", fmt.Sprintf("%T", cause),
+	)
 }

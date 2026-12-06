@@ -1,7 +1,6 @@
 package dialect
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -643,21 +642,6 @@ func (postgresDialect) DetachDependentViews(db dbx.Builder, view string) (func()
 		}
 		return nil
 	}, nil
-}
-
-func (d postgresDialect) Retries() bool { return d.crdb }
-
-// IsRetryable is SQLSTATE 40001 (serialization_failure), which CockroachDB
-// raises for conflicting transactions (and for "restart transaction"). The
-// check goes through the SQLState method of the driver error (pgx), so this
-// package needs no driver.
-func (d postgresDialect) IsRetryable(err error) bool {
-	if !d.crdb || err == nil {
-		return false
-	}
-
-	var se interface{ SQLState() string }
-	return errors.As(err, &se) && se.SQLState() == "40001"
 }
 
 func (postgresDialect) AdaptDDL(sql string) string { return sql }

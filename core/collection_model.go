@@ -690,6 +690,7 @@ func onCollectionDeleteExecute(e *CollectionEvent) error {
 		return fmt.Errorf("[%s] system collections cannot be deleted", e.Collection.Name)
 	}
 
+	reloadCollectionsCacheOnRollback(e.App) // fork (#106): see FORK_SYNC.md
 	defer func() {
 		if err := e.App.ReloadCachedCollections(); err != nil {
 			e.App.Logger().Warn("Failed to reload collections cache", "error", err)
@@ -846,6 +847,7 @@ func onCollectionSave(e *CollectionEvent) error {
 }
 
 func onCollectionSaveExecute(e *CollectionEvent) error {
+	reloadCollectionsCacheOnRollback(e.App) // fork (#106): see FORK_SYNC.md
 	defer func() {
 		if err := e.App.ReloadCachedCollections(); err != nil {
 			e.App.Logger().Warn("Failed to reload collections cache", "error", err)

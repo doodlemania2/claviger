@@ -291,14 +291,15 @@ func (app *BaseApp) create(model Model, withValidations bool, isForAuxDB bool) e
 
 	if app.txInfo != nil {
 		// execute later after the transaction has completed
+		// the insert is undone with the failed attempt, so the model is new
+		// again for the next one (runs for retried attempts too)
+		app.txInfo.OnRollback(func() { event.Model.MarkAsNew() })
 		app.txInfo.OnComplete(func(txErr error) error {
 			if app.txInfo != nil && app.txInfo.parent != nil {
 				event.App = app.txInfo.parent
 			}
 
 			if txErr != nil {
-				event.Model.MarkAsNew() // reset "new" state
-
 				return app.OnModelAfterCreateError().Trigger(&ModelErrorEvent{
 					ModelEvent: *event,
 					Error:      txErr,

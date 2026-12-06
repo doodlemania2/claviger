@@ -41,8 +41,8 @@ test.afterAll(async () => {
 });
 
 async function signInOnHostedPage(page: Page, email: string, password: string) {
-    await page.getByLabel("Email or username").fill(email);
-    await page.getByLabel("Password").fill(password);
+    await page.locator("form#pw").getByLabel("Email or username").fill(email);
+    await page.locator("form#pw").getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 

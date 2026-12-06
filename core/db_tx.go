@@ -15,6 +15,9 @@ import (
 // with a retryable error (CockroachDB 40001, MySQL deadlock) is run.
 const txMaxAttempts = 20
 
+// txBackoff returns the pause before the next attempt (a variable so tests can skip the wait).
+var txBackoff = txRetryDelay
+
 func txRetryDelay(attempt int) time.Duration {
 	base := min(time.Duration(attempt*attempt)*5*time.Millisecond, time.Second)
 	return base + time.Duration(rand.Int64N(int64(base)+1))
@@ -44,36 +47,60 @@ func (app *BaseApp) runInTransaction(db dbx.Builder, fn func(txApp App) error, i
 		// run as part of the already existing transaction
 		return fn(app)
 	case *dbx.DB:
-		// fork (#106): CockroachDB (and MySQL on a deadlock) abort a transaction
+		// fork (#106): CockroachDB, PostgreSQL and MySQL abort a transaction
 		// that conflicts with another one and expect the client to run it again.
-		retry := dialect.Of(txOrDB).Retries()
-
-		for attempt := 1; ; attempt++ {
-			var txApp *BaseApp
-			txErr := txOrDB.TransactionalContext(app.Context(), nil, func(tx *dbx.Tx) error {
-				txApp = app.createTxApp(tx, isForAuxDB)
-				return fn(txApp)
-			})
-
-			// execute all after event calls on transaction complete
-			var afterFuncErr error
-			if txApp != nil && txApp.txInfo != nil {
-				afterFuncErr = txApp.txInfo.runAfterFuncs(txErr)
-			}
-
-			if txErr != nil && retry && attempt < txMaxAttempts && isRetryableTxError(txOrDB, txErr) {
-				time.Sleep(txRetryDelay(attempt))
-				continue
-			}
-
-			if afterFuncErr != nil {
-				return errors.Join(txErr, afterFuncErr)
-			}
-
-			return txErr
-		}
+		return app.runInTransactionRetrying(txOrDB, dialect.Of(txOrDB).Retries(), func(err error) bool {
+			return isRetryableTxError(txOrDB, err)
+		}, fn, isForAuxDB)
 	default:
 		return errors.New("failed to start transaction (unknown db type)")
+	}
+}
+
+// runInTransactionRetrying runs fn in a transaction and, when retry is true and
+// isRetryable accepts the error, runs it again up to txMaxAttempts times.
+//
+// The body of fn can therefore run more than once: it must not do outside
+// effects (mail, webhooks, captcha, counters). The OnComplete callbacks (the
+// After*Error and After*Success model hooks) run once, for the final outcome
+// only; those of an attempt that is about to be retried are dropped. The
+// OnRollback callbacks (model state restoration, such as MarkAsNew after an
+// insert that was rolled back) are different: they run for every failed
+// attempt, retried or final, because the next attempt starts from that state.
+func (app *BaseApp) runInTransactionRetrying(
+	db *dbx.DB,
+	retry bool,
+	isRetryable func(error) bool,
+	fn func(txApp App) error,
+	isForAuxDB bool,
+) error {
+	for attempt := 1; ; attempt++ {
+		var txApp *BaseApp
+		txErr := db.TransactionalContext(app.Context(), nil, func(tx *dbx.Tx) error {
+			txApp = app.createTxApp(tx, isForAuxDB)
+			return fn(txApp)
+		})
+
+		if txErr != nil && retry && attempt < txMaxAttempts && isRetryable(txErr) {
+			// another attempt follows: the failed one has no outcome to report
+			if txApp != nil && txApp.txInfo != nil {
+				txApp.txInfo.discardAfterFuncs()
+			}
+			time.Sleep(txBackoff(attempt))
+			continue
+		}
+
+		// execute all after event calls on transaction complete
+		var afterFuncErr error
+		if txApp != nil && txApp.txInfo != nil {
+			afterFuncErr = txApp.txInfo.runAfterFuncs(txErr)
+		}
+
+		if afterFuncErr != nil {
+			return errors.Join(txErr, afterFuncErr)
+		}
+
+		return txErr
 	}
 }
 
@@ -99,10 +126,11 @@ func (app *BaseApp) createTxApp(tx *dbx.Tx, isForAuxDB bool) *BaseApp {
 
 // TxAppInfo represents an active transaction context associated to an existing app instance.
 type TxAppInfo struct {
-	parent     *BaseApp
-	afterFuncs []func(txErr error) error
-	mu         sync.Mutex
-	isForAuxDB bool
+	parent        *BaseApp
+	afterFuncs    []func(txErr error) error
+	rollbackFuncs []func()
+	mu            sync.Mutex
+	isForAuxDB    bool
 }
 
 // OnComplete registers the provided callback that will be invoked
@@ -118,12 +146,44 @@ func (a *TxAppInfo) OnComplete(fn func(txErr error) error) {
 	a.afterFuncs = append(a.afterFuncs, fn)
 }
 
+// OnRollback registers a state restoration callback (no outcome hooks, no
+// outside effects) that runs whenever the transaction attempt fails, whether
+// or not the attempt is retried. It is not run on success.
+func (a *TxAppInfo) OnRollback(fn func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.rollbackFuncs = append(a.rollbackFuncs, fn)
+}
+
+// discardAfterFuncs drops the outcome callbacks of a failed attempt that is
+// about to be retried (the attempt has failed); the rollback callbacks still run.
+func (a *TxAppInfo) discardAfterFuncs() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.runRollbackFuncsLocked()
+	a.afterFuncs = nil
+}
+
+func (a *TxAppInfo) runRollbackFuncsLocked() {
+	for _, call := range a.rollbackFuncs {
+		call()
+	}
+	a.rollbackFuncs = nil
+}
+
 // note: can be called only once because TxAppInfo is cleared
 func (a *TxAppInfo) runAfterFuncs(txErr error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
 	var errs []error
+
+	if txErr != nil {
+		a.runRollbackFuncsLocked()
+	}
+	a.rollbackFuncs = nil
 
 	for _, call := range a.afterFuncs {
 		if err := call(txErr); err != nil {

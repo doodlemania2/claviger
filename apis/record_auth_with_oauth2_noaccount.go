@@ -2,7 +2,11 @@ package apis
 
 import (
 	"errors"
+	"log/slog"
+	"strings"
+	"unicode/utf8"
 
+	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/router"
 )
 
@@ -27,7 +31,53 @@ import (
 // when no account matches the identity and none could be created.
 const OAuth2NoAccountCode = "oauth2_no_account"
 
-func markOAuth2NoAccount(err error) error {
+// oauth2AppleRelayDomain is the domain of Apple's Hide My Email addresses.
+const oauth2AppleRelayDomain = "privaterelay.appleid.com"
+
+// oauth2EmailDomain returns the lowercased part of the address after the last
+// "@", or "none" when there is no address. It never returns the local part.
+func oauth2EmailDomain(email string) string {
+	i := strings.LastIndex(email, "@")
+	if i < 0 || i == len(email)-1 {
+		return "none"
+	}
+
+	domain := strings.ToLower(strings.TrimSpace(email[i+1:]))
+
+	// the address comes from the provider; a DNS name is at most 253 characters
+	if len(domain) > maxLoggedEmailDomain {
+		n := maxLoggedEmailDomain
+		for n > 0 && !utf8.RuneStart(domain[n]) {
+			n-- // cut on a character boundary, never inside a multi-byte rune
+		}
+		domain = domain[:n]
+	}
+
+	return domain
+}
+
+const maxLoggedEmailDomain = 253
+
+// logOAuth2NoAccount writes one WARN line for a refused sign-in so a deployment
+// can tell a Hide My Email address or a second account from a broken link.
+// Only the collection, the provider and the email domain are logged: never the
+// address, the provider user id, the name or a token.
+func logOAuth2NoAccount(e *core.RecordAuthWithOAuth2RequestEvent) {
+	domain := oauth2EmailDomain(e.OAuth2User.Email)
+
+	e.App.Logger().Warn(
+		"OAuth2 sign-in refused: no matching account and none could be created",
+		slog.String("collection", e.Collection.Name),
+		slog.String("provider", e.ProviderName),
+		slog.String("emailDomain", domain),
+		slog.Bool("relay", domain == oauth2AppleRelayDomain),
+		slog.String("reason", "no_account"),
+	)
+}
+
+func markOAuth2NoAccount(e *core.RecordAuthWithOAuth2RequestEvent, err error) error {
+	logOAuth2NoAccount(e)
+
 	var apiErr *router.ApiError
 	if !errors.As(err, &apiErr) {
 		apiErr = router.NewBadRequestError("Failed to authenticate.", err)

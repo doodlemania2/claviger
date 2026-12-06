@@ -90,7 +90,7 @@ Files the fork modifies that upstream also owns (expect conflicts here):
 | File | Risk | Notes |
 | --- | --- | --- |
 | `go.mod` / `go.sum` | MEDIUM | Take upstream's, then re-add `go-webauthn/webauthn` and the OTLP/grpc pins. Run `go mod tidy`. |
-| `core/collection_model.go` | **HIGH** | `MarshalJSON` redaction. See the checklist. |
+| `core/collection_model.go` | **HIGH** | `MarshalJSON` redaction. See the checklist. Also one line at the top of `onCollectionSaveExecute` and one before the `defer` in `onCollectionDeleteExecute`: `reloadCollectionsCacheOnRollback(e.App)` (logic in the fork-only `core/collection_cache_rollback.go`, #106). It reloads the collections cache from committed state after a rolled-back (possibly retried) transaction attempt, because a retried attempt drops the After*Error hooks that did it. If upstream restructures the two execute funcs, re-add the call. `TestRetriedCollection*` catch a miss. |
 | `core/collection_model_auth_options.go` | MEDIUM | Our addition is the `WebAuthn` field (`WebAuthnConfig.Discoverable`) and one `o.validateSignInMethods(cv)` call in `validate` (logic lives in the fork-only `core/collection_webauthn_validate.go`). #178 adds the `SMSOTP` field (`json:"smsOtp,omitzero"`), its `validation.Field`, one `o.validateSMSOTP(cv)` call and `o.SMSOTP.Enabled` in the MFA method count (logic in the fork-only `core/sms_otp.go`). |
 | `core/app.go`, `core/base.go` | LOW/MEDIUM | Our hook methods and fields (incl. `OnAuditEntry`, #74: interface method, `onAuditEntry` field/init/accessor, and `app.registerAuditHooks()` at the end of `registerBaseHooks`). `core/base.go` also has the OTLP `slog` tee and the logger sink-failure tally inside `runLogsWrite`. |
 | `core/base.go` (traces/metrics) | LOW | One call, `app.initTelemetry()`, in `Bootstrap` just before `initDataDB` (#76). Must stay before the DB connections. |
@@ -226,6 +226,7 @@ Upstream-owned files the fork edits. Re-check these on every sync merge (conflic
 | `ui/src/router.js`, `ui/src/store.js` | `#/settings/api-keys` route and nav entry (#95). |
 | `core/base.go` | `app.registerSessionHooks()` (#93). |
 | `apis/middlewares.go` | `loadAuthToken`: `checkSessionClaim` after `FindAuthRecordByToken` (#93). |
+| `apis/middlewares.go` | `logRequest`: the logged `url` and `referer` pass through `redactURLForLog` (`apis/log_redact.go`), which blanks token-bearing query and fragment values such as `id_token_hint`, `code`, `state` (#187). The OTLP log export copies the same record, and spans carry no URL. `go test -run 'TestRedactURLForLog|TestRequestLogRedacts' ./apis/`. |
 | `apis/record_helpers.go` | `recordAuthResponse`: `checkNotBanned` before the MFA step, `attachSession` after it (#93). |
 | `apis/record_auth_refresh.go` | `carrySession` keeps the sid and extends the session; `skipSessionAttach` for non-refreshable tokens (#93). |
 | `apis/record_auth_password_reset_request.go` | `silentlyRefuseBanned` (#93). |
@@ -288,6 +289,7 @@ Fork-only files for #93: `core/session.go`, `core/ban.go`, `migrations/178000060
 | `apis/record_helpers.go` | `checkMFA` rewritten for per-account TOTP enforcement (`core.HasActiveTOTP`, passkey exemption, TOTP required as the second factor for enrolled accounts, zero-duration guard `mfaSessionDuration`); the 401 MFA body is built by `mfaRequiredBody` (adds `"totp": true`) (#90). |
 | `apis/record_auth.go` | One line: `bindTOTPApi(sub)` (#90). |
 | `core/base.go` | One line: `app.registerTOTPHooks()` (#90). |
+| `core/base.go` | Three calls in `registerBaseHooks`, after `app.registerTOTPHooks()`: `app.registerPastoralHooks()` (#86), `app.registerPastoralExpiryHooks()` (#86-5) and `app.registerPastoralVaultHooks()` (#86-6). Re-add all three if upstream rewrites that list; `go test -run Pastoral ./core/ ./apis/` fails without them. |
 | `cmd/superuser.go` | One line: `superuserTOTPDisableCommand` registered (#90). |
 | `core/collection_query_test.go`, `apis/collection_import_test.go`, `apis/collection_test.go` | System collection counts 18 to 19 and `_totps` in the list (#90). Other batch-3 collections add to these counts too. |
 
@@ -394,7 +396,8 @@ CockroachDB is the Postgres dialect with a flag (`postgresDialect{crdb: true}`, 
 
 | File | Change | Re-check when upstream touches |
 | --- | --- | --- |
-| `core/db_tx.go` | `runInTransaction` loops: a transaction that the server aborted with a retryable error (CockroachDB 40001, MySQL deadlock) runs again, up to `txMaxAttempts`. One attempt (the old code) on SQLite and PostgreSQL. | `runInTransaction`: keep the loop and the `afterFuncs` call per attempt. |
+| `core/db_tx.go` | `runInTransaction` loops: a transaction that the server aborted with a retryable error (CockroachDB 40001, PostgreSQL 40001 and 40P01, MySQL deadlock) runs again, up to `txMaxAttempts`. One attempt (the old code) on SQLite. | `runInTransaction`: keep the loop (now `runInTransactionRetrying`) and the rule that `afterFuncs` run once, for the final outcome only; an attempt that will be retried drops them (`discardAfterFuncs`), but `OnRollback` callbacks (the `MarkAsNew` in `db.go` `create`) still run for every failed attempt, so a retried insert is an INSERT again. `txBackoff` is a variable so tests skip the wait. `TestRunInTransactionRetryingAfterFuncs` and `TestRunInTransactionRetryingRestoresNewState` check it. |
+| `apis/batch.go` | Retry and cause logging (#177): `batchProcessor.Process` resets its per-attempt state inside the `RunInTransaction` callback, hands a retryable driver error (found through `ApiError.RawData`) to the retry loop unwrapped, and `logBatchTxFailure` logs one WARN with the SQLSTATE. | `Process`: keep the state reset inside the callback and the `IsRetryable` branch in the goroutine, and the captcha cache (`attachCaptchaCache` before the transaction, `beginAttempt` at the top of the callback) so a retry does not verify a single-use captcha token twice. |
 | `core/collection_record_table_sync.go` | `dialect.BuildIndexFor` instead of `BuildIndex` (MySQL reads the column types); `DropIndexIfExists` instead of the raw `DROP INDEX IF EXISTS`; `FinishIndexDrops` at the end of `createCollectionIndexes`. | Index creation and drop code, `ConvertMultiplicity`. |
 | `core/collection_query.go`, `core/household.go` | `CAST(... AS TEXT)` takes the type from `TextCastType()` (MySQL: `CHAR`). | New raw `CAST(.. AS TEXT)`. |
 | `core/validators/db.go`, `core/record_model.go`, `forms/record_upsert.go` | `normalizeMySQLUniqueError` after the Postgres one (`db_postgres.go`, `_stub.go`); `NormalizeUniqueIndexError` takes the collection's index definitions as a variadic last argument (MySQL names the violated index, not its columns), both callers pass them. | `NormalizeUniqueIndexError` and its callers. |

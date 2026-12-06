@@ -262,7 +262,7 @@ Claviger does not translate user SQL; translating it would turn this into a hard
 
 ### Running the Postgres tests
 
-The same suites run against CockroachDB and MySQL: point `CLAVIGER_TEST_PG_URL` at a server of that engine (see [CockroachDB](#cockroachdb) and [MySQL](#mysql-experimental) for the URLs and what is skipped). The tests that differ per engine are listed in `tests/pgtests/engine_test.go` (`engineGaps`).
+The same suites run against CockroachDB, MySQL and SQL Server (and libSQL, with its own variables, see [libSQL](#libsql-experimental)); [CI](#ci-for-cockroachdb-mysql-sql-server-and-libsql) runs them report-only on master: point `CLAVIGER_TEST_PG_URL` at a server of that engine (see [CockroachDB](#cockroachdb) and [MySQL](#mysql-experimental) for the URLs and what is skipped). The tests that differ per engine are listed in `tests/pgtests/engine_test.go` (`engineGaps`).
 
 ```sh
 # against a throwaway local Postgres 16 (downloaded on first use, no Docker needed;
@@ -294,6 +294,24 @@ The tests that cannot pass on Postgres are listed in `tests/postgres_skip.txt`, 
 **CI.** The `postgres` job is a matrix over the supported majors, pinned to patch releases (16.15 and 17.11): 16 on every PR and push, 17 on pushes to master and manual runs. Each leg runs `tests/pgtests`, the regular suites (`scripts/test_postgres_suites.sh`, which retries a failed test once and reports it as flaky) and the migrate-db smoke test.
 
 **The skip list.** `tests/postgres_skip.txt` went from 35 tests at M4 to 16 at M6. Tests that only asserted a SQLite spelling were made engine neutral with two small helpers (`tests.ColumnType` and `tests.NormalizeQuotes`, one line per test); the 16 that remain assert SQLite SQL text, SQLite catalogs or SQLite column defaults (two are SQLite-only watcher tests that never touch Postgres), and each names where the Postgres behavior is covered. The list may only shrink.
+
+### Transaction bodies can run more than once
+
+PostgreSQL aborts a transaction on a deadlock (40P01) or a serialization
+failure (40001), and CockroachDB on a conflicting transaction (40001), and
+expects the client to run it again. `RunInTransaction` (and so every batch
+request) does that, up to 20 attempts, so **a transaction body can run more
+than once** on these engines (and on MySQL after a deadlock). SQLite runs it once.
+
+- Do no outside effect inside a transaction body: no mail, webhook, SMS, call to
+  an external service, rate-limit count or log line you rely on seeing once.
+  Anything that has to happen once goes into an `*AfterSuccess` hook (or
+  `TxInfo().OnComplete`), which runs once, after the commit.
+- The `*AfterError` hooks run once too, for the final outcome only; the error of
+  an attempt that is run again is not reported to them.
+- A single-use credential checked inside the body, such as a captcha token, would
+  fail the second attempt. A batch remembers the captcha checks that passed, so a
+  retry does not send the token to the provider again.
 
 ### For developers
 
@@ -617,103 +635,17 @@ Every test creates and drops its own database (`CREATE DATABASE ... COLLATE Lati
 
 Bugs that these runs found, fixed since: dbx's mssql builder leaves the offset of every unpaged query at 0 and emits `ORDER BY (SELECT NULL) OFFSET 0 ROWS` for it (the query builder is replaced, see `tools/dialect/mssql_builder.go`); the same builder cannot page a `SELECT DISTINCT` without an `ORDER BY`; the fixture's stored view queries (`OVER()`) are SQLite SQL.
 
-## CI for CockroachDB, MySQL, libSQL and SQL Server (for the conductor)
+## CI for CockroachDB, MySQL, SQL Server and libSQL
 
-Nothing here is wired into `.github/workflows/test.yml` yet. Two jobs would do it, each after the `test` job, on the same runner tier as the `postgres` job. The service container syntax of GitHub Actions cannot pass arguments to the CockroachDB image, so that one is started with a `docker run` step.
+`.github/workflows/engines.yml` runs the tagged suite (`tests/pgtests`) against a real server of each engine, on GitHub-hosted runners. It is **report-only**: it triggers on pushes to `master` and on manual runs (`gh workflow run engines.yml`), never on pull requests; it is not in `ci-ok`'s `needs`; and every job has `continue-on-error: true`, so a failing engine never turns `master` red. An engine is marked supported here only once its job is green.
 
-```yaml
-  cockroach:
-    needs: test
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
-    env:
-      CLAVIGER_TEST_PG_URL: postgresql://root@127.0.0.1:26257/defaultdb?sslmode=disable
-    steps:
-      - uses: actions/checkout@<sha>
-      - uses: actions/setup-go@<sha>
-        with: { go-version-file: go.mod }
-      - name: Start CockroachDB
-        run: |
-          docker run -d --name crdb -p 26257:26257 cockroachdb/cockroach:v25.4.21 \
-            start-single-node --insecure --cache=512MiB --max-sql-memory=512MiB
-          until docker exec crdb ./cockroach sql --insecure -e 'select 1' >/dev/null 2>&1; do sleep 1; done
-          for q in "SET CLUSTER SETTING jobs.registry.interval.adopt = '1s'" \
-                   "SET CLUSTER SETTING jobs.registry.interval.cancel = '1s'" \
-                   "SET CLUSTER SETTING sql.stats.automatic_collection.enabled = false" \
-                   "ALTER RANGE default CONFIGURE ZONE USING gc.ttlseconds = 5"; do
-            docker exec crdb ./cockroach sql --insecure -e "$q"; done
-      - run: go test -tags postgres -count=1 -v ./tests/pgtests/... | tee crdb.log   # expect about 440 PASS, 0 FAIL, skips named known_gap(cockroach) or MultiReplica
-      - run: scripts/test_migrate_db_smoke.sh
+| Job | Server | How it is started | Selection |
+| --- | --- | --- | --- |
+| `cockroach` | `cockroachdb/cockroach:v25.4.21`, single node | `docker run` step (a service container cannot pass arguments to the image), then the settings from the CockroachDB section above ("Running the tests") | `CLAVIGER_TEST_PG_URL=postgresql://root@127.0.0.1:26257/defaultdb?sslmode=disable`, tag `postgres`; plus `scripts/test_migrate_db_smoke.sh` |
+| `mysql` | `mysql:8.4.6` | service container | `CLAVIGER_TEST_PG_URL=mysql://root:test@127.0.0.1:3306/claviger`, tag `postgres` |
+| `mssql` | `mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04` (amd64, 2 GiB or more) | service container | `CLAVIGER_TEST_PG_URL=sqlserver://sa:...@127.0.0.1:1433?database=master&encrypt=disable`, tag `postgres` |
+| `libsql` | `ghcr.io/tursodatabase/libsql-server:v0.24.33` (sqld with namespaces) | `docker run` step (arguments after the image name) | `CLAVIGER_TEST_DB=libsql`, `CLAVIGER_TEST_LIBSQL_URL` and `..._ADMIN_URL`, tags `postgres,libsql`; plus the samples `./core -run '^TestRecord|^TestCollection'` and `./apis -run '^TestRecordCrud'` |
 
-  mysql:
-    needs: test
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
-    services:
-      mysql:
-        image: mysql:8.4
-        env: { MYSQL_ROOT_PASSWORD: test, MYSQL_DATABASE: claviger }
-        ports: ["3306:3306"]
-        options: >-
-          --health-cmd "mysqladmin ping -ptest" --health-interval 5s --health-retries 20
-    env:
-      CLAVIGER_TEST_PG_URL: mysql://root:test@127.0.0.1:3306/claviger
-    steps:
-      - uses: actions/checkout@<sha>
-      - uses: actions/setup-go@<sha>
-        with: { go-version-file: go.mod }
-      - run: go test -tags postgres -count=1 -v ./tests/pgtests/... | tee mysql.log   # expect about 420 PASS, 0 FAIL
-```
+The harness needs no engine specific code: `tests/pgtests` detects the engine from the URL and the server (`engine_test.go`), and the tests that differ per engine are the `known_gap(<engine>)` skips and `engineGaps`. Every job ends with `scripts/ci/check_engine_log`, which fails on a failed test, a panic, a skip that is not a documented known gap, and a run that passes fewer tests than the job's minimum (a green that ran nothing is a failure). To run the same check locally: `go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine.log; scripts/ci/check_engine_log engine.log 340`.
 
-The SQL Server job (`mcr.microsoft.com/mssql/server:2022-latest` needs 2 GiB or more, and an amd64 runner):
-
-```yaml
-  mssql:
-    needs: test
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
-    services:
-      mssql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
-        env: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Test_Passw0rd!" }
-        ports: ["1433:1433"]
-        options: >-
-          --memory 3g --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Test_Passw0rd! -Q 'SELECT 1'"
-          --health-interval 5s --health-retries 30
-    env:
-      CLAVIGER_TEST_PG_URL: sqlserver://sa:Test_Passw0rd!@127.0.0.1:1433?database=master&encrypt=disable
-    steps:
-      - uses: actions/checkout@<sha>
-      - uses: actions/setup-go@<sha>
-        with: { go-version-file: go.mod }
-      - run: go test -tags postgres -count=1 -v ./tests/pgtests/... | tee mssql.log   # expect about 430 PASS, 0 FAIL
-```
-
-On the `tdp-k3s` tier the job must not start before the CockroachDB and MySQL ones have finished if the node is small: SQL Server takes 2 GiB at idle.
-
-Check the counts the way the `postgres` job does (`grep -c -- '--- PASS'` against a minimum, any `--- SKIP` that is not `known_gap` or a multi replica test fails the job). The regular suites on these engines are not part of this proposal: they build one database per test app (4 to 7 seconds), so a full run takes hours; run a sample (`./core -run '^TestRecord'`, `./apis -run '^TestRecordCrud'`) with `CLAVIGER_TEST_DB=postgres` if you want one.
-
-### libSQL
-
-One more job, same shape (the sqld image takes its arguments after the image name, so it is started with a `docker run` step like CockroachDB; pin the image to a digest or a released tag instead of `latest` in CI):
-
-```yaml
-  libsql:
-    needs: test
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
-    env:
-      CLAVIGER_TEST_DB: libsql
-      CLAVIGER_TEST_LIBSQL_URL: http://127.0.0.1:18090
-      CLAVIGER_TEST_LIBSQL_ADMIN_URL: http://127.0.0.1:18091
-    steps:
-      - uses: actions/checkout@<sha>
-      - uses: actions/setup-go@<sha>
-        with: { go-version-file: go.mod }
-      - name: Start sqld
-        run: |
-          docker run -d --name sqld -p 127.0.0.1:18090:8080 -p 127.0.0.1:18091:8081 \
-            ghcr.io/tursodatabase/libsql-server:<tag> /bin/sqld --enable-namespaces --admin-listen-addr 0.0.0.0:8081
-          until curl -sf -X POST http://127.0.0.1:18090/v2/pipeline -d '{"requests":[{"type":"execute","stmt":{"sql":"select 1"}}]}' >/dev/null; do sleep 1; done
-      - run: go test -tags postgres,libsql -count=1 -v ./tests/pgtests/... | tee libsql.log   # expect 0 FAIL; skips are known_gap(libsql)
-      - run: go test -count=1 ./core -run '^TestRecord' -timeout 20m
-      - run: go test -count=1 ./apis -run '^TestRecordCrud' -timeout 30m
-```
-
-The auth token tests need a second sqld with `SQLD_AUTH_JWT_KEY` and a signed token; add them only if you want the CI to cover the token path (the unit tests of the URL parsing and the redaction run in the normal `test` job, without a server).
+There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites (one database per test app, hours per engine) are not part of these jobs. The images are pinned by hand; Dependabot does not scan workflow service images.

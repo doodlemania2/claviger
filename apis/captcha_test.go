@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
 	"github.com/doodlemania2/claviger/tools/captcha"
+	"github.com/doodlemania2/claviger/tools/router"
 )
 
 type fakeCaptcha struct {
@@ -374,4 +376,92 @@ func TestCaptchaSettingsAPIRedactsSecret(t *testing.T) {
 		ExpectedContent: []string{`"captcha"`},
 		ExpectedEvents:  map[string]int{},
 	}).Test(t)
+}
+
+// A batch transaction that the database aborts is run again (Postgres,
+// CockroachDB, MySQL). The retry must not send a passed single-use token to
+// the provider a second time, while a token reused by two sign-ups of one
+// batch must still be refused the second time.
+func TestCaptchaBatchRetryDoesNotReverify(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	app.Settings().Captcha = core.CaptchaConfig{
+		Provider: core.CaptchaProviderTurnstile, SiteKey: "s", SecretKey: "k",
+		Actions: core.CaptchaActions{SignUp: true},
+	}
+
+	// the provider accepts every token once
+	seen := map[string]bool{}
+	var mu sync.Mutex
+	provider := &onceCaptcha{seen: seen, mu: &mu}
+	apis.SetCaptchaVerifierForTest(app, provider)
+
+	newEvent := func(token string) *core.RequestEvent {
+		req := httptest.NewRequest(http.MethodPost, "/api/collections/users/records", nil)
+		req.Header.Set(apis.CaptchaHeader, token)
+
+		return &core.RequestEvent{App: app, Event: router.Event{Request: req}}
+	}
+
+	base := newEvent("base")
+	beginAttempt := apis.AttachCaptchaCacheForTest(base)
+
+	// the sub-request events of a batch copy the base event store
+	sub := func(token string) *core.RequestEvent {
+		e := newEvent(token)
+		e.SetAll(base.GetAll())
+		return e
+	}
+
+	// attempt 1: the first sign-up passes (provider hit 1)
+	beginAttempt()
+	if err := apis.CheckCaptchaForTest(sub("t1"), core.CaptchaActionSignUp); err != nil {
+		t.Fatalf("attempt 1: %v", err)
+	}
+
+	// attempt 2 (the retry): the same check passes without asking the provider
+	beginAttempt()
+	if err := apis.CheckCaptchaForTest(sub("t1"), core.CaptchaActionSignUp); err != nil {
+		t.Fatalf("retry must not re-verify t1: %v", err)
+	}
+
+	// a second sign-up of the batch that reuses t1 is still refused (hit 2)
+	if err := apis.CheckCaptchaForTest(sub("t1"), core.CaptchaActionSignUp); err == nil {
+		t.Fatal("a reused token must be refused by the provider")
+	}
+
+	// a different token at a cached position is not covered by the cache (hit 3)
+	beginAttempt()
+	if err := apis.CheckCaptchaForTest(sub("other"), core.CaptchaActionSignUp); err != nil {
+		t.Fatalf("fresh token: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if provider.hits != 3 {
+		t.Fatalf("provider hits = %d, want 3", provider.hits)
+	}
+}
+
+type onceCaptcha struct {
+	mu   *sync.Mutex
+	seen map[string]bool
+	hits int
+}
+
+func (o *onceCaptcha) Name() string { return "turnstile" }
+
+func (o *onceCaptcha) Verify(_ context.Context, req captcha.Request) (captcha.Result, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.hits++
+	if o.seen[req.Token] {
+		return captcha.Result{Reason: "timeout-or-duplicate"}, nil
+	}
+	o.seen[req.Token] = true
+
+	return captcha.Result{Success: true}, nil
 }
