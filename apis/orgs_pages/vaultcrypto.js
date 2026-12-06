@@ -235,8 +235,15 @@ export async function openNote(vk, envelope, ctx) {
 // the ids can be bound into the ciphertext before the note exists
 export function newNoteId() {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  // rejection sampling: only bytes below 252 (7 * 36) are used, so every
+  // character is equally likely
+  const limit = 256 - (256 % alphabet.length);
   let out = "";
-  for (const b of randomBytes(15)) out += alphabet[b % alphabet.length];
+  while (out.length < 15) {
+    for (const b of randomBytes(32)) {
+      if (b < limit && out.length < 15) out += alphabet[b % alphabet.length];
+    }
+  }
   return out;
 }
 
