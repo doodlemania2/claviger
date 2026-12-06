@@ -56,3 +56,17 @@ func CheckCaptchaForTest(e *core.RequestEvent, action string) error { return che
 func AttachCaptchaCacheForTest(e *core.RequestEvent) func() {
 	return attachCaptchaCache(e).beginAttempt
 }
+
+func BatchCauseForTest(err error) error { return batchCause(err) }
+
+func OrgsAssetURLForTest(name string) string { return orgsAssetURL(name) }
+
+// OrgsAssetNamesForTest lists the embedded org page assets.
+func OrgsAssetNamesForTest() []string {
+	names := make([]string, 0, len(orgsAssetHashes))
+	for n := range orgsAssetHashes {
+		names = append(names, n)
+	}
+
+	return names
+}
