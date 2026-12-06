@@ -278,8 +278,9 @@ async function finishEnroll() {
     state.vk = p.vk;
     state.pending = null;
     clearRecoveryKey();
-    say(t("js.vault.enrolled"), "ok");
     await enterNotes();
+    // after entering: enterNotes clears the status line, which would wipe this confirmation at once
+    if ($("vstatus").hidden) say(t("js.vault.enrolled"), "ok");
   } finally {
     working(false);
   }
