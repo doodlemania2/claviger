@@ -140,6 +140,21 @@ export function smsOtpAccordion(collection) {
                         placeholder: "{OTP} is your {APP_NAME} sign-in code.",
                         hint: "Must contain {OTP}. A last line for phone autofill is added automatically.",
                     }),
+                    textField("senderName", "Sender name (optional)", {
+                        className: "col-sm-12",
+                        placeholder: "The name your texts come from",
+                        hint: "US carriers require a consent line at the phone field. When set, the hosted sign-in page shows it with this name.",
+                    }),
+                    textField("termsUrl", "Terms link (optional)", {
+                        type: "url",
+                        placeholder: "https://example.com/terms",
+                        hint: "Absolute http(s) URL, shown next to the consent line.",
+                    }),
+                    textField("privacyUrl", "Privacy link (optional)", {
+                        type: "url",
+                        placeholder: "https://example.com/privacy",
+                        hint: "Absolute http(s) URL, shown next to the consent line.",
+                    }),
                     t.div(
                         { className: "col-sm-12" },
                         t.div(
