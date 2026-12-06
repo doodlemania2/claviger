@@ -484,7 +484,12 @@ $("rkCancel").addEventListener("click", () => {
   say("");
   show("notes");
 });
-window.addEventListener("pagehide", wipe);
+// pagehide must also change what is shown: after a back-forward cache restore the
+// page is not reloaded, so a visible notes screen would have no key left.
+window.addEventListener("pagehide", () => {
+  lock(false);
+  if (state.status && !state.status.enrolled) startEnroll(false);
+});
 root.addEventListener("click", touch);
 root.addEventListener("keydown", touch);
 
