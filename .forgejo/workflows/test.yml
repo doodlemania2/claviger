@@ -135,6 +135,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       db: ${{ steps.diff.outputs.db }}
+      # The Postgres majors to test, as a JSON list for the postgres matrix. Decided here because
+      # Forgejo expands a matrix without the event context: `github.event_name == 'pull_request'`
+      # inside the matrix read as false on PR #198 run 7, so PRs got both majors.
+      pg: ${{ steps.diff.outputs.pg }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,7 +150,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then echo "db=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" = "pull_request" ]; then
+            echo 'pg=["16.15"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'pg=["16.15", "17.11"]' >> "$GITHUB_OUTPUT"
+            echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           # Fail closed: if the base cannot be fetched or diffed, run Postgres.
           if ! git fetch -q --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
              || ! files=$(git diff --name-only "origin/$BASE_REF...HEAD"); then
@@ -186,7 +195,7 @@ jobs:
         # Pinned to patch releases (the newest of each major on 2026-11-08, from the official
         # image tags on Docker Hub); bump by hand: nothing scans workflow service
         # images. Keep the 16 entry at the lowest major we support.
-        pg: ${{ fromJSON(github.event_name == 'pull_request' && '["16.15"]' || '["16.15", "17.11"]') }}
+        pg: ${{ fromJSON(needs.changes.outputs.pg) }}
         # The two apis regexes are complements: every top-level test runs in exactly one.
         shard:
           - { id: apis-a, packages: "./tests ./apis", run: "^Test([A-F]|O)", min: 850 }
@@ -225,7 +234,7 @@ jobs:
         if: matrix.shard.id == 'rest'
         run: |
           set -o pipefail
-          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee pg-test.log
+          go test -tags postgres -count=1 -timeout 60m -v ./tests/pgtests/... | tee pg-test.log
           echo "known gaps (skipped on purpose):"
           grep -- '--- SKIP' pg-test.log | grep -- 'known_gap' || true
           if grep -- '--- SKIP' pg-test.log | grep -qv -- 'known_gap'; then
