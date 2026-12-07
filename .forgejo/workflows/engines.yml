@@ -1,8 +1,16 @@
 # Forgejo Actions port (#802). Heavy Linux jobs on vars.RUNNER_HEAVY (default tdp-linux), which supports services:.
 # Push and workflow_dispatch only, so there is no fork-PR exposure and no secret is read.
-# verify: tdp-linux exposes a Docker daemon to jobs (the cockroach and libsql jobs use `docker run`), and
-# 127.0.0.1:<port> reaches the service containers (published ports, as on GitHub's runners). In a container-network
-# runner the host is the service name (mysql, mssql) and the docker-run containers need that network too.
+#
+# Addressing: the job runs as a container on its own Docker network and the runner starts `services:` on it, so a
+# service is reached by its service name (mysql:3306, mssql:1433), never by localhost, and `ports:` is not used. The
+# cockroach and libsql jobs start their server with `docker run` through the host Docker socket: that container is a
+# SIBLING of the job, so it joins the job's network (scripts/ci/job-network) and is addressed by its container name.
+# Its name carries the run id and job, so concurrent runs on one host do not collide, and the last step of each job
+# removes it.
+#
+# ARCHITECTURE: tdp-linux is served by m1-docker (arm64, no LAN access) as well as by amd64 hosts, so a job can land on
+# either. Nothing here may assume amd64 except the mssql job, whose image is amd64 only: on an arm64 host that job
+# stops at its first step with a clear message (it is report-only, like every job in this file).
 name: Engines
 
 # Report-only CI for the other data stores of #106: CockroachDB, MySQL, SQL Server and libSQL.
@@ -38,7 +46,8 @@ jobs:
     timeout-minutes: 45
     continue-on-error: true
     env:
-      CLAVIGER_TEST_PG_URL: postgresql://root@127.0.0.1:26257/defaultdb?sslmode=disable
+      CI_ID: ${{ github.run_id }}-${{ github.job }}
+      CLAVIGER_TEST_PG_URL: postgresql://root@crdb-${{ github.run_id }}-${{ github.job }}:26257/defaultdb?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -46,20 +55,30 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Fails the job, with the reason, when the job container's network cannot be found.
+      - name: Find this job's Docker network
+        run: |
+          net=$(scripts/ci/job-network)
+          echo "job network: $net"
+          echo "NET=$net" >> "$GITHUB_ENV"
+
       - name: Start CockroachDB
         run: |
-          docker run -d --name crdb -p 127.0.0.1:26257:26257 cockroachdb/cockroach:v25.4.21 \
+          crdb="crdb-$CI_ID"
+          docker run -d --name "$crdb" --label "ci.job=$CI_ID" --network "$NET" cockroachdb/cockroach:v25.4.21 \
             start-single-node --insecure --cache=512MiB --max-sql-memory=512MiB
+          up=
           for _ in $(seq 60); do
-            docker exec crdb ./cockroach sql --insecure -e 'select 1' >/dev/null 2>&1 && break
+            if docker exec "$crdb" ./cockroach sql --insecure -e 'select 1' >/dev/null 2>&1; then up=1; break; fi
             sleep 2
           done
+          if [ -z "$up" ]; then docker logs "$crdb"; echo "::error::CockroachDB did not come up"; exit 1; fi
           # DDL takes 25 seconds by default; these settings make it about 2.
           for q in "SET CLUSTER SETTING jobs.registry.interval.adopt = '1s'" \
                    "SET CLUSTER SETTING jobs.registry.interval.cancel = '1s'" \
                    "SET CLUSTER SETTING sql.stats.automatic_collection.enabled = false" \
                    "ALTER RANGE default CONFIGURE ZONE USING gc.ttlseconds = 5"; do
-            docker exec crdb ./cockroach sql --insecure -e "$q"
+            docker exec "$crdb" ./cockroach sql --insecure -e "$q"
           done
 
       # -v and the check script: a skipped package (URL unset or unreachable) exits 0 and would
@@ -73,6 +92,10 @@ jobs:
       - name: migrate-db smoke test
         run: scripts/test_migrate_db_smoke.sh
 
+      - name: Remove this job's containers
+        if: always()
+        run: docker ps -aq --filter "label=ci.job=$CI_ID" | xargs -r docker rm -f || true
+
   mysql:
     name: mysql 8.4
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
@@ -84,15 +107,13 @@ jobs:
         env:
           MYSQL_ROOT_PASSWORD: test
           MYSQL_DATABASE: claviger
-        ports:
-          - 3306:3306
         options: >-
           --health-cmd "mysqladmin ping -ptest"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     env:
-      CLAVIGER_TEST_PG_URL: mysql://root:test@127.0.0.1:3306/claviger
+      CLAVIGER_TEST_PG_URL: mysql://root:test@mysql:3306/claviger
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -117,16 +138,22 @@ jobs:
         env:
           ACCEPT_EULA: "Y"
           MSSQL_SA_PASSWORD: Test_Passw0rd!
-        ports:
-          - 1433:1433
         options: >-
           --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Test_Passw0rd! -Q 'SELECT 1'"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
     env:
-      CLAVIGER_TEST_PG_URL: sqlserver://sa:Test_Passw0rd!@127.0.0.1:1433?database=master&encrypt=disable
+      CLAVIGER_TEST_PG_URL: sqlserver://sa:Test_Passw0rd!@mssql:1433?database=master&encrypt=disable
     steps:
+      # The SQL Server image is amd64 only, and tdp-linux can be an arm64 host (m1-docker).
+      - name: Needs an amd64 host
+        run: |
+          if [ "$(uname -m)" != x86_64 ]; then
+            echo "::error::the SQL Server image is amd64 only and this runner is $(uname -m); re-run on an amd64 host"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -147,9 +174,10 @@ jobs:
     timeout-minutes: 45
     continue-on-error: true
     env:
+      CI_ID: ${{ github.run_id }}-${{ github.job }}
       CLAVIGER_TEST_DB: libsql
-      CLAVIGER_TEST_LIBSQL_URL: http://127.0.0.1:18090
-      CLAVIGER_TEST_LIBSQL_ADMIN_URL: http://127.0.0.1:18091
+      CLAVIGER_TEST_LIBSQL_URL: http://sqld-${{ github.run_id }}-${{ github.job }}:8080
+      CLAVIGER_TEST_LIBSQL_ADMIN_URL: http://sqld-${{ github.run_id }}-${{ github.job }}:8081
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -157,16 +185,24 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Fails the job, with the reason, when the job container's network cannot be found.
+      - name: Find this job's Docker network
+        run: |
+          net=$(scripts/ci/job-network)
+          echo "job network: $net"
+          echo "NET=$net" >> "$GITHUB_ENV"
+
       - name: Start sqld
         run: |
-          docker run -d --name sqld -p 127.0.0.1:18090:8080 -p 127.0.0.1:18091:8081 \
+          sqld="sqld-$CI_ID"
+          docker run -d --name "$sqld" --label "ci.job=$CI_ID" --network "$NET" \
             ghcr.io/tursodatabase/libsql-server:v0.24.33 \
             /bin/sqld --enable-namespaces --admin-listen-addr 0.0.0.0:8081
           for _ in $(seq 60); do
-            curl -sf http://127.0.0.1:18090/health >/dev/null && exit 0
+            curl -sf "http://$sqld:8080/health" >/dev/null && exit 0
             sleep 2
           done
-          docker logs sqld
+          docker logs "$sqld"
           exit 1
 
       - name: Run the tagged suite on libSQL
@@ -181,3 +217,7 @@ jobs:
         run: |
           go test -count=1 ./core -run '^TestRecord|^TestCollection' -timeout 20m
           go test -count=1 ./apis -run '^TestRecordCrud' -timeout 30m
+
+      - name: Remove this job's containers
+        if: always()
+        run: docker ps -aq --filter "label=ci.job=$CI_ID" | xargs -r docker rm -f || true

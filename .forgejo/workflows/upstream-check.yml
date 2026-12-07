@@ -153,7 +153,7 @@ jobs:
         if: failure()
         env:
           NTFY_URL: ${{ secrets.NTFY_URL }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
         run: |
           if [ -z "$NTFY_URL" ]; then
             echo "::warning::NTFY_URL secret is not set; no failure notice was sent."

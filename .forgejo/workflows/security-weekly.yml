@@ -39,7 +39,13 @@ jobs:
 
       - name: Semgrep p/golang over every owned Go file (blocks on ERROR)
         run: |
-          pipx install "semgrep==${SEMGREP_VERSION}"
+          if command -v pipx >/dev/null 2>&1; then
+            pipx install "semgrep==${SEMGREP_VERSION}"
+          else
+            python3 -m venv "$RUNNER_TEMP/semgrep-venv"
+            "$RUNNER_TEMP/semgrep-venv/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
+            export PATH="$RUNNER_TEMP/semgrep-venv/bin:$PATH"
+          fi
           python3 - > "$RUNNER_TEMP/owned.txt" <<'PY'
           import json, os
           d = json.load(open('.github/owned-paths.json'))
@@ -72,7 +78,7 @@ jobs:
       - name: Notify ntfy on failure
         env:
           NTFY_URL: ${{ secrets.NTFY_URL }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
         run: |
           if [ -z "$NTFY_URL" ]; then echo "::warning::NTFY_URL secret is not set."; exit 0; fi
           curl -sS -m 15 --retry 2 -X POST "$NTFY_URL" -H "Title: claviger weekly security scan FAILED" \
