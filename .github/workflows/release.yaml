@@ -13,30 +13,29 @@ concurrency:
 
 permissions:
   contents: write
+  # The gate reads the forgejo/ci-ok commit status.
+  statuses: read
 
+# This repository is public: every job runs on a GitHub-hosted runner and never falls back to (or reads a variable
+# naming) a self-hosted label. Only this workflow runs on the mirror; CI runs on the canonical Forgejo repo.
 jobs:
-  goreleaser:
-    # Tags and workflow_dispatch need write access, so every run is trusted
-    # (and never Dependabot's): the k3s pool is safe here.
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
-    timeout-minutes: 80
-    env:
-      flags: ""
+  # A tag releases a master commit that CI already tested, in shards (#171). CI runs on the canonical Forgejo repo,
+  # not on this mirror; when ci-ok passes on a master push there, it posts a "forgejo/ci-ok" commit status to this
+  # repo (.forgejo/workflows/test.yml). Running the whole suite again here, serially, does not fit: apis alone takes
+  # over an hour unsharded. Both goreleaser and image need this gate. A manual run (a snapshot, no release) skips it.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
     steps:
-      # re-enable auto-snapshot from goreleaser-action@v3
-      # (https://github.com/goreleaser/goreleaser-action-v4-auto-snapshot-example)
-      - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: echo "flags=--snapshot" >> "$GITHUB_ENV"
-
       - name: Checkout
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      # A tag releases a master commit that CI already tested, in shards (#171). CI runs on the
-      # canonical Forgejo repo, not on this mirror; when ci-ok passes on a master push there, it
-      # posts a "forgejo/ci-ok" commit status to this repo (.forgejo/workflows/test.yml). Running
-      # the whole suite again here, serially, does not fit: apis alone takes over an hour unsharded.
       - name: Require a green forgejo/ci-ok on the tagged master commit
         if: ${{ startsWith(github.ref, 'refs/tags/v') }}
         env:
@@ -55,6 +54,27 @@ jobs:
             exit 1
           fi
           echo "forgejo/ci-ok passed for $GITHUB_SHA"
+
+      - name: Not a release
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: echo "Manual run (snapshot build, no release), so the forgejo/ci-ok gate is not required."
+
+  goreleaser:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      flags: ""
+    steps:
+      # re-enable auto-snapshot from goreleaser-action@v3
+      # (https://github.com/goreleaser/goreleaser-action-v4-auto-snapshot-example)
+      - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: echo "flags=--snapshot" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -91,7 +111,8 @@ jobs:
   # Public container image. Tags publish to ghcr.io; a manual run only builds.
   # Production builds its own image elsewhere: this one is for everyone else.
   image:
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    needs: gate
+    runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions:
       contents: read
