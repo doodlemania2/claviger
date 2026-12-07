@@ -615,6 +615,39 @@ jobs:
           print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
           sys.exit(1 if bad else 0)'
 
+  # Tells the GitHub mirror that this master commit passed, as the commit status
+  # "forgejo/ci-ok". The mirror's release.yaml refuses to release a tag without it.
+  # Push events only, so the token secret is never read in a pull_request run. The
+  # mirror is pushed on commit, but retry in case the commit has not arrived yet.
+  mirror-status:
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    timeout-minutes: 10
+    needs: [ci-ok]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    steps:
+      - name: Post forgejo/ci-ok to the GitHub mirror
+        env:
+          TOKEN: ${{ secrets.GH_MIRROR_STATUS_TOKEN }}
+          MIRROR: ${{ vars.GH_MIRROR_REPO || 'doodlemania2/claviger' }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::GH_MIRROR_STATUS_TOKEN is not set; the mirror cannot release this commit."
+            exit 0
+          fi
+          body=$(printf '{"state":"success","context":"forgejo/ci-ok","description":"CI passed on Forgejo","target_url":"%s"}' "$RUN_URL")
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$MIRROR/statuses/$SHA" -d "$body")
+            [ "$code" = 201 ] && { echo "posted forgejo/ci-ok for $SHA"; exit 0; }
+            echo "attempt $i: HTTP $code; retrying in 60 s"
+            sleep 60
+          done
+          echo "::error::could not post forgejo/ci-ok to $MIRROR for $SHA"
+          exit 1
+
   # Master is the one trunk and the source of deploy/azure: a red push
   # there means the next sync or deploy starts broken. PR failures already show on the
   # PR, so only push events notify.
