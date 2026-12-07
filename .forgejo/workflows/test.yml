@@ -8,9 +8,10 @@
 # Forgejo has no free hosted runners, so there is no ubuntu-latest fallback for fork PRs: every job runs on our
 # own runners.
 #
-# Runners: light jobs on vars.RUNNER_LIGHT (default tdp-k3s-claviger: the SQLite and Postgres test shards, the gates,
-# the scans), heavy Linux work (e2e, docker-build) on vars.RUNNER_HEAVY (default tdp-linux, capacity about 2 for the
-# whole org, so it is kept for what needs it). Both labels support `services:`.
+# Runners: heavy Linux work (the SQLite and Postgres test shards, e2e, docker-build) on vars.RUNNER_HEAVY (default
+# tdp-linux); the gates, scans and coverage on vars.RUNNER_LIGHT (default tdp-k3s-claviger). The light pool has 4 slots
+# for the whole fleet, so long test shards there starve every other repo (K3s, 2026-12-07). Both labels support
+# `services:`.
 #
 # Jobs run as containers on a per-job Docker network, so a `services:` container is reached by its service name
 # (postgres:5432), never by localhost, and containers started with `docker run` are siblings on the host Docker:
@@ -53,7 +54,7 @@ jobs:
   test:
     name: test ${{ matrix.shard.id }}
     timeout-minutes: 80
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     strategy:
       fail-fast: false
       matrix:
@@ -142,7 +143,7 @@ jobs:
   postgres:
     name: postgres ${{ matrix.pg }} ${{ matrix.shard.id }}
     timeout-minutes: 100
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     needs: test
     strategy:
       fail-fast: false
