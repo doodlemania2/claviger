@@ -5,7 +5,7 @@ formal certification after milestone 1.
 
 **Status: the suite has not been run.** What exists is the runbook below, a bootstrap script that builds and
 starts a test instance and prints the suite's config (`scripts/oidc-conformance-instance.sh`, also `make
-oidc-conformance`), and a manual-only CI job (`.github/workflows/oidc-conformance.yml`) that checks the bootstrap
+oidc-conformance`), and a manual-only CI job (`.forgejo/workflows/oidc-conformance.yml`) that checks the bootstrap
 still works. The suite itself is not in CI, for two reasons that need infrastructure, not code:
 
 1. **The suite must reach the instance over https with a certificate its JVM trusts.** The suite is a Java
@@ -227,7 +227,7 @@ Known areas where the first run will probably report warnings or failures, to tr
 
 ## CI
 
-`.github/workflows/oidc-conformance.yml` is `workflow_dispatch` only. It runs `scripts/oidc-conformance-instance.sh
+`.forgejo/workflows/oidc-conformance.yml` is `workflow_dispatch` only. It runs `scripts/oidc-conformance-instance.sh
 --check`: build, start, register the two clients, verify discovery, one authorize request and the JWKS against the
 real binary, stop. It does **not** run the suite. When the two blockers above are solved (a throw-away https
 hostname per run, and a browser driver), the next step is to extend that job to start the suite with docker compose,

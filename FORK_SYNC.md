@@ -9,7 +9,7 @@ The model is simple: one trunk (`master`), and upstream comes in by **merge**. N
 **Current:** synced to upstream **v0.43.0** (`928fa9bc`) on 2026-12-03.
 
 > **The `**Current:**` line is machine-read — keep its shape.**
-> `.github/workflows/upstream-check.yml` parses the synced version from the first
+> `.forgejo/workflows/upstream-check.yml` parses the synced version from the first
 > line matching `**Current:** synced to upstream **vX.Y.Z** ...`. That is how the
 > weekly watcher knows whether to file a sync issue and when to auto-close it. Reword
 > the rest freely, but keep that prefix and the bold `**vX.Y.Z**` tag. If the parse
@@ -54,7 +54,7 @@ git fetch upstream --tags
 
 A clone whose `upstream` still points at `github.com/pocketbase/pocketbase` fetches nothing newer than v0.40.6. Repoint it with `git remote set-url upstream https://ganigeorgiev.com/git/pocketbase/pocketbase && git remote set-url --push upstream DISABLED`.
 
-Tools: Go 1.27+, Node 24 with `npm`, Docker, golangci-lint v2 (the version pinned in `.github/workflows/test.yml`).
+Tools: Go 1.27+, Node 24 with `npm`, Docker, golangci-lint v2 (the version pinned in `.forgejo/workflows/test.yml`).
 
 ## Sync Procedure
 
@@ -312,7 +312,7 @@ Opt-in per account; deploying changes nobody's sign-in. Data lives in the `_totp
 - **Hidden from the API.** The records API unhides every field for superusers, so `registerTOTPHooks` re-hides all `_totps` fields in an `OnRecordEnrich` handler. Keep that handler on sync: without it any superuser session can read every TOTP secret.
 - **Recovery (lost authenticator and backup codes).** Anyone with shell access to the data directory runs `claviger superuser totp-disable <email>` (removes the enrollment and any pending MFA sessions), then signs in with the password and enrolls again. A superuser can also delete the row via the admin UI/API (`_totps`), audited. On Azure Container Apps, run it in the single replica with `/pb_data` mounted.
 - **Pitfalls to re-check on sync:** the `checkMFA` hunk above, `grep -n registerTOTPHooks core/base.go`, `go test -run 'TOTP' ./apis/ ./cmd/ ./tools/security/`.
-Fork-only files for #71 (OpenID Connect provider): `oidc/` (provider wiring `oidc.go`, `store.go`, `client.go`, `keys.go`, `claims.go`, `login.go`, `assets.go`, `admin.go`, `hooks.go`, `command.go` and tests), `core/oauth_collections.go`, `migrations/1780000700_add_oidc.go`, `docs/oidc.md`, `ui/src/oidc/`, `ui/src/css/oidc.css`. #114 adds `oidc/ratelimit.go`, `oidc/sso.go`, `migrations/1780000710_add_oidc_sso.go`, `apis/captcha_export.go`, `apis/rate_limit_fixed.go` (`apis.FixedWindowLimiter`, the exported face of the persistent limiter; `rate_limit_store.go` treats its `ext:` rules like `webauthn:` ones, which a Settings reload does not reset), `docs/oidc-conformance.md`, `scripts/oidc-conformance-instance.sh` and `.github/workflows/oidc-conformance.yml` (manual only). The provider routes must use explicit methods, never `Router.Any`: a method-less pattern conflicts with the `GET /{path...}` catch-all of `examples/base` and panics the mux at start (`newEnv` in `oidc/helpers_test.go` registers that catch-all so a regression fails the tests). The provider imports `apis` (`SessionIdFromRequest`, `HasFreshPasskey`, `RequireSuperuserAuth`), so it is registered from `pocketbase.go`, not from `apis/base.go` (that would be an import cycle).
+Fork-only files for #71 (OpenID Connect provider): `oidc/` (provider wiring `oidc.go`, `store.go`, `client.go`, `keys.go`, `claims.go`, `login.go`, `assets.go`, `admin.go`, `hooks.go`, `command.go` and tests), `core/oauth_collections.go`, `migrations/1780000700_add_oidc.go`, `docs/oidc.md`, `ui/src/oidc/`, `ui/src/css/oidc.css`. #114 adds `oidc/ratelimit.go`, `oidc/sso.go`, `migrations/1780000710_add_oidc_sso.go`, `apis/captcha_export.go`, `apis/rate_limit_fixed.go` (`apis.FixedWindowLimiter`, the exported face of the persistent limiter; `rate_limit_store.go` treats its `ext:` rules like `webauthn:` ones, which a Settings reload does not reset), `docs/oidc-conformance.md`, `scripts/oidc-conformance-instance.sh` and `.forgejo/workflows/oidc-conformance.yml` (manual only). The provider routes must use explicit methods, never `Router.Any`: a method-less pattern conflicts with the `GET /{path...}` catch-all of `examples/base` and panics the mux at start (`newEnv` in `oidc/helpers_test.go` registers that catch-all so a regression fails the tests). The provider imports `apis` (`SessionIdFromRequest`, `HasFreshPasskey`, `RequireSuperuserAuth`), so it is registered from `pocketbase.go`, not from `apis/base.go` (that would be an import cycle).
 
 Fork-only files for #77 (webhooks): `core/webhooks*.go`, `migrations/1780000500_add_webhooks.go`, `apis/webhooks*.go`, `tools/telemetry/webhooks.go`, `ui/src/webhooks/`, `ui/src/css/webhooks.css`, `docs/webhooks.md`. Sync checks: `grep -n registerWebhookHooks core/base.go` and `go test -run Webhook ./core/... ./apis/...`. The enqueue handler is on `OnAuditEntry`, so it depends on the audit guards above staying intact; `OnRecordEnrich` on `_webhooks` re-hides the secrets after the records API un-hides every field for superusers.
 
@@ -370,7 +370,7 @@ After a sync, also run `go test ./tools/search -run 'Golden|PostgresFilterSQL'` 
 | `migrations/1640988000_init.go` (+8 -1) | `_params.value` is `TEXT` on Postgres (an encrypted settings value is not JSON). | |
 | `tools/dialect/postgres.go` | `PortableIndex` (`TableIndexes` returns the backtick form); `ConvertMultiplicity` leaves a column that already has the target type alone. | |
 | `tests/app.go` (+14) | `pgCleanup` on `TestApp`, and `preparePostgres(&config, srcDataDir, tempDir)` ahead of `NewBaseApp`. The tests dir is upstream's helper package. | A rewritten `NewTestAppWithConfig`. |
-| `.github/workflows/test.yml` | The `postgres` job runs `scripts/test_postgres_suites.sh` after `tests/pgtests`. | |
+| `.forgejo/workflows/test.yml` | The `postgres` job runs `scripts/test_postgres_suites.sh` after `tests/pgtests`. | |
 | `ui/src/settings/backups/pageBackupsSettings.js` (+41 -1), `ui/dist` | The Postgres notice (`health.data.database`). `ui/dist` rebuilt. | |
 
 Upstream test files were touched only for fork-owned behaviour: none of the upstream tests changed (the SQLite specific ones are in `tests/postgres_skip.txt`). Fork test files that wrote SQLite SQL now use `{{table}}` / `[[column]]` placeholders, `core.DialectOf(app).Checkpoint` and `tests.CompactJSON` (JSONB renders `{"a": 1}`). After a sync run `scripts/test_postgres_suites.sh`: a new upstream test that asserts SQLite SQL goes into `tests/postgres_skip.txt` with its reason (or is fixed), never into a silent skip.
@@ -385,7 +385,7 @@ Upstream test files were touched only for fork-owned behaviour: none of the upst
 | `core/view_test.go` | The temp view check asks `information_schema.views` on Postgres. | |
 | `tests/app_postgres.go` | `ColumnType` and `NormalizeQuotes` helpers. `adaptFixtureValue` mirrors `adaptSQLiteValue` in `cmd/migrate_db.go` (the `tests` package cannot import `cmd`: its tests import `tests`). | Change both together. |
 | `tests/postgres_skip.txt` | 35 entries down to 16. | A new upstream test that asserts SQLite SQL goes here with its reason. |
-| `.github/workflows/test.yml` | The `postgres` job is a matrix (`pg`: 16.15, plus 17.11 off pull requests) and has the migrate-db smoke step. The service image tags are bumped by hand. | The job name changed to `postgres <version>`: update required status checks if any name `postgres`. |
+| `.forgejo/workflows/test.yml` | The `postgres` job is a matrix (`pg`: 16.15, plus 17.11 off pull requests) and has the migrate-db smoke step. The service image tags are bumped by hand. | The job name changed to `postgres <version>`: update required status checks if any name `postgres`. |
 | `scripts/pgembedded/main.go` | `EPG_VERSION` (16 or 17). | |
 
 `migrate-db` reads the stored `_collections` rows and the system migration list (`core.SystemMigrations`): after a sync that adds a system migration or changes how `ImportCollections` treats system collections, run `go test ./cmd -run MigrateDB` against a Postgres (`CLAVIGER_TEST_PG_URL`). The `_migrations`, `_params` and `_collections` handling in `copyTable` / `copyMigrations` follows the upstream table layout.
@@ -448,9 +448,9 @@ SQL Server is its own dialect (`tools/dialect/mssql.go`, plus `mssql_builder.go`
 
 | Workflow | File | Runs on |
 | --- | --- | --- |
-| `Test` | `.github/workflows/test.yml` | PRs to `master`, pushes to `master`, manual. `go test`, golangci-lint, Docker build, `/api/health` smoke test, handover scenarios. PR runs cancel when superseded; master runs never do. |
+| `Test` | `.forgejo/workflows/test.yml` | PRs to `master`, pushes to `master`, manual. `go test`, golangci-lint, Docker build, `/api/health` smoke test, handover scenarios. PR runs cancel when superseded; master runs never do. |
 | `basebuild` | `.github/workflows/release.yaml` | Version tags `v*` and manual only. A tag must be a master commit with a green `test.yml` push run (the job checks, it does not re-run the suite: #171). Builds the UI and runs GoReleaser (a snapshot unless the ref is a tag). |
-| `Check Upstream Releases` | `.github/workflows/upstream-check.yml` | Mondays 09:00 UTC and manual. Files an `upstream-sync` issue when upstream has a newer tag than Sync Status. |
+| `Check Upstream Releases` | `.forgejo/workflows/upstream-check.yml` | Mondays 09:00 UTC and manual. Files an `upstream-sync` issue when upstream has a newer tag than Sync Status. |
 
 A workflow only runs if its file exists on the branch being pushed. Keep that in mind if you ever move a workflow file.
 
@@ -480,6 +480,6 @@ Condensed. The detailed per-sync notes from the rebase era were dropped when the
 | `apis/record_auth_with_oauth2_redirect.go` (+8) | When the client is not on this replica, forward the redirect over the bus. | A rewritten redirect handler. |
 | `core/session.go`, `core/webhooks.go`, `core/webhooks_deliver.go`, `core/field_keys_ops.go`, `apis/record_auth_with_webauthn.go` (fork-owned) | Session cache publishes invalidations; webhook endpoint change event and `claimDue` (`FOR UPDATE SKIP LOCKED`); `lockFieldKeyOp(app)` takes a database lock and publishes a reload; WebAuthn ceremony sessions are shared. | |
 | `entrypoint.sh` (fork-owned, prod-critical) | `multi_replica_on_postgres()` makes `acquire_single_writer` and `start_handover_watcher` return early. The SQLite path is untouched. Tests: `scripts/test_entrypoint_handover.sh` T11 and T12. | |
-| `.github/workflows/test.yml` | "Run the multi-replica suite" step in the `postgres` job. | |
+| `.forgejo/workflows/test.yml` | "Run the multi-replica suite" step in the `postgres` job. | |
 
 After a sync: any new `app.Cron().Add` that cleans **replica local** state (the local `auxiliary.db`, in-memory maps) must be added to `localCronJobs` in `core/multireplica.go`, or it will run on one replica only. Any new in-process cache that another replica can invalidate needs an event (see `registerReplicaHandlers`). `grep -rn 'Store()\.\(Set\|GetOrSet\)' --include='*.go' core apis oidc | grep -v _test` lists the process-local state to review.

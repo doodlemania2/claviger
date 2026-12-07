@@ -637,7 +637,7 @@ Bugs that these runs found, fixed since: dbx's mssql builder leaves the offset o
 
 ## CI for CockroachDB, MySQL, SQL Server and libSQL
 
-`.github/workflows/engines.yml` runs the tagged suite (`tests/pgtests`) against a real server of each engine, on GitHub-hosted runners. It is **report-only**: it triggers on pushes to `master` and on manual runs (`gh workflow run engines.yml`), never on pull requests; it is not in `ci-ok`'s `needs`; and every job has `continue-on-error: true`, so a failing engine never turns `master` red. An engine is marked supported here only once its job is green.
+`.forgejo/workflows/engines.yml` runs the tagged suite (`tests/pgtests`) against a real server of each engine, on the Forgejo `tdp-linux` runners. It is **report-only**: it triggers on pushes to `master` and on manual runs (Run workflow in the Forgejo Actions tab), never on pull requests; it is not in `ci-ok`'s `needs`; and every job has `continue-on-error: true`, so a failing engine never turns `master` red. An engine is marked supported here only once its job is green.
 
 | Job | Server | How it is started | Selection |
 | --- | --- | --- | --- |
