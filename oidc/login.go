@@ -26,14 +26,14 @@ const pagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-s
 // finish an authorize request: it has to be the sign-in that just happened.
 const maxSignInAge = 15 * time.Minute
 
-var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<!doctype html>
+var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(apis.WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
-<link rel="icon" href="data:,">
+<!--claviger-favicon-->
 <link rel="stylesheet" href="{{assetURL "oidc.css"}}">
 {{if .Brand.AccentURL}}<link rel="stylesheet" href="{{.Brand.AccentURL}}">
 {{end}}{{.Text.A11yHead}}{{if .Script}}{{.Text.DataBlock}}{{end}}</head>
@@ -108,7 +108,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(`<
 <p class="powered muted">{{.Text.T "oidc.brand.securedBy"}}</p>
 {{if .Script}}<script type="module" src="{{.Script}}"></script>{{end}}
 </body>
-</html>`))
+</html>`)))
 
 type scopeInfo struct{ Label, Detail string }
 

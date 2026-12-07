@@ -134,7 +134,7 @@ type accountPageData struct {
 var accountPageTemplate = template.Must(template.New("account").Funcs(template.FuncMap{
 	"accountCSSHash": func() string { return AssetHash(accountPagesCSS) },
 	"accountJSHash":  func() string { return AssetHash(accountPagesJS) },
-}).Parse(`<!doctype html>
+}).Parse(WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
 <meta charset="utf-8">
@@ -142,7 +142,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <title>{{.Title}}</title>
-<link rel="icon" href="data:,">
+<!--claviger-favicon-->
 <link rel="stylesheet" href="/api/account-pages.css?v={{accountCSSHash}}">
 {{.Text.DataBlock}}</head>
 <body>
@@ -166,7 +166,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 </main>
 {{if not .Invalid}}<script type="module" src="/api/account-pages.js?v={{accountJSHash}}"></script>{{end}}
 </body>
-</html>`))
+</html>`)))
 
 const accountPagesJS = `// posts the token of the email link to the confirm endpoint of its collection
 let MESSAGES = {};

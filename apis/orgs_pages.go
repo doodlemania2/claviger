@@ -64,7 +64,7 @@ const orgsPageHead = `{{define "head"}}<!doctype html>
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>{{.Title}}</title>
-<link rel="icon" href="data:,">
+<!--claviger-favicon-->
 <link rel="stylesheet" href="/orgs/assets/hosted.css">
 {{.Text.A11yHead}}{{.Text.DataBlock}}</head>
 <body>
@@ -97,7 +97,7 @@ const orgsPageHead = `{{define "head"}}<!doctype html>
 </section>{{end}}
 `
 
-var orgsPageTemplates = template.Must(template.New("pages").Parse(versionOrgsAssetRefs(orgsPageHead + `
+var orgsPageTemplates = template.Must(template.New("pages").Parse(WithFavicon(versionOrgsAssetRefs(orgsPageHead + `
 {{define "error"}}{{template "head" .}}
 <main class="card" id="app">
 <h1>{{.Heading}}</h1>
@@ -210,7 +210,7 @@ var orgsPageTemplates = template.Must(template.New("pages").Parse(versionOrgsAss
 <script type="module" src="/orgs/assets/admin.js"></script>
 </body></html>{{end}}
 
-`)))
+`))))
 
 type orgsPageData struct {
 	Title, Heading, Message  string
