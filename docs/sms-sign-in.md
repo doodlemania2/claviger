@@ -21,8 +21,8 @@ Admin UI: the collection, **Options**, **Text message code (SMS)**. Or the colle
 | `length` | Digits of a code, 4 to 10 (default 6). |
 | `duration` | Lifetime of a code in seconds, 60 to 1800 (default 300). |
 | `template` | The message, with `{OTP}` (required) and `{APP_NAME}`. Default: `{OTP} is your {APP_NAME} sign-in code.` |
-| `senderName` | Optional. The name the texts come from (the brand registered with your provider). When set, the hosted sign-in page shows a consent line under the phone field (see [Opt-in consent](#opt-in-consent)). |
-| `termsUrl`, `privacyUrl` | Optional absolute `http(s)` URLs. When set, "Terms" and "Privacy Policy" links open in a new tab after the consent line. Other schemes (`javascript:`, `data:`, relative paths) are refused. |
+| `senderName` | Optional. The name the texts come from (the brand registered with your provider). The hosted sign-in page always shows a consent line under the phone field with this name, or the app name when empty (see [Opt-in consent](#opt-in-consent)). |
+| `termsUrl`, `privacyUrl` | Optional absolute `https` URLs (`http` only for `localhost`, `127.0.0.1` and `::1`, for local development). When set, "Terms" and "Privacy Policy" links open in a new tab after the consent line. Other schemes (`javascript:`, `data:`, relative paths), plain `http` on other hosts and URLs with credentials are refused. |
 
 ```json
 "smsOtp": {
@@ -102,20 +102,23 @@ collection and the number, the attempt count and the expiry. Rows live minutes.
 ## Opt-in consent
 
 US carriers (A2P 10DLC campaign review) expect the step where a person gives their number to show the consent
-wording and links to your terms and privacy policy right at the phone field. The options `senderName`, `termsUrl`
-and `privacyUrl` provide that on the hosted sign-in page. Nothing is hard-coded: each deployment sets its own.
+wording and links to your terms and privacy policy right at the phone field. The hosted sign-in page always shows the
+consent line whenever the text-code step is shown; the options `senderName`, `termsUrl` and `privacyUrl` shape it.
 
-With `senderName` set, the line under the field reads: "By entering your number and tapping *Text me a code*, you
-agree to get a one-time sign-in code by text from *your sender name*. Msg & data rates may apply. Reply STOP to opt
-out, HELP for help." It is localized like the rest of the page. The links follow it. With none of the three set, the
-page is unchanged. The values are also in the `smsOtp` object of `auth-methods`, so your own sign-in screen can show
-the same wording.
+The line reads: "By entering your number and tapping *Text me a code*, you agree to get a one-time sign-in code by
+text from *sender*. Msg & data rates may apply. Reply STOP to opt out, HELP for help." The sender is `senderName`
+(surrounding spaces are trimmed, a name of only spaces is refused) and falls back to the application name from
+Settings, the same name the default message signs texts with. It is localized like the rest of the page. The Terms
+and Privacy Policy links follow the line only when `termsUrl` and `privacyUrl` are set; they must be `https` (`http`
+is accepted for `localhost`, `127.0.0.1` and `::1` only) and carry no credentials. The values are also in the
+`smsOtp` object of `auth-methods` (`senderName` is already filled with the fallback), so your own sign-in screen can
+show the same wording.
 
 ## OpenID Connect
 
 - **The hosted sign-in page** shows a number field and "Text me a code" when the client's collection has the option
-  on. A `login_hint` that looks like a phone number fills it in. With `senderName`, `termsUrl` or `privacyUrl` set
-  it also shows the opt-in consent line and links under the field.
+  on. A `login_hint` that looks like a phone number fills it in. It also shows the opt-in
+  consent line under the field, and the Terms and Privacy links when set.
 - **Scope `phone`** (the client must list it in its `scopes`) adds `phone_number` (E.164) and
   `phone_number_verified` (from `verifiedField`; absent means false) to the ID token and userinfo.
 - **`amr`** is `["sms"]` and **`acr`** `urn:claviger:acr:sms` for a session signed in by text.

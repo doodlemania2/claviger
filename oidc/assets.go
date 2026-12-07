@@ -639,7 +639,8 @@ async function ssoReturn() {
     const smsOn = !!(methods.smsOtp && methods.smsOtp.enabled);
     if (smsOn) {
       smsBox.hidden = false;
-      root.querySelector("#smsOr").hidden = !passwordOn; smsConsentSetup(methods.smsOtp);
+      root.querySelector("#smsOr").hidden = !passwordOn;
+      smsConsentSetup(methods.smsOtp);
       const hint = root.dataset.loginHint || "";
       if (/^\+?[0-9][0-9 ().-]{6,}$/.test(hint)) {
         smsPhone.elements.phone.value = hint;

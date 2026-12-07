@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/auth"
@@ -142,6 +143,12 @@ func recordAuthMethods(e *core.RequestEvent) error {
 	result.Captcha = publicCaptchaInfo(e.App)
 
 	if collection.SMSOTP.Enabled {
+		// the consent line is always shown, so the sender is never empty
+		senderName := strings.TrimSpace(collection.SMSOTP.SenderName)
+		if senderName == "" {
+			senderName = e.App.Settings().Meta.AppName
+		}
+
 		result.SMSOTP = &smsOTPResponse{
 			Enabled:  true,
 			Regions:  collection.SMSOTP.AllowedRegions,
@@ -149,7 +156,7 @@ func recordAuthMethods(e *core.RequestEvent) error {
 			Length:   collection.SMSOTP.CodeLength(),
 			SignUp:   collection.SMSOTP.SignUp,
 
-			SenderName: collection.SMSOTP.SenderName,
+			SenderName: senderName,
 			TermsURL:   collection.SMSOTP.TermsURL,
 			PrivacyURL: collection.SMSOTP.PrivacyURL,
 		}

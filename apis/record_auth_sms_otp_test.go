@@ -350,13 +350,29 @@ func TestSMSOTPAuthMethodsCarryTheConsentOptions(t *testing.T) {
 
 	_, body := env.do(http.MethodGet, "/api/collections/bidders/auth-methods", nil, "")
 	s, _ := body["smsOtp"].(map[string]any)
-	for _, k := range []string{"senderName", "termsUrl", "privacyUrl"} {
+	for _, k := range []string{"termsUrl", "privacyUrl"} {
 		if _, ok := s[k]; ok {
 			t.Fatalf("%s must be absent when unset: %v", k, s)
 		}
 	}
+	appName := env.app.Settings().Meta.AppName
+	if appName == "" || s["senderName"] != appName {
+		t.Fatalf("senderName must fall back to the app name %q: %v", appName, s)
+	}
 
-	env.col.SMSOTP.SenderName = "Example Co"
+	// links only: the sender still falls back to the app name
+	env.col.SMSOTP.TermsURL = "https://example.com/terms"
+	if err := env.app.Save(env.col); err != nil {
+		t.Fatal(err)
+	}
+	_, body = env.do(http.MethodGet, "/api/collections/bidders/auth-methods", nil, "")
+	s, _ = body["smsOtp"].(map[string]any)
+	if s["senderName"] != appName || s["termsUrl"] != "https://example.com/terms" {
+		t.Fatalf("links only: %v", s)
+	}
+	env.col.SMSOTP.TermsURL = ""
+
+	env.col.SMSOTP.SenderName = "  Example Co "
 	env.col.SMSOTP.TermsURL = "https://example.com/terms"
 	env.col.SMSOTP.PrivacyURL = "https://example.com/privacy"
 	if err := env.app.Save(env.col); err != nil {

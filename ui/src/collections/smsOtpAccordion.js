@@ -143,17 +143,17 @@ export function smsOtpAccordion(collection) {
                     textField("senderName", "Sender name (optional)", {
                         className: "col-sm-12",
                         placeholder: "The name your texts come from",
-                        hint: "US carriers require a consent line at the phone field. When set, the hosted sign-in page shows it with this name.",
+                        hint: "US carriers require a consent line at the phone field. The hosted sign-in page always shows it, with this name or the app name when empty.",
                     }),
                     textField("termsUrl", "Terms link (optional)", {
                         type: "url",
                         placeholder: "https://example.com/terms",
-                        hint: "Absolute http(s) URL, shown next to the consent line.",
+                        hint: "Absolute https URL (http only for localhost), shown next to the consent line.",
                     }),
                     textField("privacyUrl", "Privacy link (optional)", {
                         type: "url",
                         placeholder: "https://example.com/privacy",
-                        hint: "Absolute http(s) URL, shown next to the consent line.",
+                        hint: "Absolute https URL (http only for localhost), shown next to the consent line.",
                     }),
                     t.div(
                         { className: "col-sm-12" },
