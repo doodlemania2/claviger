@@ -629,16 +629,15 @@ jobs:
           tar -xzf gitleaks.tar.gz gitleaks
           ./gitleaks git --config .github/gitleaks-pr.toml --log-opts="$RANGE" --redact --no-banner --exit-code 1 .
 
+      # The runner image has python3 without ensurepip (no venv, no pip), so take a Python from setup-python.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
       - name: Semgrep p/golang on the changed Go files (blocks on ERROR)
         run: |
           if [ ! -s "$RUNNER_TEMP/changed-go.txt" ]; then echo "No changed Go files."; exit 0; fi
-          if command -v pipx >/dev/null 2>&1; then
-            pipx install "semgrep==${SEMGREP_VERSION}"
-          else
-            python3 -m venv "$RUNNER_TEMP/semgrep-venv"
-            "$RUNNER_TEMP/semgrep-venv/bin/pip" install --quiet "semgrep==${SEMGREP_VERSION}"
-            export PATH="$RUNNER_TEMP/semgrep-venv/bin:$PATH"
-          fi
+          python -m pip install --quiet "semgrep==${SEMGREP_VERSION}"
           xargs semgrep scan --config p/golang --metrics=off --severity ERROR --error --quiet < "$RUNNER_TEMP/changed-go.txt"
           echo "Advisory findings below ERROR:"
           xargs semgrep scan --config p/golang --metrics=off --severity WARNING --quiet < "$RUNNER_TEMP/changed-go.txt" || true
