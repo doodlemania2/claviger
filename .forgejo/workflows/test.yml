@@ -1,0 +1,648 @@
+# Forgejo Actions port of the GitHub workflow (#802). Forgejo is canonical for this repo; GitHub is a read-only
+# push mirror that runs only release.yaml. Forgejo runs ONLY .forgejo/workflows/ when that folder exists.
+#
+# FORK-PR SAFETY: there is no pull_request_target here, and no job that a pull_request triggers reads a secret
+# (the one secret, NTFY_URL, is used only by notify-failure, which runs on push events only). The Forgejo repo
+# MUST also require approval for fork PR runs (Settings > Actions > "Require approval for fork pull requests").
+# Forgejo has no free hosted runners, so there is no ubuntu-latest fallback for fork PRs: every job runs on our
+# own runners.
+#
+# Runners: light jobs on vars.RUNNER_LIGHT (default tdp-k3s-claviger), heavy Linux work (the full go test suite,
+# Postgres suites, e2e, docker) on vars.RUNNER_HEAVY (default tdp-linux). Both labels support `services:`.
+name: Test
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    # deploy/azure is only ever fast-forwarded to a master commit that already passed here.
+    branches: [master]
+  # Runs CI on purpose on any branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its older run. Master runs are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The SQLite suites, as three parallel shards. The apis package alone ran 26-36 minutes on the
+  # k3s runners (2026-11) and timed out when two runs shared a runner, so its tests are split by
+  # the first letter of the top-level test name, like the Postgres shards below (the two regexes
+  # are complements: every top-level test runs in exactly one). The third shard runs every other
+  # package, the KMS build-tag tests and the linter.
+  test:
+    name: test ${{ matrix.shard.id }}
+    timeout-minutes: 60
+    runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - { id: apis-a, run: "^Test([A-F]|O)" }
+          - { id: apis-b, run: "^Test[^A-FO]" }
+          - { id: rest, run: "" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run apis tests (${{ matrix.shard.id }})
+        if: matrix.shard.id != 'rest'
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        # The coverage profile and the -v log feed the gates below and the coverage job (#191).
+        run: go test -timeout 45m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
+
+      - name: Run the other packages
+        if: matrix.shard.id == 'rest'
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -timeout 40m $(go list ./... | grep -v '/apis$') -v -coverprofile=cover-rest.out | tee test-rest.log
+
+      - name: Run KMS key source tests (AWS KMS and Google Cloud KMS build tags)
+        if: matrix.shard.id == 'rest'
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -tags kms_aws,kms_gcp -count=1 ./tools/keys/... -v -coverprofile=cover-kms.out | tee test-kms.log
+
+      # A green run that ran no tests is a failure (fleet quality standard, section 1).
+      - name: Tests ran
+        run: go run ./scripts/ci/testsran test-*.log
+
+      - name: Keep the coverage profiles for the coverage job
+        # v3, not v4+: the v4 artifact protocol does not work on Forgejo/GHES-style servers. v3 has no `overwrite`.
+        # verify: a re-run of a failed job in the same run re-uploads the same name; if v3 rejects the duplicate
+        # on this Forgejo version, re-run the whole workflow instead.
+        uses: actions/upload-artifact@v3
+        with:
+          name: coverage-${{ matrix.shard.id }}
+          path: cover-*.out
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Run linter
+        if: matrix.shard.id == 'rest'
+        # golangci.yml is schema `version: "2"`, which requires golangci-lint v2
+        # (action v7+). The old action@v6 installs v1 and fails to parse it.
+        # Upstream v0.40.0 renamed the `gomodguard` linter to `gomodguard_v2`,
+        # which v2.6.2 rejects ("unknown linters: 'gomodguard_v2'") -- that name
+        # needs golangci-lint >= v2.12.0. Keep the pin on a release built with at
+        # least the Go that `go-version-file: go.mod` resolves to (1.27.2 from the
+        # v0.40.5 sync): v2.13.2 (built with 1.27.0) fails every package with
+        # "export data version 5 is greater than maximum supported version 4".
+        # Not on Forgejo's default actions mirror, so the full GitHub URL.
+        # verify: the runner must be able to reach github.com (the action also downloads the golangci-lint release
+        # from there and uses the runner's cache service); if not, replace with
+        # `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run -c ./golangci.yml`.
+        uses: https://github.com/golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.14.0
+          args: -c ./golangci.yml
+
+  # PostgreSQL storage (#106): the tagged integration tests and the regular suites against a
+  # real server. Runs after `test` so a broken SQLite suite stops here first.
+  #
+  # A matrix over the supported majors. 16 is the minimum and runs on every PR and push. 17
+  # (the newest major we test) runs on pushes to master and manual runs only: the two legs run
+  # in parallel, so the wall time is the same, and skipping 17 on PRs halves the CI minutes of
+  # a PR run (the suites take about 20 minutes per leg on the k3s runners). A 17-only
+  # regression therefore shows up on master, one merge late, which is the accepted trade.
+  #
+  # Each major runs as three parallel shards. The apis package alone took ~42 of the 60
+  # minutes go test allows a package, and two CI runs sharing the runner pushed it over, so
+  # its tests are split by the first letter of the top-level test name (A-F and O, then the
+  # rest: about 47/53 by time). The third shard runs every other package and the
+  # Postgres-only steps (tagged tests, several replicas, migrate-db). Each shard has its own
+  # pass minimum, set at about 80% of what it passes today.
+  postgres:
+    name: postgres ${{ matrix.pg }} ${{ matrix.shard.id }}
+    timeout-minutes: 100
+    runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pinned to patch releases (the newest of each major on 2026-11-08, from the official
+        # image tags on Docker Hub); bump by hand: Dependabot does not scan workflow service
+        # images. Keep the 16 entry at the lowest major we support.
+        pg: ${{ fromJSON(github.event_name == 'pull_request' && '["16.15"]' || '["16.15", "17.11"]') }}
+        # The two apis regexes are complements: every top-level test runs in exactly one.
+        shard:
+          - { id: apis-a, packages: "./tests ./apis", run: "^Test([A-F]|O)", min: 850 }
+          - { id: apis-b, packages: "./tests ./apis", run: "^Test[^A-FO]", min: 1000 }
+          - { id: rest, packages: "./tests ./core ./oidc ./cmd ./forms ./mails ./plugins/jsvm ./plugins/migratecmd", run: "", min: 2400 }
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: pb
+          POSTGRES_PASSWORD: pb
+          POSTGRES_DB: pbtest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pb -d pbtest"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # verify: `localhost` reaches the service only when the runner publishes service ports on the host (host mode
+      # or published ports, as on GitHub's runners). If the job runs inside a container on a user network, the host
+      # is the service name: postgres://pb:pb@postgres:5432/... .
+      CLAVIGER_TEST_PG_URL: postgres://pb:pb@localhost:5432/pbtest?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # -v and the count check below: a skipped package (CLAVIGER_TEST_PG_URL
+      # unset or unreachable) exits 0 and would verify nothing.
+      #
+      # The known SQLite/Postgres differences (docs/datastores.md) are skipped on
+      # purpose, as tests named known_gap/...: they are listed in the log with the
+      # reason. Any other skip fails the job, and so does a run that passes too few
+      # tests (the suite has ~420 passing cases; a green that ran nothing is a failure).
+      - name: Run Postgres tests
+        if: matrix.shard.id == 'rest'
+        run: |
+          set -o pipefail
+          go test -tags postgres -count=1 -v ./tests/pgtests/... | tee pg-test.log
+          echo "known gaps (skipped on purpose):"
+          grep -- '--- SKIP' pg-test.log | grep -- 'known_gap' || true
+          if grep -- '--- SKIP' pg-test.log | grep -qv -- 'known_gap'; then
+            echo "::error::a Postgres test was skipped"
+            exit 1
+          fi
+          test "$(grep -c -- '--- PASS' pg-test.log)" -ge 430
+
+      # The regular core, apis, oidc, cmd, forms, mails and jsvm suites on Postgres: the test
+      # fixture is converted to a template database (tests/app_postgres.go) and every test app
+      # is a clone of it. The tests in tests/postgres_skip.txt (SQLite specific expectations,
+      # each with its reason) are the only ones skipped, any other skip fails the job, and so
+      # does a run that passes too few tests or one that ran on SQLite.
+      - name: Run the regular suites on Postgres (${{ matrix.shard.id }})
+        env:
+          PG_SUITES_PACKAGES: ${{ matrix.shard.packages }}
+          PG_SUITES_RUN: ${{ matrix.shard.run }}
+          PG_SUITES_MIN_PASS: ${{ matrix.shard.min }}
+        run: scripts/test_postgres_suites.sh
+
+      # Several replicas on one database (#106, M7): the bus, the advisory-lock cron guard, the
+      # webhook delivery claim, and an N-app harness (realtime across replicas, cache and session
+      # invalidation, shared auth rate limits, concurrent start). Every test runs against this
+      # server; a skipped test fails the step, and so does a run that ran nothing.
+      - name: Run the multi-replica suite
+        if: matrix.shard.id == 'rest'
+        run: |
+          set -o pipefail
+          go test -tags postgres -count=1 -v -run 'MultiReplica|TestBus|TestRunExclusive|TestRateHit|TestCeremony|TestEnsureSchema' \
+            ./tests/pgtests/... ./core ./tools/replica/... | tee mr-test.log
+          if grep -q -- '--- SKIP' mr-test.log; then
+            echo "::error::a multi-replica test was skipped"
+            exit 1
+          fi
+          test "$(grep -c -- '--- PASS' mr-test.log)" -ge 18
+
+      # migrate-db end to end with the real binary (#106, M5): a SQLite pb_data is copied into a
+      # fresh database of this server, and the same records are read back through the API of a
+      # server that runs on CLAVIGER_DB_URL. The package tests of migrate-db (fixture, every fork
+      # feature, resume, refusals) already ran in the suites above.
+      - name: migrate-db smoke test
+        if: matrix.shard.id == 'rest'
+        run: scripts/test_migrate_db_smoke.sh
+
+  # ui/dist is committed, and release.yaml rebuilds it exactly like this before GoReleaser,
+  # whose dirty-tree check then refuses a stale dist (v1.0.0, #173). Catch that here instead.
+  ui-dist:
+    name: ui/dist is current
+    timeout-minutes: 15
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Rebuild ui/dist as the release job does
+        run: npm --prefix=./ui ci --no-audit --no-fund && npm --prefix=./ui run build
+
+      - name: Fail if the committed ui/dist differs
+        run: |
+          if [ -n "$(git status --porcelain -- ui)" ]; then
+            git status --porcelain -- ui
+            echo "::error::ui/dist is stale: run 'npm ci && npm run build' in ui/ with Node 24 and commit ui/dist"
+            exit 1
+          fi
+
+  # Browser end-to-end tests (e2e/): the admin UI and the hosted pages (/passkeys, /oidc/*,
+  # /orgs/*) driven in Chromium against a real binary. Runs on pushes, manual runs and every PR (#190).
+  #
+  # The Playwright version is pinned in e2e/package.json; `playwright install` fetches the
+  # matching Chromium build (about 150 MB), so a runner that cannot reach the Playwright CDN
+  # fails here with the download error.
+  e2e:
+    # On every PR too (#190): the job only ran on master pushes, so a runner image change broke it for four
+    # merges while every PR stayed green.
+    timeout-minutes: 30
+    runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
+    # verify: the GitHub job pinned ubuntu-24.04 because Playwright 1.58.2 has a Chromium build for it. tdp-linux's
+    # OS image must be a Playwright-supported distro; if `playwright install --with-deps` fails there, that is why.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Install the e2e dependencies and the pinned browser
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          # --with-deps installs the system libraries (apt; sudo when not root)
+          npx playwright install --with-deps chromium
+
+      # Builds ./examples/base itself (global-setup.ts) and starts it on a temp data dir.
+      - name: Run the browser tests
+        working-directory: e2e
+        env:
+          CI: "true"
+        run: npx playwright test
+
+      - name: Upload the report on failure
+        if: failure()
+        uses: actions/upload-artifact@v3
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+            e2e/.run/server.log
+          retention-days: 7
+
+  # Needs a Docker daemon on the runner (docker run/build, a named volume, docker exec).
+  # verify: tdp-linux exposes /var/run/docker.sock to jobs.
+  docker-build:
+    timeout-minutes: 15
+    runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
+    needs: test
+    steps:
+      # verify: `git fetch origin deploy/azure` below needs the Forgejo repo to have that branch (the mirror push
+      # from GitHub or the migration must carry it) and the checkout credentials to be kept (the default).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # entrypoint.sh carries the data-integrity invariant; lint it and the
+      # scripts that test it. Pinned image tag, same version as `make shellcheck`
+      # expects locally (0.11.0).
+      - name: Shellcheck entrypoint and scripts
+        run: |
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck-alpine:v0.11.0 \
+            shellcheck entrypoint.sh scripts/*.sh
+
+      # Opt-in settings encryption: --encryptionEnv reaches claviger iff
+      # PB_ENCRYPTION_KEY is set, and a wrong-length key stops the start.
+      - name: Settings encryption flag
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w alpine:3 \
+            sh -c 'TEST_SH=sh sh scripts/test_entrypoint_encryption.sh'
+
+      # Field-encryption key pre-flight (#75): only an explicit "keys check: FAILED"
+      # blocks the start, before the handover request; everything else fails open.
+      - name: Field-key pre-flight
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w alpine:3 \
+            sh -c 'TEST_SH=sh sh scripts/test_entrypoint_keys_preflight.sh'
+
+      # entrypoint.sh's handover scenarios (#35, #54) under the shell prod
+      # actually runs — busybox ash in alpine — with util-linux flock. T3 replays
+      # the transition from whatever deploy/azure currently deploys, and skips
+      # itself once that script already has the #54 ack.
+      - name: Handover scenarios under busybox
+        run: |
+          git fetch --depth=1 origin deploy/azure
+          git show FETCH_HEAD:entrypoint.sh > "$RUNNER_TEMP/entrypoint.deployed.sh"
+          docker run --rm -v "$PWD:/w:ro" -v "$RUNNER_TEMP/entrypoint.deployed.sh:/tmp/old.sh:ro" -w /w alpine:3 \
+            sh -c 'apk add --no-cache flock procps-ng >/dev/null && TEST_SH=sh sh scripts/test_entrypoint_handover.sh /tmp/old.sh'
+
+      - name: Build Docker image
+        run: docker build -t claviger:test .
+
+      - name: Smoke test container
+        run: |
+          docker run -d --name pb-test -p 8090:8090 claviger:test
+          sleep 5
+          curl -sf http://localhost:8090/api/health || (docker logs pb-test && exit 1)
+          docker logs pb-test 2>&1 | grep -q "single writer confirmed" \
+            || (echo "entrypoint did not confirm single-writer ownership"; docker logs pb-test; exit 1)
+          docker stop pb-test
+
+      # Regression test for #35. A rolling Container Apps revision transition
+      # runs two replicas against one /pb_data for ~40s, which corrupted
+      # auxiliary.db five times. The incoming replica cannot simply block —
+      # readiness gates the handover in both directions, and blocking deadlocks
+      # the rollout (b7642f75, reverted). So the OUTGOING replica must leave on
+      # its own when asked. That is what this asserts.
+      - name: Rollout handover leaves a single writer on the volume
+        run: |
+          docker volume create pb-handover-test
+          docker run -d --name pb-old -v pb-handover-test:/pb_data claviger:test
+          for _ in $(seq 30); do
+            if docker logs pb-old 2>&1 | grep -q "single writer confirmed"; then break; fi
+            sleep 1
+          done
+          docker logs pb-old 2>&1 | grep -q "single writer confirmed" \
+            || (echo "first replica never took the volume"; docker logs pb-old; exit 1)
+
+          docker run -d --name pb-new -v pb-handover-test:/pb_data claviger:test
+          for _ in $(seq 60); do
+            if docker logs pb-new 2>&1 | grep -q "single writer confirmed"; then break; fi
+            sleep 1
+          done
+
+          docker logs pb-new 2>&1 | grep -q "single writer confirmed" \
+            || (echo "incoming replica never took over"; docker logs pb-new; docker logs pb-old; exit 1)
+          docker logs pb-old 2>&1 | grep -q "handover requested" \
+            || (echo "outgoing replica ignored the handover request"; docker logs pb-old; exit 1)
+          docker logs pb-old 2>&1 | grep -q "Parking until this replica is drained" \
+            || (echo "outgoing replica did not park"; docker logs pb-old; exit 1)
+
+          # It must PARK, not exit. An exit reads as a crash to Container Apps,
+          # which restarts the container; that restart then races the incoming
+          # replica for the lock and can win it.
+          test "$(docker inspect -f '{{.State.Running}}' pb-old)" = "true" \
+            || (echo "outgoing replica exited instead of parking"; docker logs pb-old; exit 1)
+          test "$(docker inspect -f '{{.State.Running}}' pb-new)" = "true" \
+            || (echo "incoming replica is not running"; docker logs pb-new; exit 1)
+
+          # The runtime image is alpine with busybox pgrep (no procps); its -f takes an ERE.
+          # Match the binary and its compat symlink so these checks cannot pass vacuously.
+          # Parked means it really let go: no claviger process left in it.
+          if docker exec pb-old pgrep -f '/usr/local/bin/(claviger|pocketbase)' >/dev/null 2>&1; then
+            echo "outgoing replica parked but still runs claviger — the volume was never released"
+            docker logs pb-old; exit 1
+          fi
+
+          # A parked replica fails its liveness probe, so ACA restarts it in
+          # place (same hostname) — the #54 zombie. It must park again, not
+          # take /pb_data back from the replica now serving.
+          docker restart -t 5 pb-old
+          for _ in $(seq 20); do
+            if docker logs pb-old 2>&1 | grep -q "already handed /pb_data over"; then break; fi
+            sleep 1
+          done
+          docker logs pb-old 2>&1 | grep -q "already handed /pb_data over" \
+            || (echo "restarted outgoing replica did not park"; docker logs pb-old; exit 1)
+          if docker exec pb-old pgrep -f '/usr/local/bin/(claviger|pocketbase)' >/dev/null 2>&1; then
+            echo "restarted outgoing replica is running claviger again — two writers"
+            docker logs pb-old; exit 1
+          fi
+          docker logs pb-new 2>&1 | grep -q "handover requested" \
+            && (echo "serving replica answered the zombie's request"; docker logs pb-new; exit 1)
+          docker exec pb-new pgrep -f '/usr/local/bin/(claviger|pocketbase)' >/dev/null \
+            || (echo "serving replica stopped after the zombie restart"; docker logs pb-new; exit 1)
+
+          # And it still answers SIGTERM once ACA finally drains it.
+          docker stop -t 20 pb-old
+          test "$(docker inspect -f '{{.State.ExitCode}}' pb-old)" = "0" \
+            || (echo "parked replica did not shut down cleanly"; docker logs pb-old; exit 1)
+
+          docker rm -f pb-old pb-new
+          docker volume rm pb-handover-test
+
+  # Fleet quality standard (#191), applied to the code this fork owns (.github/owned-paths.json), never to
+  # upstream PocketBase's. Gate tools live in scripts/ci and each has tests that prove it can go red.
+
+  # Coverage floors on owned code (.github/coverage-floors.json: they only rise), and on PRs 85% of the changed
+  # statements. Reads the profiles the test shards upload.
+  coverage:
+    needs: test
+    timeout-minutes: 15
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # v3 has no `pattern` or `merge-multiple`: with no `name` it downloads every artifact of the run into
+      # cov/<artifact name>/, so the profiles are cov/coverage-<shard>/cover-*.out (the e2e report is only
+      # uploaded on failure, and the coverage job needs `test`, so a failed e2e run adds a cov/e2e-report/ dir
+      # that has no .out files and is ignored by the glob below).
+      - uses: actions/download-artifact@v3
+        with:
+          path: cov
+
+      - name: Coverage floors on fork-owned code
+        run: go run ./scripts/ci/coverfloor $(for f in cov/*/*.out; do printf -- '-profile %s ' "$f"; done)
+
+      - name: Floors only rise
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if git cat-file -e "$BASE:.github/coverage-floors.json" 2>/dev/null; then
+            git show "$BASE:.github/coverage-floors.json" > "$RUNNER_TEMP/base-floors.json"
+            go run ./scripts/ci/coverfloor lowered --base "$RUNNER_TEMP/base-floors.json" --head .github/coverage-floors.json
+          else
+            go run ./scripts/ci/coverfloor lowered --base "$RUNNER_TEMP/none.json" --head .github/coverage-floors.json
+          fi
+
+      - name: Changed-line coverage (85% of changed statements)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          # The sync/ exemption (upstream merges) is for branches of this repo only: a fork can name its branch anything.
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          skip=()
+          if [ "$SAME_REPO" = true ]; then skip=(-skip-branch-prefix sync/); fi
+          profiles=()
+          for f in cov/*/*.out; do profiles+=(-profile "$f"); done
+          go run ./scripts/ci/changedlines -base "$BASE" -min 85 "${skip[@]}" "${profiles[@]}"
+
+      # After a merge: say when a run beat the record. The raise rides the next real change (never its own PR).
+      - name: Is the floor record behind?
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        run: |
+          cp .github/coverage-floors.json "$RUNNER_TEMP/floors.json"
+          go run ./scripts/ci/coverfloor --write -floors "$RUNNER_TEMP/floors.json" $(for f in cov/*/*.out; do printf -- '-profile %s ' "$f"; done) >/dev/null
+          if ! diff -q .github/coverage-floors.json "$RUNNER_TEMP/floors.json" >/dev/null; then
+            echo "::notice::Coverage beat the floor record. Run coverfloor --write with this run's profiles in your next change."
+            diff .github/coverage-floors.json "$RUNNER_TEMP/floors.json" || true
+          fi
+
+  # Owned-code checks that need no test run: the owned list is current for new files (changedlines checks that on
+  # PRs), size and complexity caps with a grandfather list that only shrinks, and committed personal data.
+  owned-checks:
+    name: owned code (caps, PII)
+    timeout-minutes: 10
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Size and complexity caps (function 80 lines, complexity 10, file 500 lines)
+        run: go run ./scripts/ci/lintcaps -owned .github/owned-paths.json -grandfather .github/lint-grandfather.json
+
+      - name: Committed personal data
+        run: go run ./scripts/ci/piiscan -allow .github/pii-allowlist.json -owned .github/owned-paths.json
+
+      # The escape lists only shrink: no new grandfathered offenders, PII allowlist entries or gitleaks ignores.
+      # A sync/ branch of this repo (an upstream merge) is exempt; a fork's branch name never is.
+      - name: Escape lists only shrink
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == sync/* ]]; then
+            echo "sync/ branch of this repository: escape lists not compared."
+            exit 0
+          fi
+          check() { # kind path
+            local base
+            base="$RUNNER_TEMP/base-$(basename "$2")"
+            rm -f "$base"
+            git show "$BASE:$2" > "$base" 2>/dev/null || rm -f "$base"
+            go run ./scripts/ci/shrink -kind "$1" -base "$base" -head "$2"
+          }
+          check grandfather .github/lint-grandfather.json
+          check pii .github/pii-allowlist.json
+          check lines .gitleaksignore
+
+  # Secrets, SAST and dependency audit. Secrets and Semgrep look at what the change adds; the weekly full scans
+  # are in security-weekly.yml.
+  security:
+    timeout-minutes: 20
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      SEMGREP_VERSION: 1.188.0
+      GOVULNCHECK_VERSION: v1.10.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # govulncheck needs a toolchain with the fixed standard library
+          go-version: '>=1.27.4'
+          check-latest: true
+
+      - name: Work out the range this run adds
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then range="origin/$BASE_REF..HEAD"
+          elif [ -n "$BEFORE" ] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE" 2>/dev/null; then range="$BEFORE..HEAD"
+          else range="HEAD~1..HEAD"; fi
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+          base=${range%%..*}
+          git diff --name-only --diff-filter=ACMR "$base...HEAD" -- '*.go' > "$RUNNER_TEMP/changed-all.txt"
+          grep -v '_test\.go$' "$RUNNER_TEMP/changed-all.txt" > "$RUNNER_TEMP/changed-go.txt" || true
+          echo "Range $range; $(wc -l < "$RUNNER_TEMP/changed-go.txt") changed non-test Go file(s)."
+
+      - name: Secret scan (gitleaks, the commits this run adds)
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+        run: |
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          ./gitleaks git --config .github/gitleaks-pr.toml --log-opts="$RANGE" --redact --no-banner --exit-code 1 .
+
+      - name: Semgrep p/golang on the changed Go files (blocks on ERROR)
+        run: |
+          if [ ! -s "$RUNNER_TEMP/changed-go.txt" ]; then echo "No changed Go files."; exit 0; fi
+          pipx install "semgrep==${SEMGREP_VERSION}"
+          xargs semgrep scan --config p/golang --metrics=off --severity ERROR --error --quiet < "$RUNNER_TEMP/changed-go.txt"
+          echo "Advisory findings below ERROR:"
+          xargs semgrep scan --config p/golang --metrics=off --severity WARNING --quiet < "$RUNNER_TEMP/changed-go.txt" || true
+
+      - name: Go vulnerabilities (govulncheck, code that is actually called)
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+      - name: npm audit, high and critical (admin UI and e2e lockfiles)
+        run: |
+          (cd ui && npm audit --audit-level=high)
+          (cd e2e && npm audit --audit-level=high)
+
+      # DROPPED on Forgejo: the OSV-Scanner step (report only on GitHub) used a GitHub-only composite action. The
+      # blocking dependency gates are govulncheck and npm audit above; OSV was advisory and never failed a run.
+
+  # The one required check: every needed job succeeded. A skipped needed job counts as a failure.
+  # Make `ci-ok` the required status check in the Forgejo branch protection for master (the check name is
+  # `Test / ci-ok (pull_request)` on Forgejo).
+  # verify: the exact status-check context string on this Forgejo version.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json,sys
+          bad={k:v["result"] for k,v in json.load(sys.stdin).items() if v["result"]!="success"}
+          print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
+          sys.exit(1 if bad else 0)'
+
+  # Master is the one trunk and the source of deploy/azure: a red push
+  # there means the next sync or deploy starts broken. PR failures already show on the
+  # PR, so only push events notify.
+  notify-failure:
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    timeout-minutes: 5
+    needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
+    # Push events only, so the NTFY_URL secret is never read in a pull_request run.
+    if: always() && github.event_name == 'push' && contains(needs.*.result, 'failure')
+    steps:
+      # Failure notice -> ntfy, when the NTFY_URL secret is set.
+      # NTFY_URL is the FULL publish URL including the topic and ?auth=..., so it is a
+      # repo SECRET (never a variable). A notice that cannot be
+      # delivered must never turn into a second failure, hence the unconditional exit 0.
+      - name: Notify ntfy on failure
+        env:
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NTFY_URL" ]; then
+            echo "::warning::NTFY_URL secret is not set; no failure notice was sent."
+            exit 0
+          fi
+          curl -sS -m 15 --retry 2 -X POST "$NTFY_URL" \
+            -H "Title: claviger CI FAILED on ${GITHUB_REF_NAME}" \
+            -H "Priority: high" \
+            -H "Tags: x,test_tube" \
+            -H "Click: $RUN_URL" \
+            -d "${GITHUB_REPOSITORY} ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}: the Test workflow failed on push. $RUN_URL" >/dev/null \
+            || echo "::warning::ntfy notification could not be delivered."
+          exit 0
