@@ -149,7 +149,7 @@ Files the fork modifies that upstream also owns (expect conflicts here):
 
   | Test | Cause |
   | --- | --- |
-  | `core/TestNotifyWatcher_CollectionsUpdate` | `fsnotify` duplicate WRITE events on macOS. |
+  | `core/TestNotifyWatcher_CollectionsUpdate` | `fsnotify` duplicate WRITE events on macOS. Skipped on darwin since #199 (still runs on Linux). |
   | `core/TestNotifyWatcher_SettingsUpdate` | Same macOS `fsnotify` flake. |
   | `apis/TestDefaultRateLimitMiddleware` | Timing-sensitive windows; flakes under CI load on Linux. |
   | `tools/cron/TestCronStartStop` | Timing-sensitive scheduler assertions under CI load. |
@@ -475,6 +475,7 @@ Condensed. The detailed per-sync notes from the rebase era were dropped when the
 | --- | --- | --- |
 | `tools/cron/cron.go` (+30), `tools/cron/job.go` (+15) | `Cron.SetRunGuard(RunGuard)`; `runDue` and `Job.Run` call the guard instead of the job when one is set. Jobs keep a `*Cron` back reference. With no guard the code path is the upstream one. | A rewritten `runDue`, `Add` or `Job.Run`. |
 | `core/base.go` (+18) | `BaseAppConfig.DBURL` and `.MultiReplica`, `BaseApp.replicaBus`, `applyEnvMultiReplica` in `NewBaseApp`, `initReplicaBus()` in `Bootstrap` after `initLogger`, `registerMultiReplicaHooks()` next to `registerNotifyWatcherHooks()`. | `Bootstrap` order, new config fields. |
+| `core/notify_watcher_test.go` (+13) | `skipNotifyWatcherOnDarwin(t)` at the top of `TestNotifyWatcher_SettingsUpdate` and `TestNotifyWatcher_CollectionsUpdate`, the helper at the end of the file, and the `runtime` import (#199: fsnotify duplicate events on macOS; the SQLite CI shards run on the m1 runner). | Re-add the two calls if upstream rewrites the tests; drop all three once #199 is fixed. |
 | `core/migrations_runner.go` (+16) | `initMigrationsTable` runs inside a transaction holding the migrations advisory lock on Postgres (`CREATE TABLE IF NOT EXISTS` is not atomic). The SQLite statement is unchanged. | A rewritten `initMigrationsTable`. |
 | `core/settings_query.go` (+10) | `ReloadSettings`: if the insert of the default settings loses a race with another replica (multi replica only), it loads the winner's row. | A rewritten `ReloadSettings`. |
 | `apis/middlewares_rate_limit.go` (+14) | `rateLimiter.shared` and the first lines of `isAllowed`: the shared counter in Postgres, then fall back to the local one. `apis/rate_limit_fixed.go` (fork-owned) mirrors it in `Blocked`. | A rewritten `rateLimiter` or `isAllowed`. |

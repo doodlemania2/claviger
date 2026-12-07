@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 )
 
 func TestNotifyWatcher_SettingsUpdate(t *testing.T) {
+	skipNotifyWatcherOnDarwin(t)
 	t.Parallel()
 
 	testEvents := store.New[core.App, int](nil)
@@ -88,6 +90,7 @@ func TestNotifyWatcher_SettingsUpdate(t *testing.T) {
 }
 
 func TestNotifyWatcher_CollectionsUpdate(t *testing.T) {
+	skipNotifyWatcherOnDarwin(t)
 	t.Parallel()
 
 	tmpDir, err := os.MkdirTemp("", "pb_notify_test*")
@@ -186,5 +189,15 @@ func TestNotifyWatcher_CollectionsUpdate(t *testing.T) {
 	expectedQuery := "SELECT {{_collections}}.* FROM `_collections` ORDER BY `rowid` ASC"
 	if concurrentQueries[0] != expectedQuery {
 		t.Fatalf("Expected query\n%s\ngot\n%s", expectedQuery, concurrentQueries[0])
+	}
+}
+
+// skipNotifyWatcherOnDarwin is fork-added: fsnotify delivers duplicate WRITE events on macOS, so the event counts
+// above flake there (doodlemania2/claviger#199). The SQLite CI shards run on the macOS runner; these tests still run
+// on Linux in the Postgres rest shard.
+func skipNotifyWatcherOnDarwin(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("fsnotify duplicate WRITE events on macOS make the event counts flake (claviger#199); runs on Linux")
 	}
 }
