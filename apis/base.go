@@ -82,7 +82,7 @@ func NewRouter(app core.App) (*router.Router[*core.RequestEvent], error) {
 	bindCredentialsPages(app) // fork-local (#81)
 	bindConsentPages(app)     // fork-local (#88)
 	bindRegistersPages(app)   // fork-local (#87, 87-5)
-	bindFavicon(app)          // fork-local: favicon.svg/.ico and apple-touch-icon.png at the root
+	bindFavicon(app)          // fork-local: favicon files under /api/assets/ (never the root)
 	bindHostedAssets(app)     // fork-local (#83): accessible mode and /passkeys files
 
 	return pbRouter, nil

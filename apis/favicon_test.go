@@ -14,9 +14,9 @@ func TestFaviconRoutes(t *testing.T) {
 	defer app.Cleanup()
 
 	for path, want := range map[string]string{
-		"/favicon.svg":          "image/svg+xml",
-		"/favicon.ico":          "image/x-icon",
-		"/apple-touch-icon.png": "image/png",
+		"/api/assets/favicon.svg":          "image/svg+xml",
+		"/api/assets/favicon.ico":          "image/x-icon",
+		"/api/assets/apple-touch-icon.png": "image/png",
 	} {
 		body, res := servePage(t, app, path)
 		if res.StatusCode != 200 {
@@ -29,6 +29,13 @@ func TestFaviconRoutes(t *testing.T) {
 
 		if body == "" {
 			t.Errorf("%s: empty body", path)
+		}
+	}
+
+	// white-label: the root belongs to the operator's pb_public, never to the binary
+	for _, root := range []string{"/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"} {
+		if _, res := servePage(t, app, root); res.StatusCode != 404 {
+			t.Errorf("%s: status %d, want 404 (the binary must not own the root)", root, res.StatusCode)
 		}
 	}
 }
@@ -47,9 +54,9 @@ func TestHostedPagesLinkTheFavicon(t *testing.T) {
 		}
 
 		for _, want := range []string{
-			`rel="icon" type="image/svg+xml" href="/favicon.svg?v=`,
-			`rel="icon" sizes="32x32" href="/favicon.ico?v=`,
-			`rel="apple-touch-icon" href="/apple-touch-icon.png?v=`,
+			`rel="icon" type="image/svg+xml" href="/api/assets/favicon.svg?v=`,
+			`rel="icon" sizes="32x32" href="/api/assets/favicon.ico?v=`,
+			`rel="apple-touch-icon" href="/api/assets/apple-touch-icon.png?v=`,
 		} {
 			if !strings.Contains(html, want) {
 				t.Errorf("%s: missing %s", page, want)
