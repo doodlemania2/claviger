@@ -449,10 +449,12 @@ SQL Server is its own dialect (`tools/dialect/mssql.go`, plus `mssql_builder.go`
 | Workflow | File | Runs on |
 | --- | --- | --- |
 | `Test` | `.forgejo/workflows/test.yml` | PRs to `master`, pushes to `master`, manual. `go test`, golangci-lint, Docker build, `/api/health` smoke test, handover scenarios. PR runs cancel when superseded; master runs never do. |
-| `basebuild` | `.github/workflows/release.yaml` | Version tags `v*` and manual only. A tag must be a master commit with a green `test.yml` push run (the job checks, it does not re-run the suite: #171). Builds the UI and runs GoReleaser (a snapshot unless the ref is a tag). |
+| `basebuild` | `.github/workflows/release.yaml` | Version tags `v*` and manual only. A tag must be a master commit with a green `forgejo/ci-ok` commit status: Forgejo CI (`test.yml`) posts it to the GitHub mirror after a green master push, and the `gate` job (needed by both the GoReleaser and image jobs) checks it without re-running the suite (#171). The mirror is public and read-only, so this is the only workflow it runs, on GitHub-hosted runners. Builds the UI and runs GoReleaser (a snapshot unless the ref is a tag). |
 | `Check Upstream Releases` | `.forgejo/workflows/upstream-check.yml` | Mondays 09:00 UTC and manual. Files an `upstream-sync` issue when upstream has a newer tag than Sync Status. |
 
 A workflow only runs if its file exists on the branch being pushed. Keep that in mind if you ever move a workflow file.
+
+Dependency update PRs are not automated: Dependabot was GitHub-only and the GitHub repo is now a read-only mirror, so `.github/dependabot.yml` is gone. Bump Go modules, npm lockfiles, actions and the pinned service images by hand (or with a sync PR) until a replacement exists.
 
 ## History
 

@@ -1,10 +1,10 @@
 # Fleet presence (#134, #192): on every push to master, tell the Claviger site which features the push touched
 # (presence/features.json `sources`), so the marketing and docs pages rebuild.
 #
-# This file runs only on the repo's Forgejo pull mirror. GitHub ignores .forgejo/, and Forgejo runs only
-# .forgejo/workflows/ when that folder exists, so the mirror runs this and release-signals.yml and none of the
-# GitHub CI. The site repo is on Forgejo, which GitHub-hosted runners cannot reach, and a Forgejo token must
-# never be stored on GitHub: SOCIALS_TOKEN is a secret on the mirror only.
+# This file runs on Forgejo, which is canonical for this repo. GitHub is a read-only push mirror that ignores
+# .forgejo/, and Forgejo runs only .forgejo/workflows/ when that folder exists, so Forgejo runs this, release-signals.yml
+# and the rest of the CI here, and the mirror runs only .github/workflows/release.yaml. The site repo is on Forgejo, which
+# GitHub-hosted runners cannot reach, and a Forgejo token must never be stored on GitHub: SOCIALS_TOKEN is a secret on Forgejo only.
 name: presence
 
 on:

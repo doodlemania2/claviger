@@ -62,7 +62,7 @@ func IsPostgres() bool {
 // SkipOnPostgres skips the test when the test apps run on PostgreSQL.
 //
 // The reason is mandatory: it ends up in the CI log and the skips are
-// counted (see the "postgres" job in .github/workflows/test.yml).
+// counted (see the "postgres" job in .forgejo/workflows/test.yml).
 // Use it only for documented gaps and SQLite specific expectations.
 func SkipOnPostgres(t testing.TB, reason string) {
 	t.Helper()

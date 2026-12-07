@@ -4,7 +4,7 @@
 #   CLAVIGER_TEST_PG_URL=postgres://user:pass@host:5432/postgres?sslmode=disable \
 #     scripts/test_postgres_suites.sh [go test args...]
 #
-# CI runs it in shards (see the postgres job in .github/workflows/test.yml):
+# CI runs it in shards (see the postgres job in .forgejo/workflows/test.yml):
 #   PG_SUITES_PACKAGES  the packages of this shard (default: all of them)
 #   PG_SUITES_RUN       an optional -run regex over top-level test names; the
 #                       harness check TestPostgresHarness is always added to it

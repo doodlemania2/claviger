@@ -1,4 +1,5 @@
-# Release signals (#192): runs only on the Forgejo pull mirror (GitHub ignores .forgejo/). Template:
+# Release signals (#192): runs on Forgejo, which is canonical for this repo (the GitHub repo is a read-only push mirror
+# and ignores .forgejo/). Template:
 # tdp-agent-skills templates/release-signals (2d4dafc).
 # release-signals: the CI half of the release checklist (tdp-house-rules section 9). Change only the env block.
 #
@@ -17,7 +18,7 @@
 #    tag also types the one-line socials note into the TDPPublic pane.
 #
 # It never posts anything, never turns a push red (a failed call warns), and runs only on trunk pushes and tags,
-# so Dependabot PRs never start it. SOCIALS_TOKEN is provided by K3s (Forgejo bot tdp-signals, OpenBao
+# so a bot or dependency-update PR never starts it. SOCIALS_TOKEN is provided by K3s (Forgejo bot tdp-signals, OpenBao
 # secret/infra/release-signals-token); never put it on a GitHub repo.
 name: release-signals
 
@@ -25,7 +26,7 @@ on:
   push:
     branches: [master]        # the trunk
     tags: ['v*']
-  create:                     # a pull mirror may report a synced tag only as a create event; issues de-duplicate
+  create:                     # a tag may arrive as a create event only; issues de-duplicate
   workflow_dispatch:
 
 permissions:
