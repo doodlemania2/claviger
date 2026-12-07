@@ -3,10 +3,13 @@ package apis_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/doodlemania2/claviger/apis"
 )
 
-// Fork-local: the Claviger favicon is served at stable root paths and every
-// hosted page links it instead of the blank "data:," icon.
+// Fork-local: the Claviger favicon is served under /api/assets/ (never the site
+// root, which belongs to the operator's pb_public) and every hosted page links
+// it instead of the blank "data:," icon.
 func TestFaviconRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -30,6 +33,24 @@ func TestFaviconRoutes(t *testing.T) {
 		if body == "" {
 			t.Errorf("%s: empty body", path)
 		}
+
+		if got := res.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options %q, want nosniff", path, got)
+		}
+
+		if got := res.Header.Get("Cache-Control"); got != "public, max-age=300" {
+			t.Errorf("%s: Cache-Control %q, want the short cache without v", path, got)
+		}
+
+		_, res = servePage(t, app, path+"?v="+apis.AssetHash(body))
+		if got := res.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Errorf("%s: Cache-Control %q with the right v, want immutable", path, got)
+		}
+
+		_, res = servePage(t, app, path+"?v=stale")
+		if got := res.Header.Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: Cache-Control %q with a wrong v, want no-store", path, got)
+		}
 	}
 
 	// white-label: the root belongs to the operator's pb_public, never to the binary
@@ -47,7 +68,10 @@ func TestHostedPagesLinkTheFavicon(t *testing.T) {
 	defer app.Cleanup()
 
 	for _, page := range []string{"/passkeys", "/orgs/parish-1", "/api/oauth2-done?r=success"} {
-		html, _ := servePage(t, app, page)
+		html, res := servePage(t, app, page)
+		if res.StatusCode != 200 {
+			t.Errorf("%s: status %d", page, res.StatusCode)
+		}
 
 		if strings.Contains(html, `href="data:,"`) {
 			t.Errorf("%s still has the blank data: icon", page)

@@ -18,6 +18,8 @@ The pages read the collection from the token, and post the token to the ordinary
 
 `meta.appURL` must be the public address of the instance, and SMTP must be configured, or no email arrives.
 
+Every hosted page links the Claviger favicon, served at `/api/assets/favicon.svg`, `/api/assets/favicon.ico` and `/api/assets/apple-touch-icon.png`. The site root (`/favicon.ico` and friends) is left to `pb_public`, so an operator can override it.
+
 ## Forgot password with a username
 
 ```

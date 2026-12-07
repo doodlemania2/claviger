@@ -116,9 +116,10 @@ Files the fork modifies that upstream also owns (expect conflicts here):
 | `apis/record_crud.go` | LOW | Audit log (#74): both `NewRecordUpsert` calls take `e.App.WithContext(auditContext...(e))` (upstream removed `form.SetContext` in v0.43.0), and `recordDelete` uses `e.App.WithContext(auditContext(...)).Delete`. Without them every API change is attributed to `system`. |
 | `apis/sql.go` | LOW | Audit log (#74): write queries mentioning `_auditLog` are rejected in `executeQuery`. |
 | `tests/api.go` | LOW | Audit log (#74): `OnAuditEntry` is dropped from the "no other events" check unless the scenario lists it. |
+| `apis/base.go` | LOW | One line in `NewRouter`: `bindFavicon(app)` before `bindHostedAssets(app)` (file `apis/favicon.go`, fork-owned): the favicon files under `/api/assets/`. The site root is left to `pb_public` so operators can override it. Re-add the line if upstream rewrites the list. Run `go test -run Favicon ./apis/`. |
 | `apis/collection_test.go`, `apis/collection_import_test.go`, `core/collection_query_test.go` | LOW | System collection count is one higher again (`_auditLog`); the paging scenario in `collection_test.go` expects `_authOrigins` on page 2. |
 | `core/collection_model_test.go`, `plugins/migratecmd/migratecmd_test.go` | LOW | JSON snapshots: keep the `webauthn` field (incl. `discoverable`) and any new upstream `*ResetToken`/`*Template` fixture keys. |
-| `apis/record_auth_methods.go` | LOW | `webauthn` response gained `discoverable` and `passkeyOnly` (#73); `smsOtp` (omitted unless on, #178). |
+| `apis/record_auth_methods.go` | LOW | `webauthn` response gained `discoverable` and `passkeyOnly` (#73); `smsOtp` (omitted unless on, #178) with `senderName` (falls back to the app name, trimmed), `termsUrl` and `privacyUrl` for the hosted consent line (#752). |
 | `core/collection_query_test.go` | LOW | System collection count is upstream's plus one. |
 | `plugins/jsvm/binds_test.go` | LOW | Hook count. See the checklist. `TestBindMails` expects the hosted confirm links (`/auth/confirm-...`, not `/_/#/auth/confirm-...`; see `mails/hosted_links.go`). |
 | `.gitignore` | LOW | Keep both sides. |
