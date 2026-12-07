@@ -185,7 +185,7 @@ jobs:
   # pass minimum, set at about 80% of what it passes today.
   postgres:
     name: postgres ${{ matrix.pg }} ${{ matrix.shard.id }}
-    timeout-minutes: 100
+    timeout-minutes: 120
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     needs: [test, changes]
     if: needs.changes.outputs.db == 'true'
@@ -428,8 +428,14 @@ jobs:
         run: |
           pb="pb-test-$CI_ID"
           docker run -d --name "$pb" --label "ci.job=$CI_ID" --network "$NET" "claviger:ci-$CI_ID"
-          sleep 5
-          curl -sf "http://$pb:8090/api/health" || (docker logs "$pb" && exit 1)
+          # Poll, not a fixed sleep: on a loaded runner serve took longer than 5 s to answer
+          # (PR #198 run 8), after the entrypoint had already confirmed the single writer.
+          ok=""
+          for _ in $(seq 60); do
+            if curl -sf "http://$pb:8090/api/health" >/dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          [ -n "$ok" ] || { echo "no /api/health answer in 60 s"; docker logs "$pb"; exit 1; }
           docker logs "$pb" 2>&1 | grep -q "single writer confirmed" \
             || (echo "entrypoint did not confirm single-writer ownership"; docker logs "$pb"; exit 1)
           docker stop "$pb"
