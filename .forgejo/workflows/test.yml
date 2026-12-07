@@ -47,9 +47,12 @@ jobs:
   # the first letter of the top-level test name, like the Postgres shards below (the two regexes
   # are complements: every top-level test runs in exactly one). The third shard runs every other
   # package, the KMS build-tag tests and the linter.
+  #
+  # core has its own shard: on Forgejo's first run (PR #198, 2026-12-07) the rest shard hit go test's 40m limit
+  # inside core with nine test jobs sharing the k3s pool (oidc alone took 20 minutes), so core runs on its own.
   test:
     name: test ${{ matrix.shard.id }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     strategy:
       fail-fast: false
@@ -57,6 +60,7 @@ jobs:
         shard:
           - { id: apis-a, run: "^Test([A-F]|O)" }
           - { id: apis-b, run: "^Test[^A-FO]" }
+          - { id: core, run: "" }
           - { id: rest, run: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,15 +70,20 @@ jobs:
           go-version-file: go.mod
 
       - name: Run apis tests (${{ matrix.shard.id }})
-        if: matrix.shard.id != 'rest'
+        if: startsWith(matrix.shard.id, 'apis')
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
         # The coverage profile and the -v log feed the gates below and the coverage job (#191).
-        run: go test -timeout 45m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
+        run: go test -timeout 70m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
 
       - name: Run the other packages
         if: matrix.shard.id == 'rest'
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
-        run: go test -timeout 40m $(go list ./... | grep -v '/apis$') -v -coverprofile=cover-rest.out | tee test-rest.log
+        run: go test -timeout 70m $(go list ./... | grep -vE '/(apis|core)$') -v -coverprofile=cover-rest.out | tee test-rest.log
+
+      - name: Run the core package
+        if: matrix.shard.id == 'core'
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -timeout 70m ./core -v -coverprofile=cover-core.out | tee test-core.log
 
       - name: Run KMS key source tests (AWS KMS and Google Cloud KMS build tags)
         if: matrix.shard.id == 'rest'
@@ -258,7 +267,8 @@ jobs:
   e2e:
     # On every PR too (#190): the job only ran on master pushes, so a runner image change broke it for four
     # merges while every PR stayed green.
-    timeout-minutes: 30
+    # 60, not 30: the first Forgejo run reached test 76 of 111 in 30 minutes on tdp-linux.
+    timeout-minutes: 60
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     # verify: the GitHub job pinned ubuntu-24.04 because Playwright 1.58.2 has a Chromium build for it. tdp-linux's
     # OS image must be a Playwright-supported distro; if `playwright install --with-deps` fails there, that is why.
