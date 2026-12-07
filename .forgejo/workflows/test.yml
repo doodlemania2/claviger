@@ -43,20 +43,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The SQLite suites, as two shards: the apis package, and every other package with the KMS build-tag tests and
-  # the linter. tdp-linux has about 2 slots for the whole org, so fewer, longer jobs queue better than many short
-  # ones (K3s, 2026-12-07). On the old k3s runners apis took 26-36 minutes and the rest shard went past 40 (core
-  # and oidc are the long ones), hence the 70-minute go test limit.
+  # The SQLite suites, as four shards: the apis package split in two by the first letter of the top-level test
+  # name (the two regexes are complements: every top-level test runs in exactly one), the core package, and every
+  # other package with the KMS build-tag tests and the linter. tdp-linux has about 2 slots for the whole org, so
+  # fewer, longer jobs would queue better (K3s, 2026-12-07), but these runners take 3-4x GitHub's time: in PR #198
+  # run 5, apis as one job reached only the H tests in 70 minutes, and everything-but-apis was still inside core
+  # after 80. Hence four shards and a 90-minute go test limit.
   test:
     name: test ${{ matrix.shard.id }}
-    timeout-minutes: 80
+    timeout-minutes: 100
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     strategy:
       fail-fast: false
       matrix:
         shard:
-          - { id: apis }
-          - { id: rest }
+          - { id: apis-a, run: "^Test([A-F]|O)" }
+          - { id: apis-b, run: "^Test[^A-FO]" }
+          - { id: core, run: "" }
+          - { id: rest, run: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -64,16 +68,21 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run the apis tests
-        if: matrix.shard.id == 'apis'
+      - name: Run the apis tests (${{ matrix.shard.id }})
+        if: startsWith(matrix.shard.id, 'apis')
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
         # The coverage profile and the -v log feed the gates below and the coverage job (#191).
-        run: go test -timeout 70m ./apis -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
+        run: go test -timeout 90m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
 
       - name: Run the other packages
         if: matrix.shard.id == 'rest'
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
-        run: go test -timeout 70m $(go list ./... | grep -v '/apis$') -v -coverprofile=cover-rest.out | tee test-rest.log
+        run: go test -timeout 90m $(go list ./... | grep -vE '/(apis|core)$') -v -coverprofile=cover-rest.out | tee test-rest.log
+
+      - name: Run the core package
+        if: matrix.shard.id == 'core'
+        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
+        run: go test -timeout 90m ./core -v -coverprofile=cover-core.out | tee test-core.log
 
 
       - name: Run KMS key source tests (AWS KMS and Google Cloud KMS build tags)
