@@ -43,14 +43,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The SQLite suites, as three parallel shards. The apis package alone ran 26-36 minutes on the
-  # k3s runners (2026-11) and timed out when two runs shared a runner, so its tests are split by
-  # the first letter of the top-level test name, like the Postgres shards below (the two regexes
-  # are complements: every top-level test runs in exactly one). The third shard runs every other
-  # package, the KMS build-tag tests and the linter.
-  #
-  # core has its own shard: on Forgejo's first run (PR #198, 2026-12-07) the rest shard hit go test's 40m limit
-  # inside core with nine test jobs sharing the k3s pool (oidc alone took 20 minutes), so core runs on its own.
+  # The SQLite suites, as two shards: the apis package, and every other package with the KMS build-tag tests and
+  # the linter. tdp-linux has about 2 slots for the whole org, so fewer, longer jobs queue better than many short
+  # ones (K3s, 2026-12-07). On the old k3s runners apis took 26-36 minutes and the rest shard went past 40 (core
+  # and oidc are the long ones), hence the 70-minute go test limit.
   test:
     name: test ${{ matrix.shard.id }}
     timeout-minutes: 80
@@ -59,10 +55,8 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          - { id: apis-a, run: "^Test([A-F]|O)" }
-          - { id: apis-b, run: "^Test[^A-FO]" }
-          - { id: core, run: "" }
-          - { id: rest, run: "" }
+          - { id: apis }
+          - { id: rest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -70,21 +64,17 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run apis tests (${{ matrix.shard.id }})
-        if: startsWith(matrix.shard.id, 'apis')
+      - name: Run the apis tests
+        if: matrix.shard.id == 'apis'
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
         # The coverage profile and the -v log feed the gates below and the coverage job (#191).
-        run: go test -timeout 70m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
+        run: go test -timeout 70m ./apis -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
 
       - name: Run the other packages
         if: matrix.shard.id == 'rest'
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
-        run: go test -timeout 70m $(go list ./... | grep -vE '/(apis|core)$') -v -coverprofile=cover-rest.out | tee test-rest.log
+        run: go test -timeout 70m $(go list ./... | grep -v '/apis$') -v -coverprofile=cover-rest.out | tee test-rest.log
 
-      - name: Run the core package
-        if: matrix.shard.id == 'core'
-        shell: bash # -o pipefail, so `| tee` keeps go test's exit status
-        run: go test -timeout 70m ./core -v -coverprofile=cover-core.out | tee test-core.log
 
       - name: Run KMS key source tests (AWS KMS and Google Cloud KMS build tags)
         if: matrix.shard.id == 'rest'
@@ -125,6 +115,38 @@ jobs:
           version: v2.14.0
           args: -c ./golangci.yml
 
+  # On a PR, the Postgres shards run only when the change touches the data layer (K3s, 2026-12-07: tdp-linux is two
+  # slots shared by the fleet). Pushes to master and manual runs always run the full matrix, so a Postgres regression
+  # from a change outside these paths shows up on master, one merge late.
+  changes:
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    timeout-minutes: 5
+    outputs:
+      db: ${{ steps.diff.outputs.db }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Does the change touch the data layer?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "db=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Fail closed: if the base cannot be fetched or diffed, run Postgres.
+          if ! git fetch -q --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
+             || ! files=$(git diff --name-only "origin/$BASE_REF...HEAD"); then
+            echo "db=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "$files"
+          if echo "$files" | grep -qE '^(core/|migrations/|tools/(dialect|dbutils|search|store|types)/|scripts/pgembedded/|go\.(mod|sum)$|\.forgejo/workflows/test\.yml$)'; then
+            echo "db=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "db=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # PostgreSQL storage (#106): the tagged integration tests and the regular suites against a
   # real server. Runs after `test` so a broken SQLite suite stops here first.
   #
@@ -144,7 +166,8 @@ jobs:
     name: postgres ${{ matrix.pg }} ${{ matrix.shard.id }}
     timeout-minutes: 100
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
-    needs: test
+    needs: [test, changes]
+    if: needs.changes.outputs.db == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -664,24 +687,27 @@ jobs:
       # DROPPED on Forgejo: the OSV-Scanner step (report only on GitHub) used a GitHub-only composite action. The
       # blocking dependency gates are govulncheck and npm audit above; OSV was advisory and never failed a run.
 
-  # The one required check: every needed job succeeded. A skipped needed job counts as a failure.
+  # The one required check: every needed job succeeded. A skipped needed job counts as a failure, except postgres on
+  # a PR that does not touch the data layer (the changes job said so, and it must itself have succeeded).
   # Make `ci-ok` the required status check in the Forgejo branch protection for master (the check name is
   # `Test / ci-ok (pull_request)` on Forgejo).
   # verify: the exact status-check context string on this Forgejo version.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
+    needs: [changes, test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 5
     steps:
       - name: Every needed job succeeded
         env:
           RESULTS: ${{ toJSON(needs) }}
+          PG_OPTIONAL: ${{ github.event_name == 'pull_request' && needs.changes.result == 'success' && needs.changes.outputs.db == 'false' }}
         run: |
           echo "$RESULTS" | python3 -c '
-          import json,sys
-          bad={k:v["result"] for k,v in json.load(sys.stdin).items() if v["result"]!="success"}
+          import json,os,sys
+          ok=lambda k,r: r=="success" or (k=="postgres" and r=="skipped" and os.environ["PG_OPTIONAL"]=="true")
+          bad={k:v["result"] for k,v in json.load(sys.stdin).items() if not ok(k,v["result"])}
           print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
           sys.exit(1 if bad else 0)'
 
