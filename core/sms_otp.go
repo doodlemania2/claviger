@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -61,6 +62,42 @@ type SMSOTPConfig struct {
 
 	// Template is the message text; {OTP} is required, {APP_NAME} optional.
 	Template string `form:"template" json:"template,omitempty"`
+
+	// SenderName is the name the texts come from (the registered brand). When
+	// empty, the app name is used. The hosted sign-in page always shows the
+	// carrier opt-in consent line under the phone field.
+	SenderName string `form:"senderName" json:"senderName,omitempty"`
+
+	// TermsURL and PrivacyURL are optional absolute https links (http only for
+	// localhost) shown after the consent line.
+	TermsURL   string `form:"termsUrl" json:"termsUrl,omitempty"`
+	PrivacyURL string `form:"privacyUrl" json:"privacyUrl,omitempty"`
+}
+
+// validSMSOTPLink accepts only an absolute https URL with a host and no
+// credentials. Plain http is allowed for a loopback host (local development).
+func validSMSOTPLink(v any) error {
+	s, _ := v.(string)
+	if s == "" {
+		return nil
+	}
+
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return errors.New("must be an absolute https URL without credentials")
+	}
+
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		switch u.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+			return nil
+		}
+	}
+
+	return errors.New("must be an https URL (http is allowed only for localhost)")
 }
 
 // CodeDuration returns the validity of a code in seconds.
@@ -112,6 +149,15 @@ func (c SMSOTPConfig) Validate() error {
 		),
 		validation.Field(&c.Duration, validation.When(c.Duration != 0, validation.Min(int64(60)), validation.Max(int64(1800)))),
 		validation.Field(&c.Length, validation.When(c.Length != 0, validation.Min(4), validation.Max(10))),
+		validation.Field(&c.SenderName, validation.By(func(v any) error {
+			s, _ := v.(string)
+			if s != "" && strings.TrimSpace(s) == "" {
+				return errors.New("must not be only whitespace")
+			}
+			return nil
+		}), validation.Length(0, 100)),
+		validation.Field(&c.TermsURL, validation.Length(0, 2000), validation.By(validSMSOTPLink)),
+		validation.Field(&c.PrivacyURL, validation.Length(0, 2000), validation.By(validSMSOTPLink)),
 		validation.Field(&c.Template, validation.Length(0, smsOTPMaxTemplate), validation.By(func(v any) error {
 			if s, _ := v.(string); strings.TrimSpace(s) != "" && !strings.Contains(s, "{OTP}") {
 				return errors.New("must contain {OTP}")

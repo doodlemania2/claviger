@@ -44,6 +44,7 @@
     "apis/data_export.go",
     "apis/data_map.go",
     "apis/erasure.go",
+    "apis/favicon.go",
     "apis/field_encrypted.go",
     "apis/field_keys.go",
     "apis/hosted_assets.go",

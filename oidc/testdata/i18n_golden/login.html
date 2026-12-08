@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Sign in</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="/api/assets/favicon.svg?v=665e55b565c9">
+<link rel="icon" sizes="32x32" href="/api/assets/favicon.ico?v=c84bbe27dc80">
+<link rel="apple-touch-icon" href="/api/assets/apple-touch-icon.png?v=533d9c8dbecb">
 <link rel="stylesheet" href="/oidc/assets/oidc.css?v=158dd809ec2c">
 <link rel="stylesheet" href="/a11y/a11y-mode.css?v=bf25131a630c">
 <script src="/a11y/a11y-mode.js?v=78e2ff88bf8e"></script>
@@ -49,8 +51,8 @@
 <div id="smsBox" hidden>
 <div class="or" id="smsOr"><span>or</span></div>
 <form id="smsPhone">
-<label>Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="status"></label>
-<button type="submit">Text me a code</button>
+<label>Mobile number<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required aria-describedby="smsConsent status"></label>
+<button type="submit">Text me a code</button><p id="smsConsent" class="muted" hidden><span id="smsConsentText"></span> <a id="smsTerms" href="#" target="_blank" rel="noopener noreferrer" hidden>Terms</a> <a id="smsPrivacy" href="#" target="_blank" rel="noopener noreferrer" hidden>Privacy Policy</a></p>
 </form>
 <form id="smsCode" hidden>
 <p id="smsSent" class="muted" role="status"></p>
@@ -83,6 +85,6 @@
 
 </main>
 <p class="powered muted">Secured by Claviger</p>
-<script type="module" src="/oidc/assets/login.js?v=1dfc649be9e5"></script>
+<script type="module" src="/oidc/assets/login.js?v=632c88cb1b7e"></script>
 </body>
 </html>

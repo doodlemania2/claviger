@@ -22,7 +22,7 @@ var assetBodies = map[string]string{
 
 // loginJSServed is login.js as served: it imports the passkeys client by its
 // versioned URL, so a release that changes both cannot pair new with old.
-var loginJSServed = strings.Replace(loginJS+signupJS, `from "/api/passkeys-client.js"`, `from "`+apis.PasskeysClientURL()+`"`, 1)
+var loginJSServed = strings.Replace(loginJS+signupJS+smsConsentJS, `from "/api/passkeys-client.js"`, `from "`+apis.PasskeysClientURL()+`"`, 1)
 
 var assetHashes = func() map[string]string {
 	m := make(map[string]string, len(assetBodies))

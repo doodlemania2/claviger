@@ -17,7 +17,7 @@ import (
 // window, with a line to read if the browser keeps it open. The script is a file and
 // the policy forbids everything else, like the other hosted pages.
 
-const oauth2DoneCSP = "default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const oauth2DoneCSP = "default-src 'none'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 const oauth2DoneJS = `// closes the sign-in window; the page text is the fallback when the browser refuses
 try { window.close(); } catch (e) { /* the text stays */ }
@@ -25,7 +25,7 @@ try { window.close(); } catch (e) { /* the text stays */ }
 
 var oauth2DoneHash = AssetHash(oauth2DoneJS)
 
-var oauth2DoneTemplate = template.Must(template.New("done").Parse(`<!doctype html>
+var oauth2DoneTemplate = template.Must(template.New("done").Parse(WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
 <meta charset="utf-8">
@@ -33,7 +33,7 @@ var oauth2DoneTemplate = template.Must(template.New("done").Parse(`<!doctype htm
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <title>{{.Title}}</title>
-<link rel="icon" href="data:,">
+<!--claviger-favicon-->
 </head>
 <body>
 <main id="app">
@@ -41,7 +41,7 @@ var oauth2DoneTemplate = template.Must(template.New("done").Parse(`<!doctype htm
 </main>
 <script src="/api/oauth2-done.js?v=` + oauth2DoneHash + `"></script>
 </body>
-</html>`))
+</html>`)))
 
 func oauth2DonePage(e *core.RequestEvent) error {
 	text := NewPageText(e, "")

@@ -258,7 +258,7 @@ type extData struct {
 	AccountHTML                                                                     template.HTML
 }
 
-var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(`
+var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(apis.WithFavicon(`
 {{define "head"}}<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
@@ -266,7 +266,7 @@ var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(`
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
-<link rel="icon" href="data:,">
+<!--claviger-favicon-->
 <link rel="stylesheet" href="{{assetURL "oidc.css"}}">
 <link rel="stylesheet" href="{{assetURL "chooser.css"}}">
 {{if .Brand.AccentURL}}<link rel="stylesheet" href="{{.Brand.AccentURL}}">
@@ -321,7 +321,7 @@ var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(`
 
 {{define "device-result"}}{{template "head" .}}
 {{template "foot" .}}{{end}}
-`))
+`)))
 
 // renderExt renders a page of extTemplate with the strict page policy.
 func (m *module) renderExt(e *core.RequestEvent, status int, d extData) error {

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/auth"
@@ -69,6 +70,11 @@ type smsOTPResponse struct {
 	Duration int64    `json:"duration"`
 	Length   int      `json:"length"`
 	SignUp   bool     `json:"signUp"`
+
+	// Carrier opt-in consent shown by the hosted sign-in page (all optional).
+	SenderName string `json:"senderName,omitempty"`
+	TermsURL   string `json:"termsUrl,omitempty"`
+	PrivacyURL string `json:"privacyUrl,omitempty"`
 }
 
 type authMethodsResponse struct {
@@ -137,12 +143,22 @@ func recordAuthMethods(e *core.RequestEvent) error {
 	result.Captcha = publicCaptchaInfo(e.App)
 
 	if collection.SMSOTP.Enabled {
+		// the consent line is always shown, so the sender is never empty
+		senderName := strings.TrimSpace(collection.SMSOTP.SenderName)
+		if senderName == "" {
+			senderName = e.App.Settings().Meta.AppName
+		}
+
 		result.SMSOTP = &smsOTPResponse{
 			Enabled:  true,
 			Regions:  collection.SMSOTP.AllowedRegions,
 			Duration: collection.SMSOTP.CodeDuration(),
 			Length:   collection.SMSOTP.CodeLength(),
 			SignUp:   collection.SMSOTP.SignUp,
+
+			SenderName: senderName,
+			TermsURL:   collection.SMSOTP.TermsURL,
+			PrivacyURL: collection.SMSOTP.PrivacyURL,
 		}
 	}
 

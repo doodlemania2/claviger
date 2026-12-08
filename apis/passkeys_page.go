@@ -389,7 +389,7 @@ var passkeysMarkerRe = regexp.MustCompile(`@\{([A-Za-z0-9_.-]+)\}`)
 // Messages are HTML-escaped; the English result is byte-identical to the
 // page before localization (apart from the JSON data block with the script strings).
 func renderPasskeysPage(text *PageText) string {
-	return passkeysMarkerRe.ReplaceAllStringFunc(passkeysPageHTML, func(m string) string {
+	return passkeysMarkerRe.ReplaceAllStringFunc(WithFavicon(passkeysPageHTML), func(m string) string {
 		key := m[2 : len(m)-1]
 
 		switch key {
@@ -422,7 +422,7 @@ const passkeysPageHTML = `<!DOCTYPE html>
 <title>@{passkeys.title}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:,">
+<!--claviger-favicon-->
 <link rel="stylesheet" href="@{asset.passkeys-page.css}">
 <link rel="stylesheet" href="@{asset.a11y-mode.css}">
 <script src="@{asset.a11y-mode.js}"></script>
