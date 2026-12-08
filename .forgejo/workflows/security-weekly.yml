@@ -1,6 +1,10 @@
 # Weekly full security scans of the code this fork owns (fleet quality standard, #191). The per-PR gates in
 # test.yml look only at what a change adds; this looks at everything once a week. Slot: Saturday 01:17 UTC
-# (tdp-agent-skills standards/quality-adoption.md). Public repo, so GitHub-hosted runners.
+# (tdp-agent-skills standards/quality-adoption.md).
+#
+# Forgejo Actions port (#802). Scheduled and manual only: no fork-PR exposure. Runs on vars.RUNNER_LIGHT.
+# CodeQL is NOT ported: there is no Forgejo equivalent (and the GitHub workflow never ran it); Semgrep, gitleaks and
+# govulncheck are the scanners here, as before.
 name: security-weekly
 
 on:
@@ -17,7 +21,7 @@ concurrency:
 
 jobs:
   full-scan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 45
     env:
       GITLEAKS_VERSION: 8.30.1
@@ -33,9 +37,14 @@ jobs:
           go-version: '>=1.27.4'
           check-latest: true
 
+      # The runner image has python3 without ensurepip (no venv, no pip), so take a Python from setup-python.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
       - name: Semgrep p/golang over every owned Go file (blocks on ERROR)
         run: |
-          pipx install "semgrep==${SEMGREP_VERSION}"
+          python -m pip install --quiet "semgrep==${SEMGREP_VERSION}"
           python3 - > "$RUNNER_TEMP/owned.txt" <<'PY'
           import json, os
           d = json.load(open('.github/owned-paths.json'))
@@ -62,13 +71,13 @@ jobs:
   notify-failure:
     needs: full-scan
     if: failure()
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 5
     steps:
       - name: Notify ntfy on failure
         env:
           NTFY_URL: ${{ secrets.NTFY_URL }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
         run: |
           if [ -z "$NTFY_URL" ]; then echo "::warning::NTFY_URL secret is not set."; exit 0; fi
           curl -sS -m 15 --retry 2 -X POST "$NTFY_URL" -H "Title: claviger weekly security scan FAILED" \

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks the log of `go test -v` for an engine job of .github/workflows/engines.yml (#106).
+# Checks the log of `go test -v` for an engine job of .forgejo/workflows/engines.yml (#106).
 #
 #   scripts/ci/check_engine_log <log> <least number of passing tests>
 #

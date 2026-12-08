@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Runs a command in a throwaway container with a directory copied in, instead of bind-mounted.
+#
+#   scripts/ci/staged-run <container name> <image> <src dir> <dest dir> <command...>
+#
+# On a Forgejo runner the job is itself a container and `docker run -v "$PWD:/w"` is resolved on
+# the HOST, where the job workspace path does not exist (the bind mount is silently an empty
+# directory). So: docker create, docker cp the files in, docker start -a. The container is
+# labelled ci.job=$CI_ID (when set) so the job's cleanup step can remove leftovers, and is removed
+# on exit here. The exit status is the command's, read from the container, never swallowed.
+set -euo pipefail
+
+if [ "$#" -lt 5 ]; then
+  echo "usage: staged-run <container name> <image> <src dir> <dest dir> <command...>" >&2
+  exit 2
+fi
+name=$1 image=$2 src=$3 dest=$4
+shift 4
+
+docker rm -f "$name" >/dev/null 2>&1 || true
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+docker create --name "$name" --label "ci.job=${CI_ID:-none}" -w "$dest" "$image" "$@" >/dev/null
+docker cp "$src/." "$name:$dest"
+docker start -a "$name" || true
+# A container that never started also reports exit code 0: require that it ran and exited.
+state=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$name")
+if [ "${state%% *}" != exited ]; then
+  echo "staged-run: container $name did not run to completion ($state)" >&2
+  exit 1
+fi
+exit "${state##* }"

@@ -1,0 +1,169 @@
+# Forgejo Actions port (#802): issues are filed through the Forgejo API instead of actions/github-script.
+# schedule and workflow_dispatch only, so there is no fork-PR exposure.
+name: Check Upstream Releases
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'  # Every Monday at 9am UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-upstream:
+    # schedule and workflow_dispatch only, so always trusted.
+    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Get latest upstream release
+        id: upstream
+        run: |
+          # Upstream left GitHub after v0.40.6 (2026-10-26), so the GitHub
+          # releases API is frozen there and would report "up to date" forever.
+          # The new host serves plain git over HTTPS (no .git suffix); take the
+          # highest stable vX.Y.Z tag. rc tags and v0.22.x maintenance tags fall
+          # out of the filter / sort naturally.
+          LATEST=$(git ls-remote --tags --refs https://ganigeorgiev.com/git/pocketbase/pocketbase \
+                   | awk '{sub("refs/tags/","",$2); print $2}' \
+                   | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ -z "$LATEST" ]; then
+            echo "::error::could not determine the latest upstream release"
+            exit 1
+          fi
+          echo "version=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "Latest upstream PocketBase release: $LATEST"
+
+      # The version this fork is synced to is recorded in FORK_SYNC.md's Sync
+      # Status section, which the last step of the sync runbook updates on every sync.
+      # This used to grep origin for a `synced-vX.Y.Z` tag instead -- but that
+      # tag was never actually pushed, for any version, so the check always said
+      # "not synced" and the workflow filed a duplicate issue every Monday.
+      - name: Read the synced version from FORK_SYNC.md
+        id: synced
+        run: |
+          SYNCED=$(grep -m1 -oE '\*\*Current:\*\*[[:space:]]+synced to upstream[[:space:]]+\*\*v[0-9]+\.[0-9]+\.[0-9]+\*\*' FORK_SYNC.md \
+                   | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')
+          if [ -z "$SYNCED" ]; then
+            echo "::error::could not parse the synced version from FORK_SYNC.md. Expected a line like:"
+            echo "::error::**Current:** synced to upstream **v0.39.11** (\`5d217ddb\`) on YYYY-MM-DD"
+            exit 1
+          fi
+          echo "version=$SYNCED" >> "$GITHUB_OUTPUT"
+          echo "Fork is synced to: $SYNCED"
+
+      # Files and closes `upstream-sync` issues through the Forgejo API (the GitHub version used actions/github-script).
+      # Token: the job's own GITHUB_TOKEN (github.token), which Forgejo provides to every run; it needs `issues: write`
+      # (set in `permissions` above) and, to create the label on first use, repository write access.
+      # verify: the automatic token can create issues, comments and labels on this Forgejo version. If it cannot,
+      # add a repository secret FORGEJO_ISSUES_TOKEN (a token with write:issue) and set TOKEN to it below.
+      # Not a pull_request job (schedule and dispatch only), so using the token here is safe.
+      - name: Reconcile upstream-sync issues
+        env:
+          LATEST: ${{ steps.upstream.outputs.version }}
+          SYNCED: ${{ steps.synced.outputs.version }}
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.request, urllib.error
+
+          latest, synced = os.environ["LATEST"], os.environ["SYNCED"]
+          api, token = os.environ["API"], os.environ["TOKEN"]
+
+          def call(method, path, body=None):
+              req = urllib.request.Request(
+                  api + path, method=method,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={"Authorization": "token " + token, "Content-Type": "application/json", "Accept": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      raw = r.read()
+                      return json.loads(raw) if raw else None
+              except urllib.error.HTTPError as e:
+                  sys.exit(f"::error::{method} {path} failed: HTTP {e.code} {e.read().decode()[:300]}")
+
+          def cmp(a, b):
+              pa = [int(x) for x in a.lstrip("v").split(".")]
+              pb = [int(x) for x in b.lstrip("v").split(".")]
+              return (pa > pb) - (pa < pb)  # numeric, so v0.39.9 < v0.39.10
+
+          # Forgejo wants label IDs when creating an issue, so find (or create) the label first.
+          labels = call("GET", "/labels?limit=50") or []
+          label = next((l for l in labels if l["name"] == "upstream-sync"), None)
+          if label is None:
+              label = call("POST", "/labels", {"name": "upstream-sync", "color": "#0e8a16", "description": "A newer upstream PocketBase release is available"})
+
+          open_issues, page = [], 1
+          while True:
+              batch = call("GET", f"/issues?state=open&type=issues&labels=upstream-sync&limit=50&page={page}") or []
+              open_issues += batch
+              if len(batch) < 50:
+                  break
+              page += 1
+
+          # Close anything we've already synced past. Nothing ever closed these before, so the backlog grew one
+          # stale issue per upstream release.
+          for issue in open_issues:
+              m = re.search(r"v\d+\.\d+\.\d+", issue["title"])
+              if not m or cmp(m.group(0), synced) > 0:
+                  continue
+              n = issue["number"]
+              call("POST", f"/issues/{n}/comments", {"body": f"Superseded: the fork is synced to **{synced}** (per `FORK_SYNC.md`). Closing automatically."})
+              call("PATCH", f"/issues/{n}", {"state": "closed"})
+              print(f"closed #{n} ({m.group(0)} <= {synced})")
+
+          if cmp(latest, synced) <= 0:
+              print(f"Already synced to {latest}; nothing to file.")
+              sys.exit(0)
+          if any(latest in i["title"] for i in open_issues):
+              print(f"An open issue for {latest} already exists; not filing a duplicate.")
+              sys.exit(0)
+
+          body = "\n".join([
+              f"A new PocketBase release {latest} (tag on `https://ganigeorgiev.com/git/pocketbase/pocketbase`) is available.",
+              "",
+              f"This fork is currently synced to **{synced}**.",
+              "",
+              "## Sync Steps",
+              "",
+              "See [FORK_SYNC.md](./FORK_SYNC.md) for the full workflow.",
+              "",
+              f"1. `git fetch upstream --tags` and list the delta: `git log --oneline {synced}..{latest}`",
+              "2. Approve each upstream change before adopting it",
+              f"3. Branch `sync/{latest}` off `origin/master` and `git merge --no-ff {latest}`",
+              "4. Run `scripts/rewrite-module-path.sh`, then `go mod tidy`, `go build ./...` and `go test ./...`",
+              "5. Re-check the pitfall list in FORK_SYNC.md",
+              "6. Open a PR to `master`, wait for CI, merge with a merge commit (not rebase)",
+              "7. Update the Sync Status section in FORK_SYNC.md -- this workflow reads the synced version from it, and will close this issue on the next run.",
+          ])
+          created = call("POST", "/issues", {"title": f"Upstream sync: PocketBase {latest} available", "body": body, "labels": [label["id"]]})
+          print(f"filed #{created['number']} for {latest}")
+          PY
+
+      # Failure notice -> ntfy, when the NTFY_URL secret is set.
+      # NTFY_URL is the FULL publish URL including the topic and ?auth=..., so it is a
+      # repo SECRET (never a variable). A notice that cannot be
+      # delivered must never turn into a second failure, hence the unconditional exit 0.
+      - name: Notify ntfy on failure
+        if: failure()
+        env:
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
+        run: |
+          if [ -z "$NTFY_URL" ]; then
+            echo "::warning::NTFY_URL secret is not set; no failure notice was sent."
+            exit 0
+          fi
+          curl -sS -m 15 --retry 2 -X POST "$NTFY_URL" \
+            -H "Title: claviger upstream-check FAILED" \
+            -H "Priority: default" \
+            -H "Tags: warning,calendar" \
+            -H "Click: $RUN_URL" \
+            -d "The weekly upstream release check failed, so a new PocketBase release may go unnoticed. $RUN_URL" >/dev/null \
+            || echo "::warning::ntfy notification could not be delivered."
+          exit 0

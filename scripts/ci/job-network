@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Prints the name of the Docker network this CI job's own container is attached to.
+#
+# Forgejo runners start every job as a container on the host Docker, on a network of its own
+# ("WORKFLOW-..."), and `services:` containers join it. A sibling container started with
+# `docker run` from a step lands on the default bridge instead, where the job cannot resolve its
+# name; started with `--network "$(scripts/ci/job-network)"` it can. Published host ports
+# (-p 127.0.0.1:...) do not help: the job's 127.0.0.1 is its own container, not the host.
+#
+# How the job container is found: its hostname is the container id unless the runner set one
+# (it does not, today), so `docker inspect "$(hostname)"` works. If that fails, the id is read
+# from /proc/self/mountinfo (the /var/lib/docker/containers/<id>/ bind mounts of hostname and
+# resolv.conf) and then /proc/self/cgroup. Only user-defined networks count: bridge, host and
+# none cannot resolve container names. Exits 1, with the reason on stderr, when none is found.
+set -euo pipefail
+
+candidates() {
+  hostname
+  grep -o '/containers/[0-9a-f]\{64\}' /proc/self/mountinfo 2>/dev/null | head -1 | cut -d/ -f3 || true
+  grep -o '[0-9a-f]\{64\}' /proc/self/cgroup 2>/dev/null | head -1 || true
+}
+
+tried=""
+while read -r id; do
+  [ -n "$id" ] || continue
+  tried="$tried $id"
+  net=$(docker inspect "$id" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' 2>/dev/null \
+    | grep -v -x -E 'bridge|host|none|' | head -1 || true)
+  if [ -n "$net" ]; then
+    printf '%s\n' "$net"
+    exit 0
+  fi
+done < <(candidates)
+
+echo "job-network: could not find this job container's Docker network (tried:${tried:- nothing})." >&2
+echo "job-network: needs the Docker CLI and socket, and a job container on a user-defined network (a Forgejo runner with a per-job network)." >&2
+exit 1

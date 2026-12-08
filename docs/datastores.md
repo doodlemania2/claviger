@@ -637,7 +637,7 @@ Bugs that these runs found, fixed since: dbx's mssql builder leaves the offset o
 
 ## CI for CockroachDB, MySQL, SQL Server and libSQL
 
-`.github/workflows/engines.yml` runs the tagged suite (`tests/pgtests`) against a real server of each engine, on GitHub-hosted runners. It is **report-only**: it triggers on pushes to `master` and on manual runs (`gh workflow run engines.yml`), never on pull requests; it is not in `ci-ok`'s `needs`; and every job has `continue-on-error: true`, so a failing engine never turns `master` red. An engine is marked supported here only once its job is green.
+`.forgejo/workflows/engines.yml` runs the tagged suite (`tests/pgtests`) against a real server of each engine, on the Forgejo `tdp-linux` runners. It is **report-only**: it triggers on pushes to `master` and on manual runs (Run workflow in the Forgejo Actions tab), never on pull requests; it is not in `ci-ok`'s `needs`; and every job has `continue-on-error: true`, so a failing engine never turns `master` red. An engine is marked supported here only once its job is green.
 
 | Job | Server | How it is started | Selection |
 | --- | --- | --- | --- |
@@ -648,4 +648,4 @@ Bugs that these runs found, fixed since: dbx's mssql builder leaves the offset o
 
 The harness needs no engine specific code: `tests/pgtests` detects the engine from the URL and the server (`engine_test.go`), and the tests that differ per engine are the `known_gap(<engine>)` skips and `engineGaps`. Every job ends with `scripts/ci/check_engine_log`, which fails on a failed test, a panic, a skip that is not a documented known gap, and a run that passes fewer tests than the job's minimum (a green that ran nothing is a failure). To run the same check locally: `go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine.log; scripts/ci/check_engine_log engine.log 340`.
 
-There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites (one database per test app, hours per engine) are not part of these jobs. The images are pinned by hand; Dependabot does not scan workflow service images.
+There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites (one database per test app, hours per engine) are not part of these jobs. The images are pinned by hand; Nothing scans workflow service images for updates (Dependabot is gone with the GitHub CI).
