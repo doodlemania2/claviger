@@ -1,3 +1,4 @@
+# Forgejo Actions port (#802). workflow_dispatch only: no fork-PR exposure.
 name: OIDC conformance bootstrap
 
 # Manual only (workflow_dispatch). The OpenID Foundation conformance suite itself

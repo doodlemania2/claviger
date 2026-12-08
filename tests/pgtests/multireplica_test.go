@@ -92,6 +92,12 @@ func newReplicas(t *testing.T, n int) *replicas {
 	return rs
 }
 
+// replicaSyncWait bounds every wait for one replica to see another's change
+// (LISTEN/NOTIFY plus a reload). The waits return as soon as the change shows,
+// so a long bound costs nothing when it passes; 5 s was too short on a loaded
+// CI runner (PR #198 run 9: TestMultiReplicaAuthRateLimitIsShared).
+const replicaSyncWait = 30 * time.Second
+
 func eventually(t testing.TB, d time.Duration, what string, cond func() bool) {
 	t.Helper()
 
@@ -123,7 +129,7 @@ func (rs *replicas) createCollection(on int, name, listRule string) *core.Collec
 		if i == on {
 			continue
 		}
-		eventually(rs.t, 5*time.Second, fmt.Sprintf("replica %d to see collection %s", i, name), func() bool {
+		eventually(rs.t, replicaSyncWait, fmt.Sprintf("replica %d to see collection %s", i, name), func() bool {
 			_, err := app.FindCachedCollectionByNameOrId(name)
 			return err == nil
 		})
@@ -188,7 +194,7 @@ func connectSSE(t testing.TB, base string) *sseClient {
 		var d struct{ ClientId string }
 		_ = json.Unmarshal([]byte(strings.ReplaceAll(ev.Data, "clientId", "ClientId")), &d)
 		c.clientId = d.ClientId
-	case <-time.After(5 * time.Second):
+	case <-time.After(replicaSyncWait):
 		t.Fatal("no PB_CONNECT")
 	}
 
@@ -219,7 +225,7 @@ func (c *sseClient) subscribe(token string, topics ...string) {
 func (c *sseClient) expect(topic string) map[string]any {
 	c.t.Helper()
 
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(replicaSyncWait)
 	for {
 		select {
 		case ev := <-c.events:
@@ -454,7 +460,7 @@ func TestMultiReplicaCachesInvalidated(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		app := rs.apps[i]
-		eventually(t, 5*time.Second, "the updated rule", func() bool {
+		eventually(t, replicaSyncWait, "the updated rule", func() bool {
 			cached, err := app.FindCachedCollectionByNameOrId("cacheprobe")
 			return err == nil && cached.ListRule != nil && *cached.ListRule == rule
 		})
@@ -466,7 +472,7 @@ func TestMultiReplicaCachesInvalidated(t *testing.T) {
 	}
 	for i := 1; i < 3; i++ {
 		app := rs.apps[i]
-		eventually(t, 5*time.Second, "the collection to disappear", func() bool {
+		eventually(t, replicaSyncWait, "the collection to disappear", func() bool {
 			_, err := app.FindCachedCollectionByNameOrId("cacheprobe")
 			return err != nil
 		})
@@ -480,7 +486,7 @@ func TestMultiReplicaCachesInvalidated(t *testing.T) {
 	}
 	for _, i := range []int{0, 2} {
 		app := rs.apps[i]
-		eventually(t, 5*time.Second, "the new app name", func() bool {
+		eventually(t, replicaSyncWait, "the new app name", func() bool {
 			return app.Settings().Meta.AppName == "Renamed on replica 1"
 		})
 	}
@@ -488,7 +494,7 @@ func TestMultiReplicaCachesInvalidated(t *testing.T) {
 	// a field key reload event reaches the other replicas
 	before := core.ReplicaFieldKeyReloads()
 	core.PublishReplicaEvent(rs.apps[0], core.ReplicaEventFieldKeys, nil)
-	eventually(t, 5*time.Second, "the field key reload", func() bool { return core.ReplicaFieldKeyReloads() >= before+2 })
+	eventually(t, replicaSyncWait, "the field key reload", func() bool { return core.ReplicaFieldKeyReloads() >= before+2 })
 }
 
 // A session revoked on one replica stops working on the others: at once when
@@ -614,7 +620,7 @@ func TestMultiReplicaAuthRateLimitIsShared(t *testing.T) {
 	if err := rs.apps[0].Save(s); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, 5*time.Second, "the rate limit settings on replica 1", func() bool {
+	eventually(t, replicaSyncWait, "the rate limit settings on replica 1", func() bool {
 		return rs.apps[1].Settings().RateLimits.Enabled
 	})
 

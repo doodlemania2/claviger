@@ -13,13 +13,55 @@ concurrency:
 
 permissions:
   contents: write
-  actions: read
+  # The gate reads the forgejo/ci-ok commit status.
+  statuses: read
 
+# This repository is public: every job runs on a GitHub-hosted runner and never falls back to (or reads a variable
+# naming) a self-hosted label. Only this workflow runs on the mirror; CI runs on the canonical Forgejo repo.
 jobs:
+  # A tag releases a master commit that CI already tested, in shards (#171). CI runs on the canonical Forgejo repo,
+  # not on this mirror; when ci-ok passes on a master push there, it posts a "forgejo/ci-ok" commit status to this
+  # repo (.forgejo/workflows/test.yml). Running the whole suite again here, serially, does not fit: apis alone takes
+  # over an hour unsharded. Both goreleaser and image need this gate. A manual run (a snapshot, no release) skips it.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - name: Checkout
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Require a green forgejo/ci-ok on the tagged master commit
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q origin master
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on master"
+            exit 1
+          fi
+          curl -sSf -m 30 --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" -o status.json
+          state=$(python3 -c 'import json; s=[x for x in json.load(open("status.json"))["statuses"] if x["context"]=="forgejo/ci-ok"]; print(s[0]["state"] if s else "missing")')
+          if [ "$state" != "success" ]; then
+            echo "::error::forgejo/ci-ok is '$state' for $GITHUB_SHA: wait for CI on Forgejo (or rerun it), then re-run this job"
+            exit 1
+          fi
+          echo "forgejo/ci-ok passed for $GITHUB_SHA"
+
+      - name: Not a release
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: echo "Manual run (snapshot build, no release), so the forgejo/ci-ok gate is not required."
+
   goreleaser:
-    # Tags and workflow_dispatch need write access, so every run is trusted
-    # (and never Dependabot's): the k3s pool is safe here.
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    needs: gate
+    runs-on: ubuntu-latest
     timeout-minutes: 80
     env:
       flags: ""
@@ -33,27 +75,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      # A tag releases a master commit that test.yml already tested, in shards (#171). Running the
-      # whole suite again here, serially, does not fit: apis alone takes over an hour unsharded.
-      - name: Require a green CI run on the tagged master commit
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch -q origin master
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
-            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on master"
-            exit 1
-          fi
-          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&branch=master&event=push&status=success&per_page=1"
-          count=$(curl -sSf -m 30 --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$url" \
-            | grep -oE '"total_count": *[0-9]+' | grep -oE '[0-9]+$')
-          if [ "${count:-0}" -lt 1 ]; then
-            echo "::error::no successful test.yml run on master for $GITHUB_SHA: wait for it (or rerun it), then re-run this job"
-            exit 1
-          fi
-          echo "test.yml passed on master for $GITHUB_SHA"
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -90,7 +111,8 @@ jobs:
   # Public container image. Tags publish to ghcr.io; a manual run only builds.
   # Production builds its own image elsewhere: this one is for everyone else.
   image:
-    runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
+    needs: gate
+    runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions:
       contents: read
