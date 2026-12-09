@@ -58,7 +58,6 @@ export function appHeader() {
                 },
             ),
             t.div({ className: "flex-fill app-header-separator" }),
-            colorSchemeButton(),
             t.button(
                 {
                     type: "button",
@@ -99,54 +98,4 @@ export function appHeader() {
             ),
         );
     };
-}
-
-function colorSchemeButton() {
-    const options = [
-        { value: "light", icon: "ri-sun-line", label: "Light" },
-        { value: "dark", icon: "ri-moon-line", label: "Dark" },
-        { value: "", icon: "ri-subtract-line", label: "Auto" },
-    ];
-
-    return [
-        t.button(
-            {
-                type: "button",
-                className: "header-link color-scheme-picker",
-                "html-popovertarget": "color-scheme-dropdown",
-                title: "Color scheme",
-            },
-            t.i({
-                className: () => app.store.activeColorScheme == "dark" ? "ri-moon-line" : "ri-sun-line",
-                ariaHidden: true,
-            }),
-        ),
-        t.div(
-            {
-                pbEvent: "colorSchemeDropdown",
-                id: "color-scheme-dropdown",
-                className: "dropdown sm nowrap color-scheme-dropdown",
-                popover: "auto",
-            },
-            () => {
-                return options.map((opt) => {
-                    return t.button(
-                        {
-                            type: "button",
-                            className: () =>
-                                `dropdown-item dropdown-item-light ${
-                                    app.store.userColorScheme == opt.value ? "active" : ""
-                                }`,
-                            onclick: (e) => {
-                                e.target.closest(".dropdown").hidePopover();
-                                app.store.userColorScheme = opt.value;
-                            },
-                        },
-                        t.i({ className: opt.icon, ariaHidden: true }),
-                        t.span({ className: "txt" }, opt.label),
-                    );
-                });
-            },
-        ),
-    ];
 }

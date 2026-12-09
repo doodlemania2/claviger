@@ -1,7 +1,6 @@
 const notifyChannel = new BroadcastChannel("tabsSync");
 
 const SETTINGS_STORAGE_KEY = "pbSettings";
-const COLOR_SCHEME_STORAGE_KEY = "pbColorScheme";
 
 window.app = window.app || {};
 window.app.store = store({
@@ -26,15 +25,9 @@ window.app.store = store({
 
     title: "",
 
+    // follows the OS preference only (prefers-color-scheme)
     _mediaColorScheme: "",
-    userColorScheme: window.localStorage.getItem(COLOR_SCHEME_STORAGE_KEY) || "",
     get activeColorScheme() {
-        // explicitly set
-        if (app.store.userColorScheme) {
-            return app.store.userColorScheme;
-        }
-
-        // fallback to the loaded browser preference
         return app.store._mediaColorScheme || "light";
     },
 
@@ -377,23 +370,11 @@ app.store._mediaColorScheme = colorSchemeMedia.matches ? "dark" : "light";
 colorSchemeMedia.addEventListener("change", ({ matches }) => {
     app.store._mediaColorScheme = matches ? "dark" : "light";
 });
-watch(() => app.store.userColorScheme, (colorScheme) => {
-    if (!colorScheme) {
-        window.localStorage.removeItem(COLOR_SCHEME_STORAGE_KEY);
-    } else {
-        window.localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, colorScheme);
-    }
-
-    notifyChannel?.postMessage({ colorScheme });
-});
-
 // temporary disable animations on color scheme change to minimize flickering
 let tempNoAnimationTimeoutId;
 watch(() => app.store.activeColorScheme, (colorScheme) => {
     clearTimeout(tempNoAnimationTimeoutId);
     document.documentElement.style.setProperty("--animationSpeed", "0");
-
-    document.documentElement.setAttribute("data-color-scheme", colorScheme);
 
     // restore animation
     tempNoAnimationTimeoutId = setTimeout(() => {
@@ -526,9 +507,6 @@ notifyChannel.onmessage = (e) => {
         app.store.settings = e.data.settings;
     }
 
-    if (e.data?.colorScheme) {
-        app.store.userColorScheme = e.data.colorScheme;
-    }
 };
 
 watch(

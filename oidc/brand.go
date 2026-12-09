@@ -30,7 +30,7 @@ var accentRegex = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 // brand is what a page needs of the calling client's look.
 type brand struct {
 	LogoURL   string // validated https image, empty for none
-	AccentURL string // stylesheet that sets --accent, empty for none
+	AccentURL string // stylesheet that sets --btn-bg, --btn-ink and --link, empty for none
 }
 
 func (m *module) brandOf(c *Client) brand {
@@ -90,7 +90,9 @@ func accentCSS(hex string) string {
 		fg = "#0c1220"
 	}
 
-	return fmt.Sprintf(":root { --accent: %s; --accent-fg: %s; }\n@media (prefers-color-scheme: dark) { :root { --accent: %s; --accent-fg: %s; } }\n", hex, fg, hex, fg)
+	// the client's colour replaces the brand's button and link colours; the
+	// focus ring and everything else stay Claviger's
+	return fmt.Sprintf(":root { --btn-bg: %s; --btn-ink: %s; --link: %s; }\n@media (prefers-color-scheme: dark) { :root { --btn-bg: %s; --btn-ink: %s; --link: %s; } }\n", hex, fg, hex, hex, fg, hex)
 }
 
 func (m *module) serveAccent(e *core.RequestEvent) error {

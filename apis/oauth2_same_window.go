@@ -476,7 +476,7 @@ func oauth2SameWindowLostPage(e *core.RequestEvent) error {
 	text := NewPageText(e, "")
 
 	h := e.Response.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -488,7 +488,7 @@ func oauth2SameWindowLostPage(e *core.RequestEvent) error {
 var oauth2SameWindowLostTemplate = template.Must(template.New("lost").Parse(WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{{.Text.T "js.oidc.oauthReturnFailed"}}</title>
+<meta name="robots" content="noindex"><title>{{.Text.T "js.oidc.oauthReturnFailed"}} | {{.Text.Brand}}</title>
 ` + FaviconMarker + `<link rel="stylesheet" href="` + accountPagesCSSURL() + `"></head>
 <body><main class="card"><p class="msg err" role="alert">{{.Text.T "js.oidc.oauthLost"}}</p></main></body>
 </html>`)))

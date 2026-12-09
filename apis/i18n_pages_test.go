@@ -266,8 +266,8 @@ func TestPasskeysPageIsLocalizedAndKeepsItsPolicy(t *testing.T) {
 		t.Fatal("lang and dir attributes are wrong")
 	}
 
-	if strings.Contains(es, "<title>Passkeys</title>") {
-		t.Fatalf("the Spanish page is still English")
+	if !strings.Contains(es, "<title>Llaves de acceso | acme_test</title>") || !strings.Contains(en, "<title>Passkeys | acme_test</title>") {
+		t.Fatalf("the page titles are not %q: es=%q en=%q", "<title>Title | acme_test</title>", titleOf(es), titleOf(en))
 	}
 
 	if strings.Contains(ar, "Sign in with a passkey") || strings.Contains(ar, "@{") {
@@ -302,3 +302,31 @@ func TestStylesheetsUseLogicalProperties(t *testing.T) {
 var _ = apis.NewPageText
 
 func jsonUnmarshal(s string, v any) error { return json.Unmarshal([]byte(s), v) }
+
+func titleOf(page string) string {
+	i := strings.Index(page, "<title>")
+	j := strings.Index(page, "</title>")
+
+	if i < 0 || j < i {
+		return ""
+	}
+
+	return page[i : j+len("</title>")]
+}
+
+func TestHostedPageTitleCarriesTheOperatorsAppName(t *testing.T) {
+	t.Parallel()
+
+	app := invFactory(t)
+	defer app.Cleanup()
+
+	for name, want := range map[string]string{"Acme": "Claviger", "Grace Church": "Grace Church"} {
+		app.Settings().Meta.AppName = name
+		orgMust(t, app.Save(app.Settings()))
+
+		page, _ := getPage(t, app, "/passkeys", pageReq{})
+		if want := "<title>Passkeys | " + want + "</title>"; !strings.Contains(page, want) {
+			t.Fatalf("AppName %q: got %s, want %s", name, titleOf(page), want)
+		}
+	}
+}

@@ -1,15 +1,10 @@
 /* Accessibility layer of the hosted pages (#83, 83-3). Loaded after the page's
-   own stylesheet. It only uses the colour variables the pages define
-   (--bg --card --fg --muted --line --accent --accent-fg --err-* --ok-*), so one
-   file serves /passkeys, /orgs/* and /oidc/*. WCAG 2.2 AA is the target. */
-
-:root {
-  --ctl: #6b7280;   /* border of a control: 4.8:1 on white (1.4.11 asks for 3:1) */
-  --focus: #1d4fbf;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --ctl: #8c95a5; --focus: #9db8ff; }
-}
+   own stylesheet. It only uses the brand tokens (brand.css: --paper --surface
+   --ink --muted --rule --link --focus --btn-bg --btn-ink --danger --ok) and the
+   names drawn from them (--bg --card --fg --line --ctl --err-* --ok-*), so one
+   file serves /passkeys, /orgs/* and /oidc/*. WCAG 2.2 AA is the target.
+   The strong-contrast palettes below set the tokens on html:root, which beats
+   the :root block of brand.css and a client's accent colour alike. */
 
 /* ---- always on: focus, targets, motion ---- */
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -30,7 +25,7 @@ body { display: flex; flex-direction: column; align-items: center; }
 .a11y-bar { align-self: stretch; display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .a11y-bar button.a11y-toggle { width: auto; margin: 0; padding: 6px 12px; font-size: .9rem; font-weight: 500;
   color: var(--fg); background: transparent; border: 1px solid var(--ctl); }
-.a11y-bar button.a11y-toggle[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent); border-color: var(--accent); }
+.a11y-bar button.a11y-toggle[aria-pressed="true"] { color: var(--btn-ink); background: var(--btn-bg); border-color: var(--btn-bg); }
 body > main { margin-block: auto; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -39,20 +34,24 @@ body > main { margin-block: auto; }
 
 /* ---- strong contrast: the operating system asks for it, or large mode ---- */
 @media (prefers-contrast: more) {
-  :root { --bg: #ffffff; --card: #ffffff; --fg: #000000; --muted: #2b2b2b; --line: #000000; --ctl: #000000;
-    --accent: #0a2f7a; --accent-fg: #ffffff; --err-bg: #ffffff; --err-fg: #7a0000; --ok-bg: #ffffff; --ok-fg: #004d1f; --focus: #0a2f7a; }
+  html:root { --paper: white; --surface: white; --ink: black; --muted: rgb(43 43 43); --rule: black; --ctl: black;
+    --link: rgb(10 47 122); --focus: rgb(10 47 122); --btn-bg: rgb(10 47 122); --btn-ink: white;
+    --danger: rgb(122 0 0); --ok: rgb(0 77 31); --err-bg: white; --ok-bg: white; }
   .msg { border: 2px solid currentColor; }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root { --bg: #000000; --card: #000000; --fg: #ffffff; --muted: #e6e6e6; --line: #ffffff; --ctl: #ffffff;
-    --accent: #ffe14d; --accent-fg: #000000; --err-bg: #000000; --err-fg: #ffb3ad; --ok-bg: #000000; --ok-fg: #9df0b4; --focus: #ffe14d; }
+  html:root { --paper: black; --surface: black; --ink: white; --muted: rgb(230 230 230); --rule: white; --ctl: white;
+    --link: rgb(255 225 77); --focus: rgb(255 225 77); --btn-bg: rgb(255 225 77); --btn-ink: black;
+    --danger: rgb(255 179 173); --ok: rgb(157 240 180); --err-bg: black; --ok-bg: black; }
 }
 
-html[data-a11y="large"] { --bg: #ffffff; --card: #ffffff; --fg: #000000; --muted: #2b2b2b; --line: #000000; --ctl: #000000;
-  --accent: #0a2f7a; --accent-fg: #ffffff; --err-bg: #ffffff; --err-fg: #7a0000; --ok-bg: #ffffff; --ok-fg: #004d1f; --focus: #0a2f7a; }
+html[data-a11y="large"] { --paper: white; --surface: white; --ink: black; --muted: rgb(43 43 43); --rule: black; --ctl: black;
+  --link: rgb(10 47 122); --focus: rgb(10 47 122); --btn-bg: rgb(10 47 122); --btn-ink: white;
+  --danger: rgb(122 0 0); --ok: rgb(0 77 31); --err-bg: white; --ok-bg: white; }
 @media (prefers-color-scheme: dark) {
-  html[data-a11y="large"] { --bg: #000000; --card: #000000; --fg: #ffffff; --muted: #e6e6e6; --line: #ffffff; --ctl: #ffffff;
-    --accent: #ffe14d; --accent-fg: #000000; --err-bg: #000000; --err-fg: #ffb3ad; --ok-bg: #000000; --ok-fg: #9df0b4; --focus: #ffe14d; }
+  html[data-a11y="large"] { --paper: black; --surface: black; --ink: white; --muted: rgb(230 230 230); --rule: white; --ctl: white;
+    --link: rgb(255 225 77); --focus: rgb(255 225 77); --btn-bg: rgb(255 225 77); --btn-ink: black;
+    --danger: rgb(255 179 173); --ok: rgb(157 240 180); --err-bg: black; --ok-bg: black; }
 }
 
 /* ---- large mode: bigger text, 44px targets, thick outlines ---- */

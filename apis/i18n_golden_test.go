@@ -27,7 +27,8 @@ var i18nDataBlockRe = regexp.MustCompile(`(?s)<script type="application/json" id
 func checkI18nGolden(t *testing.T, name, got string) {
 	t.Helper()
 
-	got = i18nDataBlockRe.ReplaceAllString(got, "")
+	// the test app is named acme_test; the goldens pin the shipped default brand
+	got = strings.ReplaceAll(i18nDataBlockRe.ReplaceAllString(got, ""), " | acme_test</title>", " | Claviger</title>")
 	path := filepath.Join("testdata", "i18n_golden", name)
 
 	if *updateI18nGolden {

@@ -46,7 +46,6 @@ window.app.components.tinymce = function(propsArg = {}) {
     watchers.push(watch(() => props.value, setEditorContentValue));
     watchers.push(watch(() => props.disabled || props.readonly, setDisabled));
     watchers.push(watch(() => props.convertURLs, setConvertURLs));
-    watchers.push(watch(() => app.store.activeColorScheme, setEditorBodyColorScheme));
 
     // generic error handling wrapper to prevent throws from tinymce API calls from crashing the UI
     function catchError(fn) {
@@ -75,12 +74,6 @@ window.app.components.tinymce = function(propsArg = {}) {
     function setConvertURLs() {
         catchError(() => {
             editorRef?.options?.set("convert_urls", !!props.convertURLs);
-        });
-    }
-
-    function setEditorBodyColorScheme() {
-        catchError(() => {
-            editorRef?.getBody()?.setAttribute("data-color-scheme", app.store.activeColorScheme);
         });
     }
 
@@ -249,7 +242,6 @@ window.app.components.tinymce = function(propsArg = {}) {
 
                     setConvertURLs();
                     setDisabled();
-                    setEditorBodyColorScheme();
                     setEditorContentValue();
                 });
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +24,8 @@ var (
 func checkGolden(t *testing.T, name, got string) {
 	t.Helper()
 
+	// the test app is named acme_test; the goldens pin the shipped default brand
+	got = strings.ReplaceAll(got, " | acme_test</title>", " | Claviger</title>")
 	got = requestIDRe.ReplaceAllString(i18nDataBlockRe.ReplaceAllString(got, ""), `data-request="ID"`)
 	path := filepath.Join("testdata", "i18n_golden", name)
 

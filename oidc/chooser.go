@@ -265,7 +265,7 @@ var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(apis
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{{.Title}}</title>
+<title>{{.Title}} | {{.Text.Brand}}</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="{{assetURL "oidc.css"}}">
 <link rel="stylesheet" href="{{assetURL "chooser.css"}}">
@@ -345,18 +345,18 @@ const chooserCSS = `.accounts { list-style: none; margin: 16px 0 0; padding: 0; 
 .accounts li { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
 button.account { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; margin: 0; text-align: start;
   font-weight: 500; color: var(--fg); background: transparent; border-color: var(--line); }
-button.account.pre { border-color: var(--accent); }
+button.account.pre { border-color: var(--btn-bg); }
 .avatar { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
-  color: var(--accent-fg); background: var(--accent); font-weight: 600; }
+  color: var(--btn-ink); background: var(--btn-bg); font-weight: 600; }
 button.account[disabled] .avatar { background: var(--muted); }
 .who { display: flex; flex-direction: column; min-width: 0; }
 .who .muted { font-size: .85rem; overflow-wrap: anywhere; font-weight: 400; }
 .who .why { font-size: .85rem; color: var(--err-fg); font-weight: 400; }
 button.link { width: auto; margin: 0; padding: 6px 8px; font-weight: 500; text-decoration: underline;
-  color: var(--accent); background: none; border: none; }
+  color: var(--link); background: none; border: none; }
 #other { margin-top: 16px; }
 #signoutAll { display: block; margin: 8px auto 0; }
-.usercode { font-size: 1.5rem; letter-spacing: .15em; text-align: center; text-transform: uppercase; font-family: ui-monospace, monospace; }
+.usercode { font-size: 1.5rem; letter-spacing: .15em; text-align: center; text-transform: uppercase; font-family: var(--mono); }
 .msg.warn { background: var(--err-bg); color: var(--err-fg); }
 `
 

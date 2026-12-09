@@ -106,7 +106,7 @@ func TestSignInAndConsentPagesAreLocalized(t *testing.T) {
 	}
 }
 
-const pagesCSPForTest = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+const pagesCSPForTest = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 func TestErrorPagesAndJSONRefusalsAreLocalized(t *testing.T) {

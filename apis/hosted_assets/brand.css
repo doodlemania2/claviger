@@ -1,0 +1,64 @@
+/* The Claviger brand of every page the server renders itself (sign-in, passkeys,
+   organizations, account pages). The tokens and type are the fleet's brand (the
+   same names and values as presence/brand.json and the marketing site); the
+   three faces are self-hosted woff2 files served from /api/assets/fonts/. Each
+   page's own stylesheet comes after this one and only uses the tokens.
+   A client's accent colour (oidc/brand.go) overrides --btn-bg, --btn-ink and
+   --link after this file. */
+
+@font-face {
+  font-family: "Newsreader";
+  src: url("/api/assets/fonts/newsreader-latin.woff2") format("woff2");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Public Sans";
+  src: url("/api/assets/fonts/public-sans-latin.woff2") format("woff2");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/api/assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --paper: #FAF7F0; --band: #F2EEE3; --surface: #FFFFFF; --rule: #E3DED0;
+  --ink: #1B2540; --muted: #4A556B; --link: #2F4F8F;
+  --ok: #2E6B34; --warn: #8A5A00; --danger: #B3261E;
+  --brand: #1B2540; --on-brand: #FAF7F0; --accent: #B8862B; --focus: var(--accent);
+  --gold-text: #86621A; --silver: #7A8595;
+  --btn-bg: var(--brand); --btn-ink: var(--on-brand); --video-bg: #000000;
+  --code-bg: #1B2540; --code-ink: #ECEEF3; --code-muted: #A9B1C2;
+  --shadow: 0 1px 2px rgba(27,37,64,.06), 0 18px 40px -20px rgba(27,37,64,.28);
+  --display: "Newsreader", Georgia, "Times New Roman", serif;
+  --body: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0F1522; --band: #131B2B; --surface: #172033; --rule: #263048;
+    --ink: #ECEEF3; --muted: #A9B1C2; --link: #9DB6F0;
+    --ok: #8FD19E; --warn: #F2C063; --danger: #F2B8B5;
+    --brand: #9DB6F0; --on-brand: #1B2540; --accent: #E3B85C; --focus: var(--accent);
+    --gold-text: #E3B85C; --silver: #C2C9D3;
+    --btn-bg: var(--accent); --btn-ink: var(--on-brand);
+    --code-bg: #0A0F19; --code-ink: #ECEEF3;
+    --shadow: 0 1px 2px rgba(0,0,0,.45), 0 18px 40px -20px rgba(0,0,0,.7);
+  }
+}
+
+/* The names the hosted pages and the accessibility layer use, drawn from the
+   tokens above (so a token change, a dark scheme or a client colour reaches them). */
+:root {
+  --bg: var(--paper); --card: var(--surface); --fg: var(--ink); --line: var(--rule);
+  --ctl: var(--muted);
+  --err-fg: var(--danger); --err-bg: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --ok-fg: var(--ok); --ok-bg: color-mix(in srgb, var(--ok) 10%, var(--surface));
+}
+
+body { background: var(--paper); color: var(--ink); font-family: var(--body); }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; }
+a { color: var(--link); }
+code, pre, kbd, samp { font-family: var(--mono); }

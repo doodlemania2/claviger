@@ -60,9 +60,10 @@ func faviconURL(name string) string {
 // replaces it (before the source is parsed as a template, which drops comments).
 const FaviconMarker = "<!--claviger-favicon-->\n"
 
-// WithFavicon puts the icon links where the page source has FaviconMarker.
+// WithFavicon puts the icon links and the brand stylesheet (brand_assets.go)
+// where the page source has FaviconMarker; the page's own stylesheet follows.
 func WithFavicon(src string) string {
-	return strings.ReplaceAll(src, FaviconMarker, FaviconLinks+"\n")
+	return strings.ReplaceAll(src, FaviconMarker, FaviconLinks+"\n"+BrandLink()+"\n")
 }
 
 // FaviconLinks are the <link> tags every hosted page carries in its <head>.

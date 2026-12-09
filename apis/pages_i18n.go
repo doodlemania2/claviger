@@ -3,6 +3,7 @@ package apis
 import (
 	"encoding/json"
 	"html/template"
+	"strings"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/i18n"
@@ -20,7 +21,24 @@ import (
 type PageText struct {
 	Lang string // the language tag, for the lang attribute
 	RTL  bool   // true for right-to-left languages
-	b    *i18n.Bundle
+	// Brand is the product name in the page <title>: the operator's app name
+	// (Settings.Meta.AppName), or "Claviger" while that is empty or the shipped "Acme".
+	Brand string
+	b     *i18n.Bundle
+}
+
+// brandName returns the name that follows the page title: the operator's own
+// app name once they have set one, Claviger otherwise.
+func brandName(app core.App) string {
+	name := strings.TrimSpace(app.Settings().Meta.AppName)
+
+	// exact and case-sensitive on purpose: an operator literally named "Acme" gets
+	// "Claviger"; the shipped default is the only value treated as unset
+	if name == "" || name == "Acme" {
+		return "Claviger"
+	}
+
+	return name
 }
 
 // NewPageText negotiates the language of the request: ?lang=, the lang cookie,
@@ -41,7 +59,7 @@ func NewPageTextDefault(e *core.RequestEvent, recordLang, def string) *PageText 
 
 	lang := b.FromRequest(e.Request, recordLang, def)
 
-	return &PageText{Lang: lang, RTL: i18n.Dir(lang) == "rtl", b: b}
+	return &PageText{Lang: lang, RTL: i18n.Dir(lang) == "rtl", Brand: brandName(e.App), b: b}
 }
 
 // T returns a message as text; html/template escapes it where it is used.

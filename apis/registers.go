@@ -304,7 +304,7 @@ var certificateTemplate = template.Must(template.New("certificate").Parse(WithFa
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>{{.Title}}</title>
+<title>{{.Title}} | {{.Text.Brand}}</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="/orgs/assets/certificate.css">
 </head>
@@ -444,7 +444,7 @@ func registerCertificate(e *core.RequestEvent) error {
 
 	h := e.Response.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")

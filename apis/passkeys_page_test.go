@@ -62,6 +62,7 @@ func TestPasskeysPageCSPCaptcha(t *testing.T) {
 	const original = "default-src 'self'; " +
 		"script-src 'self'; " +
 		"style-src 'self'; " +
+		"font-src 'self'; " +
 		"img-src 'self' data:; " +
 		"connect-src 'self'; " +
 		"frame-ancestors 'self'; " +

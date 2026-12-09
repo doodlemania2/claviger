@@ -83,6 +83,7 @@ func NewRouter(app core.App) (*router.Router[*core.RequestEvent], error) {
 	bindConsentPages(app)     // fork-local (#88)
 	bindRegistersPages(app)   // fork-local (#87, 87-5)
 	bindFavicon(app)          // fork-local: favicon files under /api/assets/ (never the root)
+	bindBrandAssets(app)      // fork-local (#887): brand.css and the self-hosted fonts under /api/assets/
 	bindHostedAssets(app)     // fork-local (#83): accessible mode and /passkeys files
 
 	return pbRouter, nil

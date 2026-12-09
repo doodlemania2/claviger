@@ -146,6 +146,7 @@ h5,
 h6 {
     display: block;
     font-weight: normal;
+    font-family: var(--displayFontFamily);
 }
 h1 {
     font-size: 26px;
@@ -884,12 +885,6 @@ hr {
     }
 }
 
-@keyframes shine {
-    to {
-        background-position-x: -200%;
-    }
-}
-
 .skeleton-loader {
     position: relative;
     display: block;
@@ -898,16 +893,9 @@ hr {
     margin: 5px 0;
     border-radius: var(--borderRadius);
     background: var(--surfaceAlt1Color);
-    background: linear-gradient(
-        90deg,
-        var(--surfaceAlt1Color) 10%,
-        var(--surfaceAlt2Color) 25%,
-        var(--surfaceAlt1Color) 60%
-    );
-    background-size: 200% 100%;
     animation:
         fadeIn var(--animationSpeed),
-        shine 1s linear infinite;
+        skeletonPulse 1.2s ease-in-out infinite;
     &.sm {
         height: 8px;
     }
@@ -1166,14 +1154,8 @@ hr {
     }
 
     &.loading {
-        background: linear-gradient(
-            90deg,
-            var(--surfaceAlt1Color) 0%,
-            var(--surfaceColor) 25%,
-            var(--surfaceAlt1Color) 50%
-        );
-        background-size: 200% 100%;
-        animation: shine 0.85s 0.2s linear infinite;
+        background: var(--surfaceAlt1Color);
+        animation: skeletonPulse 1.2s ease-in-out infinite;
         img {
             opacity: 0;
         }

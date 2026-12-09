@@ -32,6 +32,7 @@
     "apis/asset_version.go",
     "apis/audit_context.go",
     "apis/audit_read.go",
+    "apis/brand_assets.go",
     "apis/captcha.go",
     "apis/captcha_export.go",
     "apis/checkin.go",

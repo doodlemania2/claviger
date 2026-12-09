@@ -27,7 +27,7 @@
     /* for when the page is opened in "app" mode */
     @media (display-mode: minimal-ui) or (display-mode: standalone) {
         border-top: 1px solid var(--accentAlt1Color);
-        border-bottom: 1px solid transparent;
+        border-bottom: 1px solid color-mix(in srgb, currentColor 0%, transparent);
     }
 
     .logo {
@@ -84,7 +84,7 @@
     &::before {
         left: -5px;
         margin-right: calc(-1 * (var(--headerItemsGap) + 1px));
-        box-shadow: 2px 0px 4px 1px rgba(0, 0, 0, 0.4);
+        box-shadow: 2px 0px 4px 1px color-mix(in srgb, var(--ink) 40%, transparent);
         @container scroll-state(scrollable: left) {
             opacity: 1;
             transition: opacity var(--animationSpeed);
@@ -93,7 +93,7 @@
     &::after {
         right: -5px;
         margin-left: calc(-1 * (var(--headerItemsGap) + 1px));
-        box-shadow: -2px 0px 4px 1px rgba(0, 0, 0, 0.4);
+        box-shadow: -2px 0px 4px 1px color-mix(in srgb, var(--ink) 40%, transparent);
         @container scroll-state(scrollable: right) {
             opacity: 1;
             transition: opacity var(--animationSpeed);

@@ -5,10 +5,7 @@ button {
     padding: 0;
     color: inherit;
     text-align: left;
-    font-family: inherit;
-    font-size: inherit;
-    font-weight: inherit;
-    line-height: inherit;
+    font: inherit;
     letter-spacing: inherit;
 }
 .btn {
@@ -127,7 +124,7 @@ button {
     &.transparent {
         color: var(--surfaceTxtColor);
         background: var(--surfaceColor);
-        [data-color-scheme="dark"] & {
+        @media (prefers-color-scheme: dark) {
             border-color: var(--surfaceAlt3Color);
             &:hover,
             &:focus-visible {
@@ -177,7 +174,7 @@ button {
         }
     }
     &.transparent {
-        background: transparent;
+        background: color-mix(in srgb, currentColor 0%, transparent);
         &:hover,
         &:focus-visible {
             background: var(--surfaceAlt2Color);
@@ -427,14 +424,13 @@ button {
         scrollbar-width: thin;
         scrollbar-color: var(--surfaceAlt5Color) transparent;
         /* enable dark mode for native elements (e.g. calendar picker) */
-        [data-color-scheme="dark"] & {
+        @media (prefers-color-scheme: dark) {
             color-scheme: dark;
         }
         &::placeholder {
             user-select: none;
             color: var(--surfaceTxtDisabledColor);
-            font-weight: inherit;
-            font-family: inherit;
+            font: inherit;
         }
         &:autofill {
             background: none;
@@ -853,8 +849,8 @@ button {
             opacity: 1;
             transform: translateX(var(--switchTranslateX));
             border-radius: 5px;
-            background: #fff;
-            box-shadow: 1px 0px 2px 0px rgba(0, 0, 0, 0.2);
+            background: var(--surface);
+            box-shadow: 1px 0px 2px 0px color-mix(in srgb, var(--ink) 20%, transparent);
         }
         &:active::after {
             transform: scale(0.92);
@@ -877,7 +873,7 @@ button {
         }
         &::after {
             left: 4px;
-            box-shadow: -1px 0px 2px 0px rgba(0, 0, 0, 0.2);
+            box-shadow: -1px 0px 2px 0px color-mix(in srgb, var(--ink) 20%, transparent);
         }
         &:active::after {
             transform: scale(0.92) translateX(var(--switchTranslateX));
@@ -1081,7 +1077,7 @@ button {
 .field .pb-tinymce {
     .tox-tinymce {
         border-width: 2px;
-        border-color: transparent;
+        border-color: color-mix(in srgb, currentColor 0%, transparent);
     }
 }
 .field label ~ .pb-tinymce {
@@ -1133,7 +1129,7 @@ button {
         pointer-events: none;
     }
     .code-editor-content {
-        color: transparent;
+        color: color-mix(in srgb, currentColor 0%, transparent);
         resize: none;
         caret-color: var(--surfaceTxtHintColor);
         &:empty::before {
