@@ -47,7 +47,7 @@ func TestSignInPageBranding(t *testing.T) {
 	}
 
 	rec := e.browser().do("GET", "/oidc/assets/accent.css?c="+branded, nil, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "--btn-bg: #1f9d55") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "--btn-bg: #1f9d55") || !strings.Contains(rec.Body.String(), "--link: #1f9d55") || !strings.Contains(rec.Body.String(), "--btn-ink: ") {
 		t.Errorf("accent.css: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := e.browser().do("GET", "/oidc/assets/accent.css?c="+plain, nil, nil); rec.Code != 404 {

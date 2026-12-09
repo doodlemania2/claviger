@@ -4,7 +4,7 @@
     --paper: #FAF7F0; --surface: #FFFFFF; --rule: #E3DED0; --band: #F2EEE3;
     --ink: #1B2540; --muted: #4A556B; --link: #2F4F8F;
     --ok: #2E6B34; --warn: #8A5A00; --danger: #B3261E;
-    --brand: #1B2540; --on-brand: #FAF7F0; --accent: #B8862B; --focus: var(--accent);
+    --brand: #1B2540; --on-brand: #FAF7F0; --accent: #B8862B; --on-accent: #FAF7F0; --focus: var(--accent);
 }
 @media (prefers-color-scheme: dark) {
     :root {
@@ -67,7 +67,7 @@
     --accentColor: var(--link);
     --accentAlt1Color: color-mix(in srgb, var(--accentColor), var(--ink) 10%);
     --accentAlt2Color: color-mix(in srgb, var(--accentColor), var(--ink) 15%);
-    --accentTxtColor: var(--on-brand);
+    --accentTxtColor: var(--on-accent);
     --accentTxtHintColor: color-mix(in srgb, var(--accentTxtColor), transparent 40%);
     --accentTxtDisabledColor: color-mix(in srgb, var(--accentTxtColor), transparent 50%);
 
@@ -153,12 +153,13 @@
 }
 
 /* dark: colours come from the brand tokens; only effects differ */
-[data-color-scheme="dark"],
-[data-color-scheme="dark"] .dropdown {
+@media (prefers-color-scheme: dark) {
+:root,
+.dropdown {
     --selectionColor: color-mix(in srgb, var(--accent), transparent 65%);
     scrollbar-color: var(--surfaceAlt5Color) transparent;
 
-    --modalOverlayColor: color-mix(in srgb, var(--paper) 100%, transparent);
+    --modalOverlayColor: color-mix(in srgb, var(--paper) 50%, transparent);
 
     --boxShadow: 0px 8px 5px -5px color-mix(in srgb, var(--paper) 60%, transparent);
     --leftBoxShadow: -1px 0px 5px 0 color-mix(in srgb, var(--paper) 60%, transparent);
@@ -169,6 +170,7 @@
     --rightScrollShadow: -3px 0px 5px 0px color-mix(in srgb, var(--paper) 80%, transparent);
     --prismCommentColor: var(--surfaceTxtHintColor);
     --prismPunctuationColor: var(--surfaceTxtColor);
+}
 }
 
 html .accent-surface {

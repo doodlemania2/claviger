@@ -488,7 +488,7 @@ func oauth2SameWindowLostPage(e *core.RequestEvent) error {
 var oauth2SameWindowLostTemplate = template.Must(template.New("lost").Parse(WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{{.Text.T "js.oidc.oauthReturnFailed"}} | Claviger</title>
+<meta name="robots" content="noindex"><title>{{.Text.T "js.oidc.oauthReturnFailed"}} | {{.Text.Brand}}</title>
 ` + FaviconMarker + `<link rel="stylesheet" href="` + accountPagesCSSURL() + `"></head>
 <body><main class="card"><p class="msg err" role="alert">{{.Text.T "js.oidc.oauthLost"}}</p></main></body>
 </html>`)))

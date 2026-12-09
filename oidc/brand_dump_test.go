@@ -24,6 +24,11 @@ func TestDumpHostedPagesForBrandCheck(t *testing.T) {
 	}
 
 	e := newEnv(t)
+	// the shipped default app name, which pages show as "Claviger"
+	e.app.Settings().Meta.AppName = "Acme"
+	if err := e.app.Save(e.app.Settings()); err != nil {
+		t.Fatal(err)
+	}
 	thirdParty, _ := e.createClient(map[string]any{"public": true, "name": "Third Party App"})
 	b := e.browser()
 

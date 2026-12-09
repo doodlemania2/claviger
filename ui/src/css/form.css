@@ -124,7 +124,7 @@ button {
     &.transparent {
         color: var(--surfaceTxtColor);
         background: var(--surfaceColor);
-        [data-color-scheme="dark"] & {
+        @media (prefers-color-scheme: dark) {
             border-color: var(--surfaceAlt3Color);
             &:hover,
             &:focus-visible {
@@ -424,7 +424,7 @@ button {
         scrollbar-width: thin;
         scrollbar-color: var(--surfaceAlt5Color) transparent;
         /* enable dark mode for native elements (e.g. calendar picker) */
-        [data-color-scheme="dark"] & {
+        @media (prefers-color-scheme: dark) {
             color-scheme: dark;
         }
         &::placeholder {

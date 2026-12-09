@@ -18,8 +18,15 @@ dir="$(mktemp -d "${TMPDIR:-/tmp}/clv-brand-hosted.XXXXXX")"
 if [ -z "${KEEP:-}" ]; then trap 'rm -rf "$dir"' EXIT; else echo "pages and assets in $dir"; fi
 
 export BRAND_DUMP_DIR="$dir"
-go test ./apis -count=1 -run '^TestDumpHostedPagesForBrandCheck$' >/dev/null
-go test ./oidc -count=1 -run '^TestDumpHostedPagesForBrandCheck$' >/dev/null
+dump() {
+  local out
+  if ! out="$(go test "$1" -count=1 -run '^TestDumpHostedPagesForBrandCheck$' 2>&1)"; then
+    printf '%s\n' "$out" >&2
+    exit 1
+  fi
+}
+dump ./apis
+dump ./oidc
 
 # the golden files are the English pages as the tests pin them
 mkdir -p "$dir/golden"
@@ -27,4 +34,4 @@ for f in apis/testdata/i18n_golden/*.html; do cp "$f" "$dir/golden/apis_$(basena
 for f in oidc/testdata/i18n_golden/*.html; do cp "$f" "$dir/golden/oidc_$(basename "$f")"; done
 
 echo "pages: $(find "$dir" -name '*.html' | wc -l | tr -d ' '), stylesheets: $(find "$dir" -name '*.css' | wc -l | tr -d ' '), fonts: $(find "$dir" -name '*.woff2' | wc -l | tr -d ' ')"
-exec node scripts/check-brand.mjs --app "$dir" --brand presence/brand.json
+node scripts/check-brand.mjs --app "$dir" --brand presence/brand.json

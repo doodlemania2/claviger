@@ -265,7 +265,7 @@ var extTemplate = template.Must(template.New("ext").Funcs(assetFuncs).Parse(apis
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{{.Title}} | Claviger</title>
+<title>{{.Title}} | {{.Text.Brand}}</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="{{assetURL "oidc.css"}}">
 <link rel="stylesheet" href="{{assetURL "chooser.css"}}">

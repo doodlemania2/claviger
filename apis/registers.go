@@ -304,7 +304,7 @@ var certificateTemplate = template.Must(template.New("certificate").Parse(WithFa
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>{{.Title}} | Claviger</title>
+<title>{{.Title}} | {{.Text.Brand}}</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="/orgs/assets/certificate.css">
 </head>

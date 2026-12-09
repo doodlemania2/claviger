@@ -27,6 +27,10 @@ func TestDumpHostedPagesForBrandCheck(t *testing.T) {
 	app := invFactory(t)
 	defer app.Cleanup()
 
+	// the shipped default app name, which pages show as "Claviger"
+	app.Settings().Meta.AppName = "Acme"
+	orgMust(t, app.Save(app.Settings()))
+
 	write := func(rel, body string) {
 		p := filepath.Join(dir, filepath.FromSlash(strings.TrimPrefix(rel, "/")))
 		orgMust(t, os.MkdirAll(filepath.Dir(p), 0o755))

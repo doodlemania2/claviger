@@ -53,4 +53,15 @@ func TestBrandAssetsAreServedAndLinked(t *testing.T) {
 	if _, res := servePage(t, app, "/api/assets/fonts/not-a-font.woff2"); res.StatusCode != 404 {
 		t.Fatalf("unknown font: %d", res.StatusCode)
 	}
+
+	for _, p := range []string{"/api/assets/fonts/..%2f..%2fgo.mod", "/api/assets/fonts/%2e%2e%2fgo.mod", "/api/assets/fonts/..%2fbrand.css"} {
+		if _, res := servePage(t, app, p); res.StatusCode != 404 {
+			t.Fatalf("encoded traversal %s: %d", p, res.StatusCode)
+		}
+	}
+
+	lic, res := servePage(t, app, "/api/assets/fonts/LICENSE-Newsreader.txt")
+	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") || !strings.Contains(lic, "SIL OPEN FONT LICENSE") {
+		t.Fatalf("licence: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
 }

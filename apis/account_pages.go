@@ -141,7 +141,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
-<title>{{.Title}} | Claviger</title>
+<title>{{.Title}} | {{.Text.Brand}}</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="/api/account-pages.css?v={{accountCSSHash}}">
 {{.Text.DataBlock}}</head>

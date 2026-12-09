@@ -63,7 +63,7 @@ const orgsPageHead = `{{define "head"}}<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<title>{{.Title}} | Claviger</title>
+<title>{{.Title}} | {{.Text.Brand}}</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="/orgs/assets/hosted.css">
 {{.Text.A11yHead}}{{.Text.DataBlock}}</head>

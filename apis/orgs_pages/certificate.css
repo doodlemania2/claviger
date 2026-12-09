@@ -1,3 +1,8 @@
+:root { color-scheme: light; }
+/* the certificate is a paper document: light on screen whatever the OS scheme */
+@media (prefers-color-scheme: dark) {
+  html:root { --paper: whitesmoke; --surface: white; --ink: black; --muted: dimgray; --rule: silver; }
+}
 * { box-sizing: border-box; }
 body { margin: 0; padding: 24px 16px; background: var(--paper); color: var(--ink);
   font: 15px/1.5 var(--display); }
