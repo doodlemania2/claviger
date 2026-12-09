@@ -32,6 +32,8 @@ type PageText struct {
 func brandName(app core.App) string {
 	name := strings.TrimSpace(app.Settings().Meta.AppName)
 
+	// exact and case-sensitive on purpose: an operator literally named "Acme" gets
+	// "Claviger"; the shipped default is the only value treated as unset
 	if name == "" || name == "Acme" {
 		return "Claviger"
 	}

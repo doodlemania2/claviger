@@ -4,7 +4,7 @@
     --paper: #FAF7F0; --surface: #FFFFFF; --rule: #E3DED0; --band: #F2EEE3;
     --ink: #1B2540; --muted: #4A556B; --link: #2F4F8F;
     --ok: #2E6B34; --warn: #8A5A00; --danger: #B3261E;
-    --brand: #1B2540; --on-brand: #FAF7F0; --accent: #B8862B; --on-accent: #FAF7F0; --focus: var(--accent);
+    --brand: #1B2540; --on-brand: #FAF7F0; --accent: #B8862B; --on-accent: #FAF7F0; --accent-default: #1055c9; --focus: var(--accent);
 }
 @media (prefers-color-scheme: dark) {
     :root {
@@ -64,7 +64,7 @@
     --dangerTxtHintColor: var(--primaryTxtHintColor);
     --dangerTxtDisabledColor: var(--primaryTxtDisabledColor);
 
-    --accentColor: var(--link);
+    --accentColor: var(--accent-default);
     --accentAlt1Color: color-mix(in srgb, var(--accentColor), var(--ink) 10%);
     --accentAlt2Color: color-mix(in srgb, var(--accentColor), var(--ink) 15%);
     --accentTxtColor: var(--on-accent);
@@ -180,8 +180,8 @@ html .accent-surface {
     --surfaceAlt3Color: color-mix(in srgb, var(--surfaceColor), var(--on-brand) 20%);
     --surfaceAlt4Color: color-mix(in srgb, var(--surfaceColor), var(--on-brand) 30%);
     --surfaceAlt5Color: color-mix(in srgb, var(--surfaceColor), var(--on-brand) 40%);
-    --surfaceTxtColor: var(--on-brand);
-    --surfaceTxtHintColor: color-mix(in srgb, var(--surfaceTxtColor), transparent 35%);
+    --surfaceTxtColor: var(--on-accent);
+    --surfaceTxtHintColor: color-mix(in srgb, var(--on-accent) 75%, transparent);
     --surfaceTxtDisabledColor: color-mix(in srgb, var(--surfaceTxtColor), transparent 60%);
     --surfaceAccentColor: color-mix(in srgb, var(--surfaceColor), var(--on-brand) 20%);
     --surfaceInfoColor: color-mix(in srgb, var(--infoColor), transparent 40%);

@@ -376,8 +376,6 @@ watch(() => app.store.activeColorScheme, (colorScheme) => {
     clearTimeout(tempNoAnimationTimeoutId);
     document.documentElement.style.setProperty("--animationSpeed", "0");
 
-    document.documentElement.setAttribute("data-color-scheme", colorScheme);
-
     // restore animation
     tempNoAnimationTimeoutId = setTimeout(() => {
         document.documentElement.style.removeProperty("--animationSpeed");

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
 )
 
@@ -66,6 +67,37 @@ func TestAccountPages(t *testing.T) {
 		(&tests.ApiScenario{
 			Name: p, Method: http.MethodGet, URL: p,
 			ExpectedStatus: 200, ExpectedContent: []string{" "}, ExpectedEvents: map[string]int{"*": 0},
+		}).Test(t)
+	}
+}
+
+// fork-local: the account pages' <title> carries the operator's app name,
+// HTML-escaped, and is not hard-coded to Claviger.
+func TestAccountPageTitleCarriesTheOperatorsAppName(t *testing.T) {
+	t.Parallel()
+
+	hostile := `A</title><script>alert(1)</script>`
+
+	for name, want := range map[string]string{
+		"Grace Church": "Grace Church</title>",
+		hostile:        "A&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>",
+	} {
+		name, want := name, want
+
+		(&tests.ApiScenario{
+			Name:   name,
+			Method: http.MethodGet,
+			URL:    "/auth/confirm-verification/not-a-jwt",
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
+				app.Settings().Meta.AppName = name
+				if err := app.Save(app.Settings()); err != nil {
+					t.Fatal(err)
+				}
+			},
+			ExpectedStatus:     400,
+			ExpectedContent:    []string{" | " + want},
+			NotExpectedContent: []string{"<script>alert(1)", "| Claviger</title>"},
+			ExpectedEvents:     map[string]int{"*": 0},
 		}).Test(t)
 	}
 }

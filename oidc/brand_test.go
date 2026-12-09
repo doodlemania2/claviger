@@ -47,7 +47,7 @@ func TestSignInPageBranding(t *testing.T) {
 	}
 
 	rec := e.browser().do("GET", "/oidc/assets/accent.css?c="+branded, nil, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "--btn-bg: #1f9d55") || !strings.Contains(rec.Body.String(), "--link: #1f9d55") || !strings.Contains(rec.Body.String(), "--btn-ink: ") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "--btn-bg: #1f9d55") || !strings.Contains(rec.Body.String(), "--link: #1f9d55") || !strings.Contains(rec.Body.String(), "--btn-ink: #ffffff;") {
 		t.Errorf("accent.css: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := e.browser().do("GET", "/oidc/assets/accent.css?c="+plain, nil, nil); rec.Code != 404 {
@@ -70,5 +70,32 @@ func TestSignInPageBranding(t *testing.T) {
 	}
 	if rec := e.browser().do("GET", "/oidc/assets/brand/other.svg", nil, nil); rec.Code != 404 {
 		t.Errorf("an unknown brand file must 404, got %d", rec.Code)
+	}
+}
+
+// The sign-in page's <title> ends with the operator's app name, HTML-escaped.
+func TestSignInPageTitleCarriesTheOperatorsAppName(t *testing.T) {
+	for name, want := range map[string]string{
+		"Grace Church":                       " | Grace Church</title>",
+		`A</title><script>alert(1)</script>`: " | A&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>",
+	} {
+		e := newEnv(t)
+		e.app.Settings().Meta.AppName = name
+		if err := e.app.Save(e.app.Settings()); err != nil {
+			t.Fatal(err)
+		}
+
+		plain, _ := e.createClient(map[string]any{"firstParty": true, "public": true})
+		b := e.browser()
+		reqID, _ := b.startAuthorize(plain, authOpts{})
+		rec := b.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
+		html := rec.Body.String()
+
+		if rec.Code != 200 || !strings.Contains(html, want) {
+			t.Errorf("AppName %q: want title ending %q: %d %s", name, want, rec.Code, html)
+		}
+		if strings.Contains(html, "<script>alert(1)") || strings.Contains(html, "| Claviger</title>") {
+			t.Errorf("AppName %q: unescaped or hard-coded title", name)
+		}
 	}
 }
