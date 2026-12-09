@@ -285,7 +285,7 @@
         margin-right: calc(-1 * var(--spacing));
         margin-bottom: calc(-1 * var(--spacing) + 9px);
         .tab-item {
-            border: 1px solid transparent;
+            border: 1px solid color-mix(in srgb, currentColor 0%, transparent);
             border-bottom: 0;
             border-bottom-left-radius: 0;
             border-bottom-right-radius: 0;

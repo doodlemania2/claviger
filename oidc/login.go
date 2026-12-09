@@ -19,7 +19,7 @@ import (
 // The hosted pages follow the discipline of apis/passkeys_page.go with one
 // improvement: no inline script or style at all, so the CSP can be strict.
 
-const pagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+const pagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // maxSignInAge is how old the Claviger session may be when it is presented to
@@ -32,7 +32,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(ap
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{{.Title}}</title>
+<title>{{.Title}} | Claviger</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="{{assetURL "oidc.css"}}">
 {{if .Brand.AccentURL}}<link rel="stylesheet" href="{{.Brand.AccentURL}}">

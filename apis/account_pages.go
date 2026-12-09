@@ -22,7 +22,7 @@ import (
 // endpoints of the token's collection. Like the other hosted pages they carry
 // no inline script or style, so the policy can forbid both.
 
-const accountPagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+const accountPagesCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; " +
 	"connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 type accountPageKind struct {
@@ -141,7 +141,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
-<title>{{.Title}}</title>
+<title>{{.Title}} | Claviger</title>
 <!--claviger-favicon-->
 <link rel="stylesheet" href="/api/account-pages.css?v={{accountCSSHash}}">
 {{.Text.DataBlock}}</head>
@@ -232,29 +232,18 @@ form.addEventListener("submit", async (ev) => {
 });
 `
 
-const accountPagesCSS = `:root {
-  color-scheme: light dark;
-  --bg: #f4f5f7; --card: #ffffff; --fg: #1b1e23; --muted: #646b77; --line: #d5d9e0;
-  --accent: #2f5fd0; --accent-fg: #ffffff; --err-bg: #fdecea; --err-fg: #5a1410; --ok-bg: #e6f4ea; --ok-fg: #14532d;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14161a; --card: #1d2026; --fg: #eceff4; --muted: #9aa3b2; --line: #343944;
-    --accent: #6c93f0; --accent-fg: #0c1220; --err-bg: #3b1d1b; --err-fg: #ffd4cf; --ok-bg: #163322; --ok-fg: #c6f0d4;
-  }
-}
-* { box-sizing: border-box; }
+const accountPagesCSS = `* { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px;
-  background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  background: var(--bg); color: var(--fg); font: 15px/1.5 var(--body); }
 .card { width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; }
 h1 { margin: 0 0 4px; font-size: 1.4rem; }
 .sub { color: var(--muted); margin: 8px 0 0; }
 label { display: block; margin-top: 14px; font-weight: 500; }
 input { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inherit; color: inherit;
   background: transparent; border: 1px solid var(--line); border-radius: 8px; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button { width: 100%; margin-top: 16px; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer;
-  color: var(--accent-fg); background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }
+  color: var(--btn-ink); background: var(--btn-bg); border: 1px solid var(--btn-bg); border-radius: 8px; }
 button[disabled] { opacity: .55; cursor: not-allowed; }
 .msg { margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; }
 .msg.err { background: var(--err-bg); color: var(--err-fg); } .msg.ok { background: var(--ok-bg); color: var(--ok-fg); }

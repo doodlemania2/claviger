@@ -17,7 +17,7 @@ import (
 // window, with a line to read if the browser keeps it open. The script is a file and
 // the policy forbids everything else, like the other hosted pages.
 
-const oauth2DoneCSP = "default-src 'none'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const oauth2DoneCSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 const oauth2DoneJS = `// closes the sign-in window; the page text is the fallback when the browser refuses
 try { window.close(); } catch (e) { /* the text stays */ }
@@ -32,7 +32,7 @@ var oauth2DoneTemplate = template.Must(template.New("done").Parse(WithFavicon(`<
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
-<title>{{.Title}}</title>
+<title>{{.Title}} | Claviger</title>
 <!--claviger-favicon-->
 </head>
 <body>

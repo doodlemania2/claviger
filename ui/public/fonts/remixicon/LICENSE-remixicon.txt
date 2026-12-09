@@ -1,0 +1,2 @@
+Remix Icon v4.6.0, Apache License 2.0
+https://github.com/Remix-Design/RemixIcon/blob/v4.6.0/License

@@ -5,7 +5,7 @@
         width: 100%;
     }
     tr.active {
-        background: var(--secondaryAltColor, rgba(127, 127, 127, 0.1));
+        background: var(--secondaryAltColor, color-mix(in srgb, var(--muted) 10%, transparent));
     }
     .org-toggle-spacer {
         display: inline-block;
@@ -31,7 +31,7 @@
         width: 100%;
     }
     tr.active {
-        background: var(--secondaryAltColor, rgba(127, 127, 127, 0.1));
+        background: var(--secondaryAltColor, color-mix(in srgb, var(--muted) 10%, transparent));
     }
 }
 

@@ -75,6 +75,7 @@ func passkeysPageCSP(cfg core.CaptchaConfig) string {
 	csp := "default-src 'self'; " +
 		"script-src 'self'" + src.script + "; " +
 		"style-src 'self'" + src.style + "; " +
+		"font-src 'self'; " +
 		"img-src 'self' data:; " +
 		"connect-src 'self'" + src.connect + "; "
 
@@ -419,7 +420,7 @@ const passkeysPageHTML = `<!DOCTYPE html>
 <html@{lang}>
 <head>
 <meta charset="utf-8">
-<title>@{passkeys.title}</title>
+<title>@{passkeys.title} | Claviger</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <!--claviger-favicon-->

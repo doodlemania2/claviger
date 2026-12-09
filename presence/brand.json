@@ -1,0 +1,50 @@
+{
+  "property": "claviger",
+  "name": "Claviger",
+  "notNames": [
+    "ClaviGer",
+    "Clavig\u00e9r"
+  ],
+  "domain": "claviger.app",
+  "fonts": {
+    "display": "Newsreader",
+    "body": "Public Sans",
+    "mono": "JetBrains Mono"
+  },
+  "light": {
+    "brand": "#1b2540",
+    "onBrand": "#faf7f0",
+    "accent": "#b8862b",
+    "paper": "#faf7f0"
+  },
+  "dark": {
+    "brand": "#9db6f0",
+    "onBrand": "#1b2540",
+    "accent": "#e3b85c",
+    "paper": "#0f1522"
+  },
+  "exceptions": {
+    "darkOnly": null,
+    "drawnWordmark": "TDP-879",
+    "fonts": [
+      {
+        "face": "remixicon",
+        "card": "TDP-887"
+      }
+    ]
+  },
+  "tagline": {
+    "text": "",
+    "card": null
+  },
+  "basedOn": "PocketBase",
+  "forkDeny": {
+    "names": [],
+    "colours": []
+  },
+  "description": "Claviger: sign-in, passkeys and identity on your own server",
+  "ignore": [
+    "libs",
+    "images/oauth2"
+  ]
+}
