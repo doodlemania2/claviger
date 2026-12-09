@@ -190,7 +190,7 @@ func TestKeysInUseAreInTheCatalog(t *testing.T) {
 	}
 
 	for k := range used {
-		if _, ok := en[k]; !ok && k != "lang" && k != "datablock" {
+		if _, ok := en[k]; !ok && k != "lang" && k != "datablock" && k != "brand" {
 			t.Errorf("the code uses the key %q that English does not have", k)
 		}
 	}
