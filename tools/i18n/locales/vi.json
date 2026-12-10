@@ -348,7 +348,7 @@
   "js.sms.regionRefused": "Không thể gửi mã đến số này.",
   "js.sms.badNumber": "Hãy nhập số điện thoại di động hợp lệ.",
   "js.sms.sendFailed": "Không gửi được mã. Vui lòng thử lại.",
-  "js.sms.consent": "Khi nhập số của bạn và nhấn {button}, bạn đồng ý nhận mã đăng nhập dùng một lần qua tin nhắn từ {sender}. Có thể áp dụng cước tin nhắn và dữ liệu. Trả lời STOP để hủy nhận, HELP để được trợ giúp.",
+  "js.sms.consent": "Khi nhập số của bạn và nhấn {button}, bạn đồng ý nhận mã đăng nhập dùng một lần qua tin nhắn từ {sender}. Mỗi yêu cầu một tin nhắn. Có thể áp dụng cước tin nhắn và dữ liệu. Trả lời STOP để hủy nhận, HELP để được trợ giúp.",
   "js.sms.terms": "Điều khoản",
   "js.sms.privacy": "Chính sách quyền riêng tư",
   "js.account.reset.title": "Chọn mật khẩu mới",

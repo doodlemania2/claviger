@@ -348,7 +348,7 @@
   "js.sms.regionRefused": "Não é possível enviar códigos para este número.",
   "js.sms.badNumber": "Digite um número de celular válido.",
   "js.sms.sendFailed": "Não foi possível enviar o código. Tente novamente.",
-  "js.sms.consent": "Ao informar seu número e tocar em {button}, você concorda em receber de {sender} um código de acesso de uso único por mensagem de texto. Podem ser aplicadas tarifas de mensagens e dados. Responda STOP para cancelar ou HELP para obter ajuda.",
+  "js.sms.consent": "Ao informar seu número e tocar em {button}, você concorda em receber de {sender} um código de acesso de uso único por mensagem de texto. Uma mensagem por solicitação. Podem ser aplicadas tarifas de mensagens e dados. Responda STOP para cancelar ou HELP para obter ajuda.",
   "js.sms.terms": "Termos",
   "js.sms.privacy": "Política de Privacidade",
   "js.account.reset.title": "Escolha uma nova senha",

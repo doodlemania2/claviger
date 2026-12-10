@@ -348,7 +348,7 @@
   "js.sms.regionRefused": "Hindi maaaring magpadala ng code sa numerong ito.",
   "js.sms.badNumber": "Maglagay ng wastong numero ng mobile.",
   "js.sms.sendFailed": "Hindi naipadala ang code. Pakisubukang muli.",
-  "js.sms.consent": "Sa pagpasok ng iyong numero at pag-tap sa {button}, sumasang-ayon kang makatanggap ng isang beses na code sa pag-sign in sa text mula sa {sender}. Maaaring may singil sa mensahe at data. Mag-reply ng STOP para huminto o HELP para sa tulong.",
+  "js.sms.consent": "Sa pagpasok ng iyong numero at pag-tap sa {button}, sumasang-ayon kang makatanggap ng isang beses na code sa pag-sign in sa text mula sa {sender}. Isang text bawat kahilingan. Maaaring may singil sa mensahe at data. Mag-reply ng STOP para huminto o HELP para sa tulong.",
   "js.sms.terms": "Mga Tuntunin",
   "js.sms.privacy": "Patakaran sa Privacy",
   "js.account.reset.title": "Pumili ng bagong password",

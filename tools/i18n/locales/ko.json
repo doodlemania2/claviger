@@ -348,7 +348,7 @@
   "js.sms.regionRefused": "이 번호로는 코드를 보낼 수 없습니다.",
   "js.sms.badNumber": "올바른 휴대전화 번호를 입력하세요.",
   "js.sms.sendFailed": "코드를 보내지 못했습니다. 다시 시도하세요.",
-  "js.sms.consent": "번호를 입력하고 {button}을(를) 누르면 {sender}에서 일회용 로그인 코드를 문자로 받는 데 동의하는 것으로 간주됩니다. 메시지 및 데이터 요금이 부과될 수 있습니다. 수신 거부는 STOP, 도움말은 HELP를 회신하세요.",
+  "js.sms.consent": "번호를 입력하고 {button}을(를) 누르면 {sender}에서 일회용 로그인 코드를 문자로 받는 데 동의하는 것으로 간주됩니다. 요청 1회당 문자 1건이 발송됩니다. 메시지 및 데이터 요금이 부과될 수 있습니다. 수신 거부는 STOP, 도움말은 HELP를 회신하세요.",
   "js.sms.terms": "이용약관",
   "js.sms.privacy": "개인정보 처리방침",
   "js.account.reset.title": "새 비밀번호를 정하세요",

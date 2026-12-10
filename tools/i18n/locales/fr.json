@@ -348,7 +348,7 @@
   "js.sms.regionRefused": "Impossible d'envoyer des codes à ce numéro.",
   "js.sms.badNumber": "Saisissez un numéro de mobile valide.",
   "js.sms.sendFailed": "Le code n'a pas pu être envoyé. Veuillez réessayer.",
-  "js.sms.consent": "En saisissant votre numéro et en touchant {button}, vous acceptez de recevoir de {sender} un code de connexion à usage unique par SMS. Des frais de messages et de données peuvent s'appliquer. Répondez STOP pour vous désabonner ou HELP pour obtenir de l'aide.",
+  "js.sms.consent": "En saisissant votre numéro et en touchant {button}, vous acceptez de recevoir de {sender} un code de connexion à usage unique par SMS. Un SMS par demande. Des frais de messages et de données peuvent s'appliquer. Répondez STOP pour vous désabonner ou HELP pour obtenir de l'aide.",
   "js.sms.terms": "Conditions",
   "js.sms.privacy": "Politique de confidentialité",
   "js.account.reset.title": "Choisissez un nouveau mot de passe",
