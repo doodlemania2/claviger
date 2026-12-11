@@ -208,3 +208,48 @@ func TestSMSOTPNumberChangeClearsVerified(t *testing.T) {
 		t.Fatal("an explicit verified flag was cleared")
 	}
 }
+
+func TestSMSOTPDomainBoundOverTheAPIShape(t *testing.T) {
+	t.Parallel()
+
+	// a fresh pointer each time: json.Unmarshal writes through an existing one
+	off := func() *bool { v := false; return &v }
+
+	col := core.NewAuthCollection("bidders")
+	col.SMSOTP = core.SMSOTPConfig{Enabled: true, PhoneField: "phone", AllowedRegions: []string{"US"}, DomainBound: off()}
+
+	if col.SMSOTP.DomainBoundLine() {
+		t.Fatal("false must turn the line off")
+	}
+
+	// an update body that leaves the key out keeps the stored false
+	if err := json.Unmarshal([]byte(`{"smsOtp":{"enabled":true,"phoneField":"phone","allowedRegions":["US"]}}`), col); err != nil {
+		t.Fatal(err)
+	}
+	if col.SMSOTP.DomainBoundLine() {
+		t.Fatal("an absent key must not change the stored value")
+	}
+
+	// true and null turn it back on, which is what the admin UI switch posts
+	for _, body := range []string{`true`, `null`} {
+		if err := json.Unmarshal([]byte(`{"smsOtp":{"enabled":true,"phoneField":"phone","allowedRegions":["US"],"domainBound":`+body+`}}`), col); err != nil {
+			t.Fatal(err)
+		}
+		if !col.SMSOTP.DomainBoundLine() {
+			t.Fatalf("domainBound %s must turn the line on", body)
+		}
+		col.SMSOTP.DomainBound = off()
+	}
+
+	// false survives a marshal round trip, nil is omitted
+	col.SMSOTP.DomainBound = off()
+	raw, _ := json.Marshal(col.SMSOTP)
+	if !strings.Contains(string(raw), `"domainBound":false`) {
+		t.Fatalf("false lost: %s", raw)
+	}
+	col.SMSOTP.DomainBound = nil
+	raw, _ = json.Marshal(col.SMSOTP)
+	if strings.Contains(string(raw), "domainBound") {
+		t.Fatalf("nil must be omitted: %s", raw)
+	}
+}

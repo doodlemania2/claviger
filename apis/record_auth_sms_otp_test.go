@@ -141,6 +141,49 @@ func TestSMSOTPSignInKnownNumber(t *testing.T) {
 	}
 }
 
+func TestSMSOTPDomainBoundLine(t *testing.T) {
+	t.Parallel()
+
+	off := false
+	for _, tc := range []struct {
+		name    string
+		opt     *bool
+		hasLine bool
+	}{
+		{"unset keeps the line", nil, true},
+		{"true keeps the line", func() *bool { v := true; return &v }(), true},
+		{"false leaves it out", &off, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newSMSEnv(t, false)
+			env.addBidder("+12125550123")
+			env.app.Settings().Meta.AppURL = "https://sso.example.com"
+
+			col, err := env.app.FindCollectionByNameOrId("bidders")
+			if err != nil {
+				t.Fatal(err)
+			}
+			col.SMSOTP.DomainBound = tc.opt
+			if err := env.app.Save(col); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+
+			if status, body := env.request("+12125550123"); status != http.StatusOK {
+				t.Fatalf("request: %d %v", status, body)
+			}
+
+			msg, code := env.waitText(1)
+			hasLine := strings.Contains(msg.Body, "@sso.example.com #"+code)
+			if hasLine != tc.hasLine {
+				t.Fatalf("message %q: domain-bound line present=%v, want %v", msg.Body, hasLine, tc.hasLine)
+			}
+			if !strings.HasPrefix(msg.Body, code+" is your ") {
+				t.Fatalf("message %q lost its first line", msg.Body)
+			}
+		})
+	}
+}
+
 func TestSMSOTPUnknownNumberWithoutSignUp(t *testing.T) {
 	t.Parallel()
 

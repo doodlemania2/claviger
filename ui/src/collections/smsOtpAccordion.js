@@ -138,7 +138,7 @@ export function smsOtpAccordion(collection) {
                     }),
                     textField("template", "Message", {
                         placeholder: "{OTP} is your {APP_NAME} sign-in code.",
-                        hint: "Must contain {OTP}. A last line for phone autofill is added automatically.",
+                        hint: "Must contain {OTP}. A last line for phone autofill is added automatically, unless you switch it off below.",
                     }),
                     textField("senderName", "Sender name (optional)", {
                         className: "col-sm-12",
@@ -177,6 +177,31 @@ export function smsOtpAccordion(collection) {
                             t.p(
                                 null,
                                 "Bypasses the create rule. The account gets the number, no email and a password nobody knows, so the email field must not be required.",
+                            ),
+                        ),
+                    ),
+                    t.div(
+                        { className: "col-sm-12" },
+                        t.div(
+                            { className: "field" },
+                            t.input({
+                                type: "checkbox",
+                                id: uniqueId + ".domainBound",
+                                name: "smsOtp.domainBound",
+                                className: "switch",
+                                checked: () => data.config.domainBound !== false,
+                                onchange: (e) => edit((c) => (c.domainBound = e.target.checked)),
+                            }),
+                            t.label({
+                                htmlFor: uniqueId + ".domainBound",
+                                textContent: "Add the phone autofill line (@host #code)",
+                            }),
+                        ),
+                        t.div(
+                            { className: "content txt-hint txt-sm" },
+                            t.p(
+                                null,
+                                "On by default. Some US carriers filter a text that carries a host name (Twilio error 30007); switch it off to send the plain message, and the code is typed in.",
                             ),
                         ),
                     ),
