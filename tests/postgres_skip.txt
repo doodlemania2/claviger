@@ -46,3 +46,6 @@ TestNotifyWatcher_SettingsUpdate	same as TestNotifyWatcher_CollectionsUpdate (me
 TestEncryptedBackupRestore	opens the data.db inside a decrypted SQLite archive; on Postgres the archive has no database (tests/pgtests TestBackupsOnPostgres covers encrypted Postgres archives)
 TestEncryptedBackupVerify	same as TestEncryptedBackupRestore: verification checks the archived data.db, which a Postgres archive does not contain
 TestEncryptedBackupVerifyTamper	same as TestEncryptedBackupRestore: it tampers with chunks of an archive holding a SQLite data.db
+
+# --- brand tooling (TDP-887) -------------------------------------------------------------
+TestDumpHostedPagesForBrandCheck	a tool for scripts/check-brand-hosted.sh, not a test: it writes the hosted pages to $BRAND_DUMP_DIR and skips itself when that is unset; it never touches the database engine
