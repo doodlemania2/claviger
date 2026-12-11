@@ -106,8 +106,8 @@ wording and links to your terms and privacy policy right at the phone field. The
 consent line whenever the text-code step is shown; the options `senderName`, `termsUrl` and `privacyUrl` shape it.
 
 The line reads: "By entering your number and tapping *Text me a code*, you agree to get a one-time sign-in code by
-text from *sender*. Msg & data rates may apply. Reply STOP to opt out, HELP for help." The sender is `senderName`
-(surrounding spaces are trimmed, a name of only spaces is refused) and falls back to the application name from
+text from *sender*. One text per request. Msg & data rates may apply. Reply STOP to opt out, HELP for help." The sender is
+`senderName` (surrounding spaces are trimmed, a name of only spaces is refused) and falls back to the application name from
 Settings, the same name the default message signs texts with. It is localized like the rest of the page. The Terms
 and Privacy Policy links follow the line only when `termsUrl` and `privacyUrl` are set; they must be `https` (`http`
 is accepted for `localhost`, `127.0.0.1` and `::1` only) and carry no credentials. The values are also in the

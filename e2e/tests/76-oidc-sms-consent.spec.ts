@@ -79,7 +79,7 @@ test("OIDC login page: the consent line and both links sit with the phone field"
     const page = await open(browser, problems);
 
     const form = page.locator("#smsPhone");
-    await expect(form.getByText("By entering your number and tapping Text me a code, you agree to get a one-time sign-in code by text from Example Co.")).toBeVisible();
+    await expect(form.getByText("By entering your number and tapping Text me a code, you agree to get a one-time sign-in code by text from Example Co. One text per request. Msg & data rates may apply.")).toBeVisible();
     await expect(form.getByText("Reply STOP to opt out, HELP for help.")).toBeVisible();
 
     const terms = form.getByRole("link", { name: "Terms" });

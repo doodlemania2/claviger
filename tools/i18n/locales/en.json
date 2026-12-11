@@ -347,7 +347,7 @@
   "js.sms.regionRefused": "Codes cannot be sent to this number.",
   "js.sms.badNumber": "Enter a valid mobile number.",
   "js.sms.sendFailed": "The code could not be sent. Please try again.",
-  "js.sms.consent": "By entering your number and tapping {button}, you agree to get a one-time sign-in code by text from {sender}. Msg & data rates may apply. Reply STOP to opt out, HELP for help.",
+  "js.sms.consent": "By entering your number and tapping {button}, you agree to get a one-time sign-in code by text from {sender}. One text per request. Msg & data rates may apply. Reply STOP to opt out, HELP for help.",
   "js.sms.terms": "Terms",
   "js.sms.privacy": "Privacy Policy",
   "js.account.reset.title": "Choose a new password",
