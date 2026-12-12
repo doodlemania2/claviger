@@ -97,7 +97,9 @@ test("a shot that fails the safety scan is not written and the run fails", () =>
         expect(report.checked).toBeGreaterThan(0);
         expect(new Set(report.failures.map((f: { variant: string; screen: string }) => f.screen)).size).toBe(report.checked);
         expect(report.failures.length).toBeGreaterThan(0);
-        expect(report.failures[0]).toMatchObject({ screen: "admin-webhooks", rule: "deny" });
+        // the states are scanned in no fixed order, so check the set, not the first entry
+        for (const f of report.failures) expect(f).toMatchObject({ rule: "deny" });
+        expect(report.failures.map((f: { screen: string }) => f.screen)).toContain("admin-webhooks");
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
