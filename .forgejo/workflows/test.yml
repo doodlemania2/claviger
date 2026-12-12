@@ -424,6 +424,8 @@ jobs:
       - name: Build Docker image
         run: docker build -t "claviger:ci-$CI_ID" .
 
+      # grep without -q on purpose: with pipefail, grep -q exits at the first match and docker logs can be
+      # killed by SIGPIPE, which failed this step with a false "did not confirm" (PR #203 runs 42 and 46).
       - name: Smoke test container
         run: |
           pb="pb-test-$CI_ID"
@@ -436,7 +438,7 @@ jobs:
             sleep 1
           done
           [ -n "$ok" ] || { echo "no /api/health answer in 60 s"; docker logs "$pb"; exit 1; }
-          docker logs "$pb" 2>&1 | grep -q "single writer confirmed" \
+          docker logs "$pb" 2>&1 | grep "single writer confirmed" >/dev/null \
             || (echo "entrypoint did not confirm single-writer ownership"; docker logs "$pb"; exit 1)
           docker stop "$pb"
 
@@ -455,23 +457,23 @@ jobs:
           docker volume create --label "ci.job=$CI_ID" "$vol"
           docker run -d --name "$old" --label "ci.job=$CI_ID" -v "$vol:/pb_data" "$img"
           for _ in $(seq 30); do
-            if docker logs "$old" 2>&1 | grep -q "single writer confirmed"; then break; fi
+            if docker logs "$old" 2>&1 | grep "single writer confirmed" >/dev/null; then break; fi
             sleep 1
           done
-          docker logs "$old" 2>&1 | grep -q "single writer confirmed" \
+          docker logs "$old" 2>&1 | grep "single writer confirmed" >/dev/null \
             || (echo "first replica never took the volume"; docker logs "$old"; exit 1)
 
           docker run -d --name "$new" --label "ci.job=$CI_ID" -v "$vol:/pb_data" "$img"
           for _ in $(seq 60); do
-            if docker logs "$new" 2>&1 | grep -q "single writer confirmed"; then break; fi
+            if docker logs "$new" 2>&1 | grep "single writer confirmed" >/dev/null; then break; fi
             sleep 1
           done
 
-          docker logs "$new" 2>&1 | grep -q "single writer confirmed" \
+          docker logs "$new" 2>&1 | grep "single writer confirmed" >/dev/null \
             || (echo "incoming replica never took over"; docker logs "$new"; docker logs "$old"; exit 1)
-          docker logs "$old" 2>&1 | grep -q "handover requested" \
+          docker logs "$old" 2>&1 | grep "handover requested" >/dev/null \
             || (echo "outgoing replica ignored the handover request"; docker logs "$old"; exit 1)
-          docker logs "$old" 2>&1 | grep -q "Parking until this replica is drained" \
+          docker logs "$old" 2>&1 | grep "Parking until this replica is drained" >/dev/null \
             || (echo "outgoing replica did not park"; docker logs "$old"; exit 1)
 
           # It must PARK, not exit. An exit reads as a crash to Container Apps,
@@ -495,16 +497,16 @@ jobs:
           # take /pb_data back from the replica now serving.
           docker restart -t 5 "$old"
           for _ in $(seq 20); do
-            if docker logs "$old" 2>&1 | grep -q "already handed /pb_data over"; then break; fi
+            if docker logs "$old" 2>&1 | grep "already handed /pb_data over" >/dev/null; then break; fi
             sleep 1
           done
-          docker logs "$old" 2>&1 | grep -q "already handed /pb_data over" \
+          docker logs "$old" 2>&1 | grep "already handed /pb_data over" >/dev/null \
             || (echo "restarted outgoing replica did not park"; docker logs "$old"; exit 1)
           if docker exec "$old" pgrep -f '/usr/local/bin/(claviger|pocketbase)' >/dev/null 2>&1; then
             echo "restarted outgoing replica is running claviger again — two writers"
             docker logs "$old"; exit 1
           fi
-          docker logs "$new" 2>&1 | grep -q "handover requested" \
+          docker logs "$new" 2>&1 | grep "handover requested" >/dev/null \
             && (echo "serving replica answered the zombie's request"; docker logs "$new"; exit 1)
           docker exec "$new" pgrep -f '/usr/local/bin/(claviger|pocketbase)' >/dev/null \
             || (echo "serving replica stopped after the zombie restart"; docker logs "$new"; exit 1)
