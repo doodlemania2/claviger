@@ -175,9 +175,14 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 }
 
 // smsOTPMessage renders the text. A last line "@host #code" lets phones offer
-// the code for autofill on that site only (WebOTP / iOS domain-bound codes).
+// the code for autofill on that site only (WebOTP / iOS domain-bound codes);
+// the collection option domainBound=false leaves it out.
 func smsOTPMessage(app core.App, cfg core.SMSOTPConfig, code string) string {
 	body := strings.NewReplacer("{OTP}", code, "{APP_NAME}", app.Settings().Meta.AppName).Replace(cfg.MessageTemplate())
+
+	if !cfg.DomainBoundLine() {
+		return body
+	}
 
 	if u, err := url.Parse(app.Settings().Meta.AppURL); err == nil && u.Hostname() != "" && u.Scheme == "https" {
 		body += "\n\n@" + u.Hostname() + " #" + code

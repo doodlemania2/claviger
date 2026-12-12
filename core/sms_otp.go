@@ -68,6 +68,13 @@ type SMSOTPConfig struct {
 	// carrier opt-in consent line under the phone field.
 	SenderName string `form:"senderName" json:"senderName,omitempty"`
 
+	// DomainBound turns the last line "@host #code" of the text on or off. It is
+	// on when unset: phones use that line to offer the code for autofill on the
+	// site only (Web OTP on Android, domain-bound codes on iOS), but some
+	// carriers filter a text with a host name in it. Set it to false to send
+	// the plain message.
+	DomainBound *bool `form:"domainBound" json:"domainBound,omitempty"`
+
 	// TermsURL and PrivacyURL are optional absolute https links (http only for
 	// localhost) shown after the consent line.
 	TermsURL   string `form:"termsUrl" json:"termsUrl,omitempty"`
@@ -114,6 +121,12 @@ func (c SMSOTPConfig) CodeLength() int {
 		return 6
 	}
 	return c.Length
+}
+
+// DomainBoundLine reports whether the text ends with the "@host #code" line
+// (the default).
+func (c SMSOTPConfig) DomainBoundLine() bool {
+	return c.DomainBound == nil || *c.DomainBound
 }
 
 // MessageTemplate returns the template, or the default one.

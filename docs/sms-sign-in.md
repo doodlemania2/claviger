@@ -22,6 +22,7 @@ Admin UI: the collection, **Options**, **Text message code (SMS)**. Or the colle
 | `duration` | Lifetime of a code in seconds, 60 to 1800 (default 300). |
 | `template` | The message, with `{OTP}` (required) and `{APP_NAME}`. Default: `{OTP} is your {APP_NAME} sign-in code.` |
 | `senderName` | Optional. The name the texts come from (the brand registered with your provider). The hosted sign-in page always shows a consent line under the phone field with this name, or the app name when empty (see [Opt-in consent](#opt-in-consent)). |
+| `domainBound` | Optional, on by default. Set it to `false` to leave the last line `@<host> #<code>` out of the text (see the note below the options). Over the API, send `true` (or `null`) to turn the line back on: leaving the key out of an update keeps the stored value. |
 | `termsUrl`, `privacyUrl` | Optional absolute `https` URLs (`http` only for `localhost`, `127.0.0.1` and `::1`, for local development). When set, "Terms" and "Privacy Policy" links open in a new tab after the consent line. Other schemes (`javascript:`, `data:`, relative paths), plain `http` on other hosts and URLs with credentials are refused. |
 
 ```json
@@ -94,7 +95,10 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
 - The session auth method is `sms`.
 
 The message ends with a line `@<host> #<code>` when the application URL is `https`, so phones offer the code for
-autofill on that site only (Web OTP on Android, domain-bound codes on iOS). The hosted page uses it.
+autofill on that site only (Web OTP on Android, domain-bound codes on iOS). The hosted page uses it. Some US carriers
+filter a text that carries a host name, even on a registered campaign (Twilio error 30007, "Carrier violation"). If your
+codes are undelivered with that error and plain texts arrive, set `domainBound` to `false`: the text is then only the
+message, the code is typed in, and the autofill offer is lost.
 
 Codes are kept in the `_smsOtps` system collection (superusers only): the number, a hash of the code bound to the
 collection and the number, the attempt count and the expiry. Rows live minutes.
