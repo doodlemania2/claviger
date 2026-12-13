@@ -10,7 +10,7 @@ The design is in `docs/specs/80-88-congregations.md`, section 6. It builds on or
 2. Staff open the recovery page of the org: `/orgs/recovery/<org slug>`. They choose the person and say how they checked.
 3. The page shows a code, for example `K7M2Q 9XWTD`. It is valid for 15 minutes and works once.
 4. The person opens `/recovery` on their own phone or computer and types the code.
-5. The person creates a passkey. This is the normal passkey reset: the old passkeys are removed and old sessions stop working.
+5. The person creates a passkey. This is the normal passkey reset: the old passkeys are removed and old sessions stop working. If the person has an authenticator app (TOTP) on the account, the page also asks for a current code from it, or one of their backup codes. Without it the passkey is not created. A person who has lost both the authenticator and the backup codes cannot finish here: a superuser removes the TOTP enrolment first, then the person redeems the code.
 
 Staff never see or set a password. The code is never sent by message.
 
@@ -91,7 +91,7 @@ The board should review who holds the `greeter` tag from time to time.
 | `GET /api/orgs/{id}/recovery` | staff | Open requests of the org. Never a code, a hash or a reference. |
 | `POST /api/orgs/{id}/recovery` | staff, fresh passkey | `{user, verification, channel?, note?}`. `verification`: `known_by_sight`, `id_checked`, `other`. `channel`: `display` (default), `qr`, `sms`. `note`: up to 200 characters. Returns the code once, or `pending: true` for an owner or admin. |
 | `POST /api/orgs/{id}/recovery/{rid}/confirm` | a second staff member, fresh passkey | Returns the code once. |
-| `POST /api/recovery/redeem` | anyone | `{code}`. Returns `{token, collection}`. The token is the passkey reset token for `/api/collections/{collection}/confirm-passkey-reset/begin` and `/finish`. |
+| `POST /api/recovery/redeem` | anyone | `{code}`. Returns `{token, collection}`. The token is the passkey reset token for `/api/collections/{collection}/confirm-passkey-reset/begin` and `/finish`. `begin` also takes `totpCode` (a current TOTP code or an unused backup code) and requires it when the account has TOTP enabled; a wrong code answers 400 with `data.totpCode`. |
 | `POST /api/recovery/report` | anyone with the link | `{token}`. Closes the code. |
 
 API keys are refused on the staff routes. The `_recoveryCodes` collection has no API rules, so only superusers can list it, and no API key can reach it.

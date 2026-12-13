@@ -273,6 +273,7 @@
   "orgs.recovery.continue": "继续",
   "orgs.recovery.verified": "恢复码正确。接下来，此设备会提示您创建通行密钥。出现提示时，请使用指纹、面部或屏幕锁定来确认。",
   "orgs.recovery.deviceName": "此设备的名称（可选）",
+  "orgs.recovery.totpLabel": "验证器应用代码或备用代码（仅在您使用验证器应用时填写）",
   "orgs.recovery.createPasskey": "创建我的通行密钥",
   "orgs.recovery.signIn": "前往登录",
   "orgs.recovery.reportTitle": "您申请过恢复码吗？",

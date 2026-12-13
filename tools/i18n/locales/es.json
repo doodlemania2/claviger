@@ -273,6 +273,7 @@
   "orgs.recovery.continue": "Continuar",
   "orgs.recovery.verified": "El código es correcto. Ahora este dispositivo le pedirá crear una llave de acceso. Use su huella, su rostro o el bloqueo de pantalla cuando se lo pida.",
   "orgs.recovery.deviceName": "Nombre de este dispositivo (opcional)",
+  "orgs.recovery.totpLabel": "Código de la aplicación de autenticación o código de respaldo (solo si usa una)",
   "orgs.recovery.createPasskey": "Crear mi llave de acceso",
   "orgs.recovery.signIn": "Ir a iniciar sesión",
   "orgs.recovery.reportTitle": "¿Pidió usted un código de recuperación?",

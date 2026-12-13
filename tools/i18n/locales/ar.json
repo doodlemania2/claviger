@@ -273,6 +273,7 @@
   "orgs.recovery.continue": "متابعة",
   "orgs.recovery.verified": "الرمز صحيح. بعد ذلك سيطلب منك هذا الجهاز إنشاء مفتاح مرور. استخدم بصمة إصبعك أو وجهك أو قفل الشاشة عندما يُطلب منك ذلك.",
   "orgs.recovery.deviceName": "اسم لهذا الجهاز (اختياري)",
+  "orgs.recovery.totpLabel": "رمز تطبيق المصادقة أو رمز احتياطي (فقط إذا كنت تستخدم تطبيق مصادقة)",
   "orgs.recovery.createPasskey": "إنشاء مفتاح المرور الخاص بي",
   "orgs.recovery.signIn": "الانتقال إلى تسجيل الدخول",
   "orgs.recovery.reportTitle": "هل طلبت رمز استرداد؟",

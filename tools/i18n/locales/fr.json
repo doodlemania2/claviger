@@ -273,6 +273,7 @@
   "orgs.recovery.continue": "Continuer",
   "orgs.recovery.verified": "Le code est correct. Cet appareil va maintenant vous demander de créer une clé d'accès. Utilisez votre empreinte digitale, votre visage ou le verrouillage de votre écran lorsqu'il vous le demande.",
   "orgs.recovery.deviceName": "Nom de cet appareil (facultatif)",
+  "orgs.recovery.totpLabel": "Code de l'application d'authentification ou code de secours (seulement si vous en utilisez une)",
   "orgs.recovery.createPasskey": "Créer ma clé d'accès",
   "orgs.recovery.signIn": "Aller à la connexion",
   "orgs.recovery.reportTitle": "Avez-vous demandé un code de récupération ?",

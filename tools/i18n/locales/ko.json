@@ -273,6 +273,7 @@
   "orgs.recovery.continue": "계속",
   "orgs.recovery.verified": "코드가 올바릅니다. 다음으로 이 기기에서 패스키를 만들라는 안내가 표시됩니다. 안내가 나오면 지문, 얼굴 또는 화면 잠금을 사용하세요.",
   "orgs.recovery.deviceName": "이 기기의 이름 (선택)",
+  "orgs.recovery.totpLabel": "인증 앱 코드 또는 백업 코드 (인증 앱을 사용하는 경우에만)",
   "orgs.recovery.createPasskey": "패스키 만들기",
   "orgs.recovery.signIn": "로그인으로 이동",
   "orgs.recovery.reportTitle": "복구 코드를 요청하셨나요?",

@@ -273,6 +273,7 @@
   "orgs.recovery.continue": "Magpatuloy",
   "orgs.recovery.verified": "Tama ang code. Susunod, hihilingin ng device na ito na gumawa ka ng passkey. Gamitin ang iyong fingerprint, mukha o screen lock kapag hiniling.",
   "orgs.recovery.deviceName": "Pangalan ng device na ito (opsyonal)",
+  "orgs.recovery.totpLabel": "Code ng authenticator app o backup code (kung gumagamit ka lang ng authenticator app)",
   "orgs.recovery.createPasskey": "Gawin ang aking passkey",
   "orgs.recovery.signIn": "Pumunta sa sign in",
   "orgs.recovery.reportTitle": "Humiling ka ba ng recovery code?",

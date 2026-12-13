@@ -272,6 +272,7 @@
   "orgs.recovery.continue": "Continue",
   "orgs.recovery.verified": "The code is correct. Next, this device will ask you to create a passkey. Use your fingerprint, your face or your screen lock when it asks.",
   "orgs.recovery.deviceName": "Name for this device (optional)",
+  "orgs.recovery.totpLabel": "Authenticator or backup code (only if you use an authenticator app)",
   "orgs.recovery.createPasskey": "Create my passkey",
   "orgs.recovery.signIn": "Go to sign in",
   "orgs.recovery.reportTitle": "Did you ask for a recovery code?",
