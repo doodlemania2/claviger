@@ -122,7 +122,7 @@ func recordAuthResponse(e *core.RequestEvent, authRecord *core.Record, token str
 			// expand record relations
 			expands := strings.Split(e.Request.URL.Query().Get(expandQueryParam), ",")
 			if len(expands) > 0 {
-				failed := e.App.ExpandRecord(e.Record, expands, expandFetch(e.App, &requestInfo))
+				failed := e.App.ExpandRecord(e.Record, expands, expandFetch(e.App, &requestInfo, e.RealIP()))
 				if len(failed) > 0 {
 					e.App.Logger().Warn("[recordAuthResponse] Failed to expand relations", "error", failed)
 				}
@@ -324,7 +324,7 @@ func EnrichRecords(e *core.RequestEvent, records []*core.Record, defaultExpands 
 			expands = append(expands, strings.Split(param, ",")...)
 		}
 
-		err := defaultEnrichRecords(e.App, info, records, expands...)
+		err := defaultEnrichRecords(e.App, info, e.RealIP(), records, expands...)
 		if err != nil {
 			// only log because it is not critical
 			e.App.Logger().Warn("failed to apply default enriching", "error", err)
@@ -391,14 +391,14 @@ func triggerRecordEnrichHooks(app core.App, requestInfo *core.RequestInfo, recor
 	return iterate(it.next())
 }
 
-func defaultEnrichRecords(app core.App, requestInfo *core.RequestInfo, records []*core.Record, expands ...string) error {
+func defaultEnrichRecords(app core.App, requestInfo *core.RequestInfo, ip string, records []*core.Record, expands ...string) error {
 	err := autoResolveRecordsFlags(app, records, requestInfo)
 	if err != nil {
 		return fmt.Errorf("failed to resolve records flags: %w", err)
 	}
 
 	if len(expands) > 0 {
-		expandErrs := app.ExpandRecords(records, expands, expandFetch(app, requestInfo))
+		expandErrs := app.ExpandRecords(records, expands, expandFetch(app, requestInfo, ip))
 		if len(expandErrs) > 0 {
 			errsSlice := make([]error, 0, len(expandErrs))
 			for key, err := range expandErrs {
@@ -412,7 +412,8 @@ func defaultEnrichRecords(app core.App, requestInfo *core.RequestInfo, records [
 }
 
 // expandFetch is the records fetch function that is used to expand related records.
-func expandFetch(app core.App, originalRequestInfo *core.RequestInfo) core.ExpandFetchFunc {
+// ip is the client address for the audit entries ("" when the caller has none).
+func expandFetch(app core.App, originalRequestInfo *core.RequestInfo, ip string) core.ExpandFetchFunc {
 	// shallow clone the provided request info to set an "expand" context
 	requestInfoClone := *originalRequestInfo
 	requestInfoPtr := &requestInfoClone
@@ -458,7 +459,7 @@ func expandFetch(app core.App, originalRequestInfo *core.RequestInfo) core.Expan
 		// sealed pastoral notes: the same read entry and grant readCount as the
 		// note's own view and list routes; failing to log stops the expansion
 		if core.IsPastoralCollection(relCollection) {
-			if err := core.AuditSealedNoteReadsAs(app, requestInfoPtr.Auth, "", relCollection, records); err != nil {
+			if err := core.AuditSealedNoteReadsAs(app, requestInfoPtr.Auth, ip, relCollection, records); err != nil {
 				return nil, err
 			}
 		}
