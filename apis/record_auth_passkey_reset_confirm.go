@@ -187,8 +187,6 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	})
 }
 
-const passkeyResetTOTPRateRule = "@claviger_pkreset_totp_"
-
 // requireResetSecondFactor demands a valid TOTP or backup code when the
 // account has an active TOTP enrollment. Accounts without one are untouched.
 func requireResetSecondFactor(e *core.RequestEvent, record *core.Record, code string) error {
@@ -209,12 +207,15 @@ func requireResetSecondFactor(e *core.RequestEvent, record *core.Record, code st
 		})
 	}
 
-	if err := checkRateLimit(e, passkeyResetTOTPRateRule+record.Id, totpRateLimit); err != nil {
-		return e.TooManyRequestsError("Too many attempts, please try again later.", nil)
+	// the wrong-guess budget is per account, not per address (review 4)
+	attempt, err := reserveProofAttempt(e, "pkreset", record)
+	if err != nil {
+		return err
 	}
 
 	ok, err := verifySecondFactor(auditContextAs(e, record), e.App, t, code, true)
 	if err != nil {
+		attempt.right() // no verdict on the code: do not charge it
 		return e.InternalServerError("Failed to verify the code.", err)
 	}
 	if !ok {
@@ -222,6 +223,7 @@ func requireResetSecondFactor(e *core.RequestEvent, record *core.Record, code st
 			"totpCode": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
 		})
 	}
+	attempt.right()
 
 	return nil
 }

@@ -18,8 +18,6 @@ type webauthnRegisterBeginForm struct {
 	TOTPCode string `form:"totpCode" json:"totpCode"`
 }
 
-const webauthnEnrolProofRateRule = "@claviger_pkenrol_proof_"
-
 // enrolFreshSignInMaxAge is how recent a sign-in must be to count as proof of
 // the person at the keyboard when the account has no passkey yet.
 const enrolFreshSignInMaxAge = 5 * time.Minute
@@ -101,33 +99,43 @@ func requirePasskeyEnrolmentProof(e *core.RequestEvent, record *core.Record, has
 	totpOn := err == nil && t != nil && t.Enabled()
 
 	if needPassword {
-		if form.Password == "" || !record.ValidatePassword(form.Password) {
-			if form.Password != "" {
-				if err := checkRateLimit(e, webauthnEnrolProofRateRule+record.Id, totpRateLimit); err != nil {
-					return e.TooManyRequestsError("Too many attempts, please try again later.", nil)
-				}
-			}
-			msg := "The current password is required to add a passkey."
-			if hasCredentials {
-				msg = "The current password is required to add another passkey."
-			}
-			return e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
-				"password": validation.NewError("validation_invalid_password", msg),
-			})
+		msg := "The current password is required to add a passkey."
+		if hasCredentials {
+			msg = "The current password is required to add another passkey."
 		}
+		invalid := e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
+			"password": validation.NewError("validation_invalid_password", msg),
+		})
+
+		if form.Password == "" {
+			return invalid // nothing was guessed, so nothing is charged
+		}
+
+		// the wrong-guess budget is per account, not per address (review 4)
+		attempt, err := reserveProofAttempt(e, "pkenrol", record)
+		if err != nil {
+			return err
+		}
+		if !record.ValidatePassword(form.Password) {
+			return invalid
+		}
+		attempt.right()
 	}
 
 	if totpOn {
-		if err := checkRateLimit(e, webauthnEnrolProofRateRule+record.Id, totpRateLimit); err != nil {
-			return e.TooManyRequestsError("Too many attempts, please try again later.", nil)
-		}
 		if form.TOTPCode == "" {
 			return e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
 				"totpCode": validation.NewError("validation_required", "A TOTP or backup code is required to add a passkey."),
 			})
 		}
+
+		attempt, err := reserveProofAttempt(e, "pkenrol", record)
+		if err != nil {
+			return err
+		}
 		ok, err := verifySecondFactor(auditContext(e), e.App, t, form.TOTPCode, true)
 		if err != nil {
+			attempt.right() // no verdict on the code: do not charge it
 			return e.InternalServerError("Failed to verify the code.", err)
 		}
 		if !ok {
@@ -135,6 +143,7 @@ func requirePasskeyEnrolmentProof(e *core.RequestEvent, record *core.Record, has
 				"totpCode": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
 			})
 		}
+		attempt.right()
 	}
 
 	return nil
