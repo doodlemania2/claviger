@@ -221,7 +221,22 @@ async function registerPasskey() {
   showMsg("");
   try {
     const friendly = prompt(t("js.passkeys.namePrompt")) || "";
-    await client().register(friendly);
+    // a second passkey needs the password, and a TOTP account its code (M3):
+    // the server says which, in its own words, and we ask once for each
+    const proof = {};
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await client().register(friendly, proof);
+        break;
+      } catch (e) {
+        const data = (e && e.response && e.response.data) || {};
+        const field = data.password ? "password" : (data.totpCode ? "totpCode" : "");
+        if (!field || attempt >= 2) throw e;
+        const answer = prompt(data[field].message || field);
+        if (!answer) throw e;
+        proof[field] = answer;
+      }
+    }
     showMsg(t("js.passkeys.registered"), "ok");
     loadCredentials();
   } catch (e) {

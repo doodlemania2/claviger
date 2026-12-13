@@ -395,7 +395,8 @@ func registerPasskey(t testing.TB, env *ceremonyEnv, auth *softAuthenticator, na
 	status, body := env.do(
 		http.MethodPost,
 		"/api/collections/users/auth-with-webauthn/register-begin",
-		map[string]any{},
+		// the password is the re-authentication proof a 2nd passkey needs (M3)
+		map[string]any{"password": totpPassword},
 		ceremonyUserToken,
 	)
 	if status != http.StatusOK {

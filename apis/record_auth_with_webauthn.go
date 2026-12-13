@@ -689,6 +689,10 @@ func recordWebAuthnRegisterBegin(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to load existing credentials.", err)
 	}
 
+	if err := requirePasskeyEnrolmentProof(e, record, len(existingCreds) > 0); err != nil {
+		return err
+	}
+
 	user := &webauthnUserAdapter{
 		record:      record,
 		credentials: existingCreds,
