@@ -326,7 +326,18 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 				return err
 			}
 
+			before := OrgTagNames(txApp, fresh)
+
 			fresh.Set("tags", tags)
+
+			// nobody grants themselves pastoral standing through their role alone
+			if actor.isSelf(fresh) {
+				for _, name := range OrgTagNames(txApp, fresh) {
+					if slices.Contains(PastoralTags, name) && !slices.Contains(before, name) {
+						return orgErr(403, "You cannot give yourself the "+name+" tag.")
+					}
+				}
+			}
 		}
 
 		if err := saveOrgRecord(txApp, ctx, fresh); err != nil {
