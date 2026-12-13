@@ -37,13 +37,23 @@ func recordAuthWithPassword(e *core.RequestEvent) error {
 	// fork (#139): per-account lockout (off unless Settings.AccountLockout.MaxFailures > 0)
 	lockout := accountLockoutFor(e.App)
 	var lockoutKey string
+	var lockoutSpent *bool
 	if lockout != nil {
 		lockoutKey = accountLockoutKey(collection, form.Identity)
-		// hold the identity's slot from the check to the count (M8)
-		defer lockout.serialize(lockoutKey)()
-		if err = lockout.check(e, lockoutKey); err != nil {
+		// reserve the attempt before the hash, so a burst cannot get more
+		// than MaxFailures verdicts, and hold no lock while it runs (M8)
+		if err = lockout.reserve(e, lockoutKey); err != nil {
 			return err
 		}
+
+		// a reservation that ended without a verdict on the password is given back
+		spent := false
+		defer func() {
+			if !spent {
+				lockout.release(lockoutKey)
+			}
+		}()
+		lockoutSpent = &spent
 	}
 
 	var foundRecord *core.Record
@@ -103,13 +113,14 @@ func recordAuthWithPassword(e *core.RequestEvent) error {
 			}
 
 			if lockout != nil {
-				lockout.failed(lockoutKey)
+				*lockoutSpent = true // a wrong password keeps its slot
 			}
 
 			return e.BadRequestError("Failed to authenticate.", errors.New("invalid login credentials"))
 		}
 
 		if lockout != nil {
+			*lockoutSpent = true
 			lockout.succeeded(lockoutKey)
 		}
 

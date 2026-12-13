@@ -1,4 +1,4 @@
-import { test, expect, state, api, watch } from "../fixtures";
+import { test, expect, state, api, watch, clickRegisterPasskey } from "../fixtures";
 import type { BrowserContext, Page } from "@playwright/test";
 
 // The Data protection pages of the admin UI (#88, 88-5): the data map, data requests, legal holds,
@@ -61,7 +61,7 @@ test("A superuser registers a passkey and signs in to the admin UI", async ({ pr
     await page.locator("#pwPass").fill(state().admin.password);
     await page.locator("#btnPwLogin").click();
     await expect(page.locator("#me")).toContainText(state().admin.email);
-    await page.locator("#btnRegister").click();
+    await clickRegisterPasskey(page, state().admin.password);
     await expect.poll(async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length, { timeout: 15_000 }).toBe(1);
     await expect(page.getByText("Passkey added.")).toBeVisible();
 

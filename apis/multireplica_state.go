@@ -142,6 +142,20 @@ func (s *sharedRateLimits) hit(rule, key string, max int, windowSec int64) (allo
 	return used <= max, true
 }
 
+// refund gives one counted request back. ok is false when the database could
+// not be asked.
+func (s *sharedRateLimits) refund(rule, key string) (ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), replicaStateTimeout)
+	defer cancel()
+
+	if err := replica.RateRefund(ctx, s.bus.DB(), rateLimitRecordId(rule, key)); err != nil {
+		s.app.Logger().Warn("Shared rate limit refund failed", "error", err)
+		return false
+	}
+
+	return true
+}
+
 // blocked reports, without counting, whether the budget is spent and for how
 // long.
 func (s *sharedRateLimits) blocked(rule, key string, max int) (blocked bool, retry time.Duration, ok bool) {

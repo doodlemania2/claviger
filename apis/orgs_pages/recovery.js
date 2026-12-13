@@ -48,8 +48,19 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
   if (!window.PublicKeyCredential) return say(t("js.recovery.unsupported"));
   const base = "/api/collections/" + encodeURIComponent(collection);
   try {
-    const begin = await api(base + "/confirm-passkey-reset/begin", { body: { token: resetToken } });
-    if (!begin.ok) throw new Error("begin");
+    // an account with an authenticator app needs one of its codes here (M2);
+    // the field is optional for everyone else
+    const totpCode = root.querySelector("#totpCode").value.trim();
+    const payload = { token: resetToken };
+    if (totpCode) payload.totpCode = totpCode;
+    const begin = await api(base + "/confirm-passkey-reset/begin", { body: payload });
+    if (begin.status === 429) return say(t("js.tooMany"));
+    if (!begin.ok) {
+      // a wrong or missing code is the server's own message; keep the form so the person can retry
+      const d = begin.body && begin.body.data && begin.body.data.totpCode;
+      const m = (d && d.message) || "";
+      return say(begin.status === 400 && m ? m : t("js.recovery.enrollFailed"));
+    }
     let publicKey = begin.body.options;
     if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;
     const cred = await navigator.credentials.create({ publicKey: helpers.decodePublicKeyOptions(publicKey) });
@@ -62,6 +73,7 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
     return say(t("js.recovery.enrollFailed"));
   }
   resetToken = "";
+  root.querySelector("#totpCode").value = "";
   root.querySelector("#doneText").textContent = t("js.recovery.enrolled");
   show("done");
 });

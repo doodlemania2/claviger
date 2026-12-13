@@ -44,7 +44,7 @@ export function docsPasskeyReset(collection) {
                         # Confirm: step 1 - exchange the email token for a WebAuthn registration challenge
                         curl -X POST \\
                           -H 'Content-Type:application/json' \\
-                          -d '{ "token":"RESET_TOKEN" }' \\
+                          -d '{ "token":"RESET_TOKEN", "totpCode":"123456" }' \\
                           '${baseURL}/api/collections/${collection.name}/confirm-passkey-reset/begin'
 
                         # Confirm: step 2 - complete the WebAuthn ceremony and replace all passkeys
@@ -125,8 +125,15 @@ function confirm(collection) {
         t.p(
             { className: "txt-hint" },
             "Body: ",
-            t.code(null, "{ \"token\": \"RESET_TOKEN\" }"),
-            ". Returns ",
+            t.code(null, "{ \"token\": \"RESET_TOKEN\", \"totpCode\": \"123456\" }"),
+            ". ",
+            t.code(null, "totpCode"),
+            " is required when the account has an authenticator app (TOTP) enabled: send a current code or an unused ",
+            "backup code, otherwise the call fails with ",
+            t.code(null, "400"),
+            " and ",
+            t.code(null, "data.totpCode"),
+            ". Wrong codes are rate limited per account. Returns ",
             t.code(null, "{ options, sessionToken }"),
             " — use ",
             t.code(null, "options.publicKey"),

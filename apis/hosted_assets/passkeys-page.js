@@ -217,12 +217,75 @@ async function passwordLogin() {
   }
 }
 
+// askProof shows a small inline form for the proof a new passkey needs: the
+// current password (masked) and, for an account with an authenticator app, its
+// code. It never uses window.prompt, which would show the password in clear.
+// fields are the names the server asked for ("password", "totpCode"); message
+// is the server's own wording of what is missing or wrong. It resolves with
+// the typed values, or null when the person goes back.
+function askProof(fields, message) {
+  return new Promise((resolve) => {
+    const old = $("proofForm");
+    if (old) old.remove();
+
+    const form = document.createElement("form");
+    form.id = "proofForm";
+    const add = (node) => { form.appendChild(node); return node; };
+    const field = (id, labelText, attrs) => {
+      const label = add(document.createElement("label"));
+      label.htmlFor = id;
+      label.textContent = labelText;
+      const input = add(document.createElement("input"));
+      input.id = id;
+      input.required = true;
+      for (const [k, v] of Object.entries(attrs)) input.setAttribute(k, v);
+      return input;
+    };
+
+    const intro = add(document.createElement("p"));
+    intro.textContent = t("js.passkeys.proofIntro");
+    const msg = add(document.createElement("div"));
+    msg.className = "msg err";
+    msg.setAttribute("role", "alert");
+    msg.textContent = message || "";
+
+    const inputs = {};
+    if (fields.includes("password")) {
+      inputs.password = field("proofPassword", t("js.passwordLabel"), { type: "password", autocomplete: "current-password" });
+    }
+    if (fields.includes("totpCode")) {
+      inputs.totpCode = field("proofTotp", t("js.totpLabel"), { type: "text", inputmode: "numeric", autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false" });
+    }
+
+    const go = add(document.createElement("button"));
+    go.type = "submit";
+    go.textContent = t("js.passkeys.proofSubmit");
+    const back = add(document.createElement("button"));
+    back.type = "button";
+    back.className = "secondary";
+    back.textContent = t("js.passkeys.proofBack");
+
+    const done = (value) => { form.remove(); resolve(value); };
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const out = {};
+      for (const [k, input] of Object.entries(inputs)) out[k] = input.value.trim();
+      done(out);
+    });
+    back.addEventListener("click", () => done(null));
+
+    $("btnRegister").after(form);
+    Object.values(inputs)[0].focus();
+  });
+}
+
 async function registerPasskey() {
   showMsg("");
   try {
     const friendly = prompt(t("js.passkeys.namePrompt")) || "";
-    // a second passkey needs the password, and a TOTP account its code (M3):
-    // the server says which, in its own words, and we ask once for each
+    // a passkey needs proof beyond the session (M3): the password unless you just
+    // signed in, and the code of an authenticator app. The server says which, in
+    // its own words, and the person types it in a masked form.
     const proof = {};
     for (let attempt = 0; ; attempt++) {
       try {
@@ -230,11 +293,15 @@ async function registerPasskey() {
         break;
       } catch (e) {
         const data = (e && e.response && e.response.data) || {};
-        const field = data.password ? "password" : (data.totpCode ? "totpCode" : "");
-        if (!field || attempt >= 2) throw e;
-        const answer = prompt(data[field].message || field);
+        if (data.passkey && data.passkey.code === "passkey_step_up_required" && attempt < 3) {
+          await client().stepUp(); // an account with no usable password proves itself with a passkey
+          continue;
+        }
+        const fields = ["password", "totpCode"].filter((f) => data[f]);
+        if (!fields.length || attempt >= 3) throw e;
+        const answer = await askProof(fields, data[fields[0]].message || e.message);
         if (!answer) throw e;
-        proof[field] = answer;
+        Object.assign(proof, answer);
       }
     }
     showMsg(t("js.passkeys.registered"), "ok");

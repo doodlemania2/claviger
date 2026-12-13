@@ -197,6 +197,18 @@ func RateHit(ctx context.Context, db *sql.DB, id, rule string, windowSec int64) 
 	return used, expires, err
 }
 
+// RateRefund gives one request of the id back (a reservation that turned out
+// not to be spent). It never goes below zero and does nothing for an id with no
+// live window.
+func RateRefund(ctx context.Context, db *sql.DB, id string) error {
+	_, err := db.ExecContext(ctx,
+		"UPDATE "+TableRateLimits+" SET used = used - 1 WHERE id = $1 AND expires > $2 AND used > 0",
+		id, time.Now().Unix(),
+	)
+
+	return err
+}
+
 // RatePeek returns the live counter of the id without counting a request
 // (zero when there is none or it expired).
 func RatePeek(ctx context.Context, db *sql.DB, id string) (used int, expires int64, err error) {

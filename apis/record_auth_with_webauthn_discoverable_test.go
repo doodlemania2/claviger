@@ -216,7 +216,7 @@ func TestWebAuthnRegistrationResidentKeyOnlyWhenDiscoverable(t *testing.T) {
 	t.Parallel()
 
 	residentKey := func(env *ceremonyEnv) any {
-		status, body := env.do(http.MethodPost, "/api/collections/users/auth-with-webauthn/register-begin", map[string]any{}, ceremonyUserToken)
+		status, body := env.do(http.MethodPost, "/api/collections/users/auth-with-webauthn/register-begin", map[string]any{"password": totpPassword}, ceremonyUserToken)
 		if status != http.StatusOK {
 			t.Fatalf("register-begin: %d %v", status, body)
 		}

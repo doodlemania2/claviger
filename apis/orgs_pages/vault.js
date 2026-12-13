@@ -142,23 +142,85 @@ function prfProblem(e) {
   else say(t("js.vault.prfFailed", { error: (e && e.message) || "" }));
 }
 
+// askProof shows a small inline form for the proof a new passkey needs: the
+// current password (masked) and, for an account with an authenticator app, its
+// code. It never uses window.prompt, which would show the password in clear.
+// fields are the names the server asked for; message is the server's own
+// wording. It resolves with the typed values, or null when the person goes back.
+function askProof(fields, message) {
+  return new Promise((resolve) => {
+    const old = $("proofForm");
+    if (old) old.remove();
+
+    const inputs = {};
+    const rows = [];
+    if (fields.includes("password")) {
+      inputs.password = el("input", { id: "proofPassword", type: "password", autocomplete: "current-password", required: true });
+      rows.push(el("label", { for: "proofPassword" }, t("js.passwordLabel"), inputs.password));
+    }
+    if (fields.includes("totpCode")) {
+      inputs.totpCode = el("input", { id: "proofTotp", type: "text", inputmode: "numeric", autocomplete: "one-time-code", autocapitalize: "off", spellcheck: "false", required: true });
+      rows.push(el("label", { for: "proofTotp" }, t("js.totpLabel"), inputs.totpCode));
+    }
+
+    const done = (value) => { form.remove(); resolve(value); };
+    const form = el("form", {
+      id: "proofForm",
+      class: "stack",
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const out = {};
+        for (const [k, input] of Object.entries(inputs)) out[k] = input.value.trim();
+        done(out);
+      },
+    },
+    el("p", null, t("js.passkeys.proofIntro")),
+    el("p", { class: "msg err", role: "alert" }, message || ""),
+    rows,
+    el("button", { type: "submit" }, t("js.passkeys.proofSubmit")),
+    el("button", { type: "button", class: "secondary", onclick: () => done(null) }, t("js.passkeys.proofBack")));
+
+    $("vstatus").after(form);
+    Object.values(inputs)[0].focus();
+  });
+}
+
 // registerPrfPasskey makes a new passkey with the PRF extension asked for at
 // creation (hardware keys need that), through the same routes as the passkeys
 // page. It returns the new credential id.
 async function registerPrfPasskey() {
   const client = passkeyClient();
-  const beginOnce = () => client._fetch(client._path() + "/register-begin", { method: "POST" });
+  const beginOnce = (proof) => client._fetch(client._path() + "/register-begin", { method: "POST", body: JSON.stringify(proof) });
+  // adding a passkey needs proof beyond the session (TDP-1047 M3): a fresh passkey,
+  // or the password and the code of an authenticator app. A person who has a
+  // passkey is asked for it first (one tap); otherwise, or when that fails, the
+  // password and code are typed into a masked form.
+  const proof = {};
+  let triedStepUp = false;
   let begin;
-  try {
-    begin = await beginOnce();
-  } catch (e) {
-    // adding a passkey needs proof beyond the session (TDP-1047 M3): the password or a
-    // TOTP code, or a fresh passkey. The vault already has the passkey step-up prompt,
-    // and a fresh passkey satisfies every case, so run it once and ask again.
-    const data = (e && e.response && e.response.data) || {};
-    if (!data.password && !data.totpCode) throw e;
-    await client.stepUp();
-    begin = await beginOnce();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      begin = await beginOnce(proof);
+      break;
+    } catch (e) {
+      const data = (e && e.response && e.response.data) || {};
+      const stepUp = data.passkey && data.passkey.code === "passkey_step_up_required";
+      const fields = ["password", "totpCode"].filter((f) => data[f]);
+      if ((!stepUp && !fields.length) || attempt >= 4) throw e;
+      if (!triedStepUp && (stepUp || (state.status.credentialIds || []).length)) {
+        triedStepUp = true;
+        try {
+          await client.stepUp();
+          continue;
+        } catch (e2) {
+          if (stepUp) throw e2; // nothing else can prove this account
+        }
+      }
+      if (!fields.length) throw e;
+      const answer = await askProof(fields, data[fields[0]].message || e.message);
+      if (!answer) throw Object.assign(new Error("declined"), { name: "NotAllowedError" });
+      Object.assign(proof, answer);
+    }
   }
   let publicKey = begin.options || begin.publicKey || begin;
   if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;

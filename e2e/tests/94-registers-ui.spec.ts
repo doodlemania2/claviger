@@ -1,4 +1,4 @@
-import { test, expect, state, api } from "../fixtures";
+import { test, expect, state, api, clickRegisterPasskey } from "../fixtures";
 import type { BrowserContext, Page } from "@playwright/test";
 
 // The screens of the permanent registers (#87, 87-5): the hosted page where registrars finalize
@@ -64,7 +64,7 @@ async function registrarPage(newGuardedPage: (ctx?: BrowserContext) => Promise<P
     await page.locator("#pwPass").fill(who.password);
     await page.locator("#btnPwLogin").click();
     await expect(page.locator("#me")).toContainText(who.email);
-    await page.locator("#btnRegister").click();
+    await clickRegisterPasskey(page, who.password);
     await expect.poll(async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length, { timeout: 15_000 }).toBe(1);
     await expect(page.getByText("Passkey added.")).toBeVisible();
     return page;
