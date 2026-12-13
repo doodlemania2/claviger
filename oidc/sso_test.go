@@ -2,7 +2,9 @@ package oidc_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -423,23 +425,68 @@ func TestSSOEndSession(t *testing.T) {
 	}
 }
 
-func TestSSOEndSessionWithoutHintEndsTheBrowsersSession(t *testing.T) {
+// bareLogout runs a logout with no id_token_hint the way a browser does: it
+// loads the confirmation page, then submits its form. It returns the
+// confirmed response.
+func bareLogout(t *testing.T, b *browser) *httptest.ResponseRecorder {
+	t.Helper()
+
+	page := b.do("GET", "/oidc/end_session", nil, nil)
+	if page.Code != http.StatusOK {
+		t.Fatalf("confirmation page: %d %s", page.Code, page.Body.String())
+	}
+
+	m := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.Body.String())
+	if m == nil {
+		t.Fatalf("no csrf field in the confirmation page: %s", page.Body.String())
+	}
+
+	return b.do("POST", "/oidc/end_session", map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		strings.NewReader(url.Values{"csrf": {m[1]}}.Encode()))
+}
+
+// L6: a logout without an id_token_hint is a logout CSRF target. A bare GET only
+// asks for confirmation; the sessions end when the confirmation form is posted.
+func TestSSOEndSessionWithoutHintNeedsConfirmation(t *testing.T) {
 	e := newEnv(t)
 	a, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
 
 	b := e.browser()
 	tok := e.mustExchange(a, "", b.login(a, authOpts{}))
 
-	rec := b.do("GET", "/oidc/end_session", nil, nil)
-	if rec.Code >= 500 {
-		t.Fatalf("end_session without hint: %d", rec.Code)
+	// a cross-site GET navigation carries the Lax cookie: nothing may end
+	page := b.do("GET", "/oidc/end_session", nil, nil)
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/oidc/end_session"`) {
+		t.Fatalf("expected the confirmation page, got %d %s", page.Code, page.Body.String())
+	}
+	if out := b.authorizeSilently(a, authOpts{}); out.kind == "login" {
+		t.Fatal("a bare GET must not end the session")
+	}
+	if ssoRowCount(t, e) == 0 {
+		t.Fatal("a bare GET must not drop the single sign-on rows")
 	}
 
+	// a POST without the confirmation proof (no Strict cookie, wrong token) does nothing either
+	other := e.browser()
+	other.cookies[ssoCookie] = b.cookies[ssoCookie]
+	rec := other.do("POST", "/oidc/end_session", map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		strings.NewReader(url.Values{"csrf": {"forged"}}.Encode()))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("forged POST: expected the page again, got %d", rec.Code)
+	}
+	if status, _ := e.refresh(a, "", tok["refresh_token"].(string)); status != 200 {
+		t.Fatal("a forged POST revoked the tokens")
+	}
+
+	// the confirmed form ends everything
+	tok2 := e.mustExchange(a, "", b.login(a, authOpts{}))
+	if rec := bareLogout(t, b); rec.Code >= 500 {
+		t.Fatalf("confirmed logout: %d", rec.Code)
+	}
 	if out := b.authorizeSilently(a, authOpts{}); out.kind != "login" {
 		t.Fatalf("the session must have ended, got %s", out.kind)
 	}
-
-	if status, _ := e.refresh(a, "", tok["refresh_token"].(string)); status == 200 {
+	if status, _ := e.refresh(a, "", tok2["refresh_token"].(string)); status == 200 {
 		t.Fatal("the Claviger session behind the cookie must be revoked too")
 	}
 }
