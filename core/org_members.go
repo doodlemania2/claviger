@@ -176,6 +176,41 @@ func requireLiveOrg(org *Record, actor *OrgActor) error {
 	return nil
 }
 
+// OrgMemberAddedNotice is what OrgMemberAddedNotifier sends: the person an
+// owner or admin added by hand, and who did it.
+type OrgMemberAddedNotice struct {
+	Org    *Record
+	Person *Record
+	// AddedBy is the display name or email of whoever added the person ("" when unknown).
+	AddedBy string
+}
+
+// OrgMemberAddedNotifier emails the person a notice that an org added them. The
+// mails package sets it (core cannot import it); nil means no email is sent. A
+// failure is logged, never returned: the membership exists either way.
+var OrgMemberAddedNotifier func(app App, n *OrgMemberAddedNotice) error
+
+// notifyOrgMemberAdded tells a person that an owner or admin added them by hand
+// (security review 4): without it a patient admin could add a stranger and wait
+// out the recovery delay unseen. Memberships the person made themself (an
+// accepted invitation) and SCIM or SSO ones are not announced.
+func notifyOrgMemberAdded(app App, actor *OrgActor, org, user *Record) {
+	if OrgMemberAddedNotifier == nil || actor.System || (actor.Record != nil && actor.Record.Id == user.Id) {
+		return
+	}
+
+	by := ""
+	if actor.Record != nil {
+		if by = actor.Record.GetString("name"); by == "" {
+			by = actor.Record.Email()
+		}
+	}
+
+	if err := OrgMemberAddedNotifier(app, &OrgMemberAddedNotice{Org: org, Person: user, AddedBy: by}); err != nil {
+		app.Logger().Warn("failed to send the org member added notice", "org", org.Id, "error", err)
+	}
+}
+
 // AddOrgMember adds an existing user to the org.
 //
 // Guards: the actor must be an owner or admin (or a superuser) and cannot
@@ -264,6 +299,10 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 	})
 	if txErr != nil {
 		return nil, txErr
+	}
+
+	if in.Source == OrgSourceManual {
+		notifyOrgMemberAdded(app, actor, org, user)
 	}
 
 	return member, nil
