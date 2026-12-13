@@ -107,12 +107,16 @@ func requirePasskeyEnrolmentProof(e *core.RequestEvent, record *core.Record, has
 
 	if needPassword {
 		msg := "The current password is required to add a passkey."
+		errs := validation.Errors{}
 		if hasCredentials {
-			msg = "The current password is required to add another passkey."
+			// the password may not exist (accounts made by SSO, a code or SCIM
+			// get a random one): a passkey is the other way in, and the
+			// hosted page tries it first
+			msg = "The current password is required to add another passkey, or sign in again with a passkey."
+			errs["passkey"] = validation.NewError(StepUpRequiredCode, "A recent passkey verification is required.")
 		}
-		invalid := e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
-			"password": validation.NewError("validation_invalid_password", msg),
-		})
+		errs["password"] = validation.NewError("validation_invalid_password", msg)
+		invalid := e.BadRequestError("An error occurred while validating the submitted data.", errs)
 
 		if form.Password == "" {
 			return invalid // nothing was guessed, so nothing is charged

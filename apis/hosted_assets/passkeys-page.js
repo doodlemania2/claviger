@@ -287,15 +287,24 @@ async function registerPasskey() {
     // signed in, and the code of an authenticator app. The server says which, in
     // its own words, and the person types it in a masked form.
     const proof = {};
+    let stepUpFailed = false;
     for (let attempt = 0; ; attempt++) {
       try {
         await client().register(friendly, proof);
         break;
       } catch (e) {
         const data = (e && e.response && e.response.data) || {};
-        if (data.passkey && data.passkey.code === "passkey_step_up_required" && attempt < 3) {
-          await client().stepUp(); // an account with no usable password proves itself with a passkey
-          continue;
+        if (data.passkey && data.passkey.code === "passkey_step_up_required" && attempt < 3 && !stepUpFailed) {
+          // an account that has a passkey proves itself with one first: it may have
+          // no password at all (SSO, code or SCIM accounts). The password form stays
+          // the fallback when the server also offers it.
+          try {
+            await client().stepUp();
+            continue;
+          } catch (stepErr) {
+            if (!data.password) throw stepErr;
+            stepUpFailed = true;
+          }
         }
         const fields = ["password", "totpCode"].filter((f) => data[f]);
         if (!fields.length || attempt >= 3) throw e;
