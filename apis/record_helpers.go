@@ -455,6 +455,14 @@ func expandFetch(app core.App, originalRequestInfo *core.RequestInfo) core.Expan
 			return nil, err
 		}
 
+		// sealed pastoral notes: the same read entry and grant readCount as the
+		// note's own view and list routes; failing to log stops the expansion
+		if core.IsPastoralCollection(relCollection) {
+			if err := core.AuditSealedNoteReadsAs(app, requestInfoPtr.Auth, "", relCollection, records); err != nil {
+				return nil, err
+			}
+		}
+
 		enrichErr := triggerRecordEnrichHooks(app, requestInfoPtr, records, func() error {
 			if err := autoResolveRecordsFlags(app, records, requestInfoPtr); err != nil {
 				// non-critical error
