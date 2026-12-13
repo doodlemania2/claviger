@@ -278,7 +278,7 @@ const RecoveryManualMembershipMinAge = 14 * 24 * time.Hour
 // by SCIM onto an account SCIM did not create, which needs no consent from the
 // person) less than RecoveryManualMembershipMinAge ago.
 func recentManualMembership(m *Record) bool {
-	if m == nil || time.Since(m.GetDateTime("created").Time()) >= RecoveryManualMembershipMinAge {
+	if m == nil || time.Since(membershipStanding(m)) >= RecoveryManualMembershipMinAge {
 		return false
 	}
 
@@ -297,7 +297,21 @@ func recentManualMembership(m *Record) bool {
 // predate the field and are not delayed.
 func recentMembership(m *Record) bool {
 	return m != nil && m.GetString("source") != "" &&
-		time.Since(m.GetDateTime("created").Time()) < RecoveryManualMembershipMinAge
+		time.Since(membershipStanding(m)) < RecoveryManualMembershipMinAge
+}
+
+// membershipStanding is when the membership started to count: the later of its
+// creation and the last time it turned active from another status. A member
+// added as suspended and activated much later has no standing from the days
+// it spent suspended (security review 2, H1).
+func membershipStanding(m *Record) time.Time {
+	t := m.GetDateTime("created").Time()
+
+	if a := m.GetDateTime("activeSince").Time(); a.After(t) {
+		return a
+	}
+
+	return t
 }
 
 func recoveryTarget(app App, org *Record, userId string) (*Record, error) {

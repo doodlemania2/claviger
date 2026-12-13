@@ -434,7 +434,8 @@ func RemoveOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 		return orgErr(404, "Member not found.")
 	}
 
-	if actor.isSelf(member) && actor.Role != "" {
+	if actor.isSelf(member) && (actor.Role != "" || member.GetString("status") == OrgStatusSuspended) {
+		// a suspended member sees no org route but may still leave
 		return deleteOrgRecord(app, ctx, member)
 	}
 
