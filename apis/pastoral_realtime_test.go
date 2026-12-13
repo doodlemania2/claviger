@@ -15,10 +15,12 @@ import (
 func TestPastoralRealtimeSealedNoteNeverReachesANonAuthor(t *testing.T) {
 	env := newPastoralEnv(t)
 
-	super, err := env.app.FindAuthRecordByEmail(core.CollectionNameSuperusers, "test@example.com")
-	if err != nil {
-		t.Skipf("no fixture superuser: %v", err)
+	supers, err := env.app.FindAllRecords(core.CollectionNameSuperusers)
+	if err != nil || len(supers) == 0 {
+		t.Fatalf("the fixture has no superuser, so this test would prove nothing: %v", err)
 	}
+
+	super := supers[0]
 
 	author, err := env.app.FindRecordById("users", orgUserID("dave"))
 	orgMust(t, err)

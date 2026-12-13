@@ -176,6 +176,41 @@ func requireLiveOrg(org *Record, actor *OrgActor) error {
 	return nil
 }
 
+// OrgMemberAddedNotice is what OrgMemberAddedNotifier sends: the person an
+// owner or admin added by hand, and who did it.
+type OrgMemberAddedNotice struct {
+	Org    *Record
+	Person *Record
+	// AddedBy is the display name or email of whoever added the person ("" when unknown).
+	AddedBy string
+}
+
+// OrgMemberAddedNotifier emails the person a notice that an org added them. The
+// mails package sets it (core cannot import it); nil means no email is sent. A
+// failure is logged, never returned: the membership exists either way.
+var OrgMemberAddedNotifier func(app App, n *OrgMemberAddedNotice) error
+
+// notifyOrgMemberAdded tells a person that an owner or admin added them by hand
+// (security review 4): without it a patient admin could add a stranger and wait
+// out the recovery delay unseen. Memberships the person made themself (an
+// accepted invitation) and SCIM or SSO ones are not announced.
+func notifyOrgMemberAdded(app App, actor *OrgActor, org, user *Record) {
+	if OrgMemberAddedNotifier == nil || actor.System || (actor.Record != nil && actor.Record.Id == user.Id) {
+		return
+	}
+
+	by := ""
+	if actor.Record != nil {
+		if by = actor.Record.GetString("name"); by == "" {
+			by = actor.Record.Email()
+		}
+	}
+
+	if err := OrgMemberAddedNotifier(app, &OrgMemberAddedNotice{Org: org, Person: user, AddedBy: by}); err != nil {
+		app.Logger().Warn("failed to send the org member added notice", "org", org.Id, "error", err)
+	}
+}
+
 // AddOrgMember adds an existing user to the org.
 //
 // Guards: the actor must be an owner or admin (or a superuser) and cannot
@@ -235,6 +270,15 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 			return err
 		}
 
+		// pastoral tags on a hand-made membership follow the same policy as
+		// UpdateOrgMember; the system actor (invitation accept) carries tags the
+		// inviter already set, see the report on invitations
+		if !actor.System {
+			if err := checkPastoralTagGrant(actor, user, in.Tags, nil); err != nil {
+				return err
+			}
+		}
+
 		member = NewRecord(col)
 		member.Set("org", org.Id)
 		member.Set("user", user.Id)
@@ -255,6 +299,10 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 	})
 	if txErr != nil {
 		return nil, txErr
+	}
+
+	if in.Source == OrgSourceManual {
+		notifyOrgMemberAdded(app, actor, org, user)
 	}
 
 	return member, nil
@@ -330,13 +378,8 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 
 			fresh.Set("tags", tags)
 
-			// nobody grants themselves pastoral standing through their role alone
-			if actor.isSelf(fresh) {
-				for _, name := range OrgTagNames(txApp, fresh) {
-					if slices.Contains(PastoralTags, name) && !slices.Contains(before, name) {
-						return orgErr(403, "You cannot give yourself the "+name+" tag.")
-					}
-				}
+			if err := checkPastoralTagGrant(actor, fresh, OrgTagNames(txApp, fresh), before); err != nil {
+				return err
 			}
 		}
 
@@ -353,6 +396,33 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 	}
 
 	return member, nil
+}
+
+// checkPastoralTagGrant refuses the grant of a pastoral tag (PastoralTags) that
+// a membership did not carry before. Policy: clergy, care-team and moderator
+// are granted only by a superuser or by an org owner and never to the owner's
+// own membership; breakglass only by a superuser. An admin, the system actor
+// (SCIM, invitation) and a member acting on themself cannot grant any of them,
+// so no one person can control two accounts that read pastoral notes. Removing
+// a tag is not restricted.
+func checkPastoralTagGrant(actor *OrgActor, member *Record, names, before []string) error {
+	for _, name := range names {
+		if !slices.Contains(PastoralTags, name) || slices.Contains(before, name) {
+			continue
+		}
+
+		switch {
+		case actor.Superuser:
+		case name == PastoralTagBreakGlass:
+			return orgErr(403, "Only a superuser can grant the "+name+" tag.")
+		case actor.System || actor.Role != OrgRoleOwner:
+			return orgErr(403, "Only an organization owner can grant the "+name+" tag.")
+		case actor.isSelf(member):
+			return orgErr(403, "You cannot give yourself the "+name+" tag.")
+		}
+	}
+
+	return nil
 }
 
 // RemoveOrgMember removes a membership. Any member may remove themselves

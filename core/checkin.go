@@ -251,10 +251,15 @@ func UpgradePickupAuthRules(app App) (int, error) {
 	oldRule, newRule := pickupWriteRule("org"), pickupWriteRule("household.org")
 	changed := 0
 
-	for _, r := range []**string{&col.CreateRule, &col.UpdateRule, &col.DeleteRule} {
-		if *r != nil && **r == oldRule {
+	for name, r := range map[string]**string{"createRule": &col.CreateRule, "updateRule": &col.UpdateRule, "deleteRule": &col.DeleteRule} {
+		switch {
+		case *r != nil && **r == oldRule:
 			*r = types.Pointer(newRule)
 			changed++
+		case *r != nil && **r != newRule:
+			// somebody edited it: not ours to rewrite, but the old hole may remain
+			app.Logger().Warn("pickup authorization rule is not the legacy text and was left alone; check that it judges the admin against household.org",
+				"collection", col.Name, "rule", name)
 		}
 	}
 

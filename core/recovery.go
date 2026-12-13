@@ -266,15 +266,37 @@ func (r *RecoveryIssued) DisplayCode() string { return FormatRecoveryCode(r.Code
 // admin created by hand (source "manual") must be before staff can vouch for
 // its holder or confirm a second-person request. It stops one admin from
 // adding a stranger to the org and recovering the account in the same breath.
-// Memberships from an accepted invitation, SSO or SCIM, and rows that predate
-// the source field, are not delayed. A fixed constant: it is a security floor,
+// A SCIM membership that only linked an existing account (scimCreated false) is
+// imposed the same way. Memberships from an accepted invitation, SSO or SCIM
+// that created the account, and rows that predate the source field, are not
+// delayed as recovery targets; as confirmers every fresh membership is. A fixed constant: it is a security floor,
 // not a tuning knob.
 const RecoveryManualMembershipMinAge = 14 * 24 * time.Hour
 
-// recentManualMembership reports whether the membership was added by hand less
-// than RecoveryManualMembershipMinAge ago.
+// recentManualMembership reports whether the membership gives its holder no
+// standing yet as a recovery target: it was imposed (added by hand, or linked
+// by SCIM onto an account SCIM did not create, which needs no consent from the
+// person) less than RecoveryManualMembershipMinAge ago.
 func recentManualMembership(m *Record) bool {
-	return m != nil && m.GetString("source") == OrgSourceManual &&
+	if m == nil || time.Since(m.GetDateTime("created").Time()) >= RecoveryManualMembershipMinAge {
+		return false
+	}
+
+	switch m.GetString("source") {
+	case OrgSourceManual:
+		return true
+	case OrgSourceSCIM:
+		return !m.GetBool("scimCreated")
+	}
+
+	return false
+}
+
+// recentMembership reports whether the membership is younger than
+// RecoveryManualMembershipMinAge whatever its source. Rows with no source
+// predate the field and are not delayed.
+func recentMembership(m *Record) bool {
+	return m != nil && m.GetString("source") != "" &&
 		time.Since(m.GetDateTime("created").Time()) < RecoveryManualMembershipMinAge
 }
 
@@ -525,9 +547,10 @@ func ConfirmRecovery(app App, ctx context.Context, actor *OrgActor, org *Record,
 		return nil, orgErr(403, "You cannot confirm a recovery code for yourself.")
 	}
 
-	// the second person must not be someone just added by hand
-	if !actor.Superuser && recentManualMembership(ActiveOrgMember(app, org, actor.Record.Id)) {
-		return nil, orgErr(403, "A membership added by hand needs two weeks of standing before it can confirm.")
+	// the second person must not be a fresh membership, whatever its source:
+	// an invitation or a SCIM link is as cheap for an attacker as a manual add
+	if !actor.Superuser && recentMembership(ActiveOrgMember(app, org, actor.Record.Id)) {
+		return nil, orgErr(403, "A new membership needs two weeks of standing before it can confirm.")
 	}
 
 	target, err := recoveryTarget(app, org, rec.GetString("user"))
