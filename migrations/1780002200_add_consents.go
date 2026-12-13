@@ -95,7 +95,7 @@ func init() {
 
 		// read rules: a person reads their own rows; purposes are readable
 		// when active and offered to everyone. The routes serve everything else.
-		own := `@request.auth.id != "" && subject = @request.auth.id`
+		own := core.ConsentOwnRule
 		consents.ListRule = types.Pointer(own)
 		consents.ViewRule = consents.ListRule
 		events.ListRule = types.Pointer(own)
