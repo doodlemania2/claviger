@@ -26,7 +26,7 @@ func TestPasskeySignInSetsACRAndAMRAndSurvivesRefresh(t *testing.T) {
 	b := e.browser()
 
 	// register the passkey
-	status, begin := b.json("POST", "/api/collections/users/auth-with-webauthn/register-begin", map[string]any{}, map[string]string{"Authorization": userToken})
+	status, begin := b.json("POST", "/api/collections/users/auth-with-webauthn/register-begin", map[string]any{"password": testPass}, map[string]string{"Authorization": userToken})
 	if status != 200 {
 		t.Fatalf("register-begin: %d %v", status, begin)
 	}
