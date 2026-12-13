@@ -574,6 +574,11 @@ func dataExportSubjectFilter(app App, col *Collection, paths []string, subject *
 		default:
 			if p == "email" {
 				email := subject.Email()
+				// an address nobody proved is not an identity (security audit L3)
+				if !subject.Verified() {
+					problems = append(problems, "the subject's email address is not verified")
+					continue
+				}
 				if email == "" {
 					problems = append(problems, "the subject has no email address")
 					continue
