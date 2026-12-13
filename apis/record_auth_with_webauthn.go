@@ -22,6 +22,8 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/mails"
+	"github.com/doodlemania2/claviger/tools/routine"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -817,6 +819,15 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 	if err := e.App.WithContext(auditContext(e)).Save(wcRecord); err != nil {
 		return e.InternalServerError("Failed to save WebAuthn credential.", err)
 	}
+
+	// tell the owner (a passkey skips TOTP, so an unexpected one must be noticed);
+	// a mail failure never fails the registration
+	app, name := e.App, wcRecord.Name()
+	routine.FireAndForget(func() {
+		if err := mails.SendPasskeyAddedNotice(app, record, name); err != nil {
+			app.Logger().Warn("Failed to send the new passkey notice", "error", err)
+		}
+	})
 
 	return e.JSON(http.StatusCreated, map[string]any{
 		"id":   wcRecord.Id,

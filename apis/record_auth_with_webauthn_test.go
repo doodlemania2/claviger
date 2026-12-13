@@ -64,6 +64,8 @@ func TestRecordWebAuthnRegisterBegin(t *testing.T) {
 			Name:   "valid auth token with enabled webauthn",
 			Method: http.MethodPost,
 			URL:    "/api/collections/users/auth-with-webauthn/register-begin",
+			// the first passkey needs the password unless the session is a fresh sign-in (review 2)
+			Body: strings.NewReader(`{"password":"1234567890"}`),
 			Headers: map[string]string{
 				"Authorization": "eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjRxMXhsY2xtZmxva3UzMyIsInR5cGUiOiJhdXRoIiwiY29sbGVjdGlvbklkIjoiX3BiX3VzZXJzX2F1dGhfIiwiZXhwIjoyNTI0NjA0NDYxLCJyZWZyZXNoYWJsZSI6dHJ1ZX0.ZT3F0Z3iM-xbGgSG3LEKiEzHrPHr8t8IuHLZGGNuxLo",
 			},

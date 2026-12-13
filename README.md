@@ -174,6 +174,15 @@ DELETE /api/collections/{collection}/auth-with-webauthn/credentials/{credentialI
 DELETE /api/collections/{collection}/auth-with-webauthn/credentials-by-record/{recordId}
 ```
 
+`register-begin` needs more than the bearer token, so a stolen session cannot plant a passkey
+(a passkey skips an enrolled TOTP). Send the current `password` (not needed for a first
+passkey within 5 minutes of signing in), and `totpCode` (a code or a backup code) when the
+account has TOTP; a passkey verification of the last 5 minutes needs neither. An account
+that cannot use a password (a passkey-only or OTP-only collection) must have signed in within
+5 minutes (403, "sign in again"), and a second passkey needs the passkey step-up. The
+owner is emailed whenever a passkey is added. Passkey reset (`confirm-passkey-reset/begin`)
+likewise takes `totpCode` for an account with TOTP.
+
 Set `WEBAUTHN_RP_ID` and `WEBAUTHN_RP_ORIGINS` to scope passkeys to a parent domain while
 the server runs on a subdomain; otherwise they follow the app URL.
 
