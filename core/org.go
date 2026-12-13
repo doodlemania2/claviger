@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/tools/hook"
+	"github.com/doodlemania2/claviger/tools/types"
 )
 
 // Fork-local (Claviger #79a): organizations, memberships and roles.
@@ -293,6 +294,13 @@ func (app *BaseApp) registerOrgHooks() {
 				if err := guardLastOwner(e.App, e.App.Context(), orig); err != nil {
 					return err
 				}
+			}
+
+			// recovery standing counts from the last time the membership turned
+			// active (security review 2, H1)
+			if orig.GetString("status") != OrgStatusActive && e.Record.GetString("status") == OrgStatusActive &&
+				e.Record.Collection().Fields.GetByName("activeSince") != nil {
+				e.Record.Set("activeSince", types.NowDateTime())
 			}
 
 			return e.Next()

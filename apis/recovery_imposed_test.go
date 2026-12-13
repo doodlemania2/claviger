@@ -145,3 +145,68 @@ func TestRecoveryFreshAdminCannotConfirm(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// Security review 2 (H1): the delay runs from the moment the membership became
+// ACTIVE, not from its creation. A membership added as suspended, aged, then
+// activated is as imposed as a fresh one.
+func TestRecoveryDelayRunsFromActivationNotCreation(t *testing.T) {
+	t.Parallel()
+
+	env := newRecoveryEnv(t)
+	old := types.NowDateTime().Add(-(core.RecoveryManualMembershipMinAge + time.Hour))
+
+	status, body := env.do(http.MethodPost, "/api/orgs/"+orgP1+"/members",
+		map[string]any{"user": "erin@orgs.test", "status": "suspended"}, env.plain("bob"))
+	if status != http.StatusOK {
+		t.Fatalf("add suspended: %d %v", status, body)
+	}
+
+	m, err := core.FindOrgMember(env.app, orgP1, orgUserID("erin"))
+	orgMust(t, err)
+
+	if _, err := env.app.DB().Update(core.CollectionNameOrgMembers, dbx.Params{"created": old.String()}, dbx.HashExp{"id": m.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	status, body = env.do(http.MethodPatch, "/api/orgs/"+orgP1+"/members/"+m.Id, map[string]any{"status": "active"}, env.plain("bob"))
+	if status != http.StatusOK {
+		t.Fatalf("activate: %d %v", status, body)
+	}
+
+	status, body = env.issue(env.fresh("bob"), "erin", "known_by_sight", nil)
+	if status != http.StatusNotFound || body["message"] != "Member not found." {
+		t.Fatalf("a just-activated old membership must be refused, got %d %v", status, body)
+	}
+
+	// the window runs from activation
+	if _, err := env.app.DB().Update(core.CollectionNameOrgMembers, dbx.Params{"activeSince": old.String()}, dbx.HashExp{"id": m.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body = env.issue(env.fresh("bob"), "erin", "known_by_sight", nil); status != http.StatusCreated {
+		t.Fatalf("after the window from activation it should qualify: %d %v", status, body)
+	}
+}
+
+// Security review 2 (H1): a suspended member gets a 404 on every org route but
+// may still remove their own membership.
+func TestSuspendedMemberCanLeaveButNothingElse(t *testing.T) {
+	t.Parallel()
+
+	env := newRecoveryEnv(t)
+
+	m, err := core.FindOrgMember(env.app, orgP1, orgUserID("sam"))
+	orgMust(t, err)
+
+	if status, _ := env.do(http.MethodGet, "/api/orgs/"+orgP1+"/members", nil, env.plain("sam")); status != http.StatusNotFound {
+		t.Fatalf("suspended member must not list members: %d", status)
+	}
+
+	if status, body := env.do(http.MethodDelete, "/api/orgs/"+orgP1+"/members/"+m.Id, nil, env.plain("sam")); status != http.StatusNoContent {
+		t.Fatalf("a suspended member should be able to leave: %d %v", status, body)
+	}
+
+	if _, err := core.FindOrgMember(env.app, orgP1, orgUserID("sam")); err == nil {
+		t.Fatal("membership still exists")
+	}
+}

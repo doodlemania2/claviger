@@ -14,14 +14,15 @@ import (
 // client address (checkRateLimit's key), because an attacker with many
 // addresses would otherwise get a budget per address against a 6-digit code.
 // A second budget per client address, across accounts, stops one address
-// spraying many accounts.
+// spraying many accounts. It is a flood guard, not the guess limit: every
+// account behind one shared address (a NAT) draws on it, so it is generous.
 //
 // A slot is reserved before the value is checked, so a burst cannot overshoot,
 // and given back when the value was right: honest use spends nothing. An empty
 // or missing value never reaches here (the caller answers "required").
 const (
 	proofWrongPerAccount = 5
-	proofWrongPerAddress = 20
+	proofWrongPerAddress = 100
 	proofWindow          = 180 * time.Second
 
 	proofStoreKeyPrefix = "__clvProofAttempts__"
@@ -44,7 +45,6 @@ func proofLimitsFor(app core.App, flow string) *proofLimits {
 	defer pl.mu.Unlock()
 
 	if pl.perRecord == nil {
-		// the names carry "totp" and "password" so that several replicas share the counters
 		pl.perRecord = NewFixedWindowLimiter(app, "proof:totp:password:"+flow+":account", proofWrongPerAccount, proofWindow)
 		pl.perIP = NewFixedWindowLimiter(app, "proof:totp:password:"+flow+":address", proofWrongPerAddress, proofWindow)
 	}

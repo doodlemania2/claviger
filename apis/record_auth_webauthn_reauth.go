@@ -25,7 +25,9 @@ const enrolFreshSignInMaxAge = 5 * time.Minute
 // signInAge returns how long ago the session behind the request's token was
 // created, that is when the person last signed in (a token refresh keeps the
 // session, so it does not make an old sign-in fresh). ok is false for a token
-// with no session behind it (an API key, a token issued before sessions).
+// with no session behind it (an API key, a token issued before sessions) and
+// for a session that was not made by a real sign-in: one that auth-refresh
+// started for a session-less token, or whose method is unknown.
 func signInAge(e *core.RequestEvent) (age time.Duration, ok bool) {
 	sid := SessionIdFromRequest(e)
 	if sid == "" {
@@ -33,11 +35,16 @@ func signInAge(e *core.RequestEvent) (age time.Duration, ok bool) {
 	}
 
 	var sess struct {
-		Created types.DateTime `db:"created"`
+		Created    types.DateTime `db:"created"`
+		AuthMethod string         `db:"authMethod"`
 	}
 	if err := e.App.ConcurrentDB().NewQuery(
-		"SELECT [[created]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
+		"SELECT [[created]], [[authMethod]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
 	).Bind(dbx.Params{"sid": sid}).One(&sess); err != nil {
+		return 0, false
+	}
+
+	if sess.AuthMethod == core.SessionAuthMethodRefresh || sess.AuthMethod == core.SessionAuthMethodOther || sess.AuthMethod == "" {
 		return 0, false
 	}
 
@@ -100,12 +107,16 @@ func requirePasskeyEnrolmentProof(e *core.RequestEvent, record *core.Record, has
 
 	if needPassword {
 		msg := "The current password is required to add a passkey."
+		errs := validation.Errors{}
 		if hasCredentials {
-			msg = "The current password is required to add another passkey."
+			// the password may not exist (accounts made by SSO, a code or SCIM
+			// get a random one): a passkey is the other way in, and the
+			// hosted page tries it first
+			msg = "The current password is required to add another passkey, or sign in again with a passkey."
+			errs["passkey"] = validation.NewError(StepUpRequiredCode, "A recent passkey verification is required.")
 		}
-		invalid := e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
-			"password": validation.NewError("validation_invalid_password", msg),
-		})
+		errs["password"] = validation.NewError("validation_invalid_password", msg)
+		invalid := e.BadRequestError("An error occurred while validating the submitted data.", errs)
 
 		if form.Password == "" {
 			return invalid // nothing was guessed, so nothing is charged

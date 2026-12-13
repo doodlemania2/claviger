@@ -270,18 +270,19 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 			return err
 		}
 
+		member = NewRecord(col)
+		member.Set("org", org.Id)
+		member.Set("user", user.Id)
+
 		// pastoral tags on a hand-made membership follow the same policy as
 		// UpdateOrgMember; the system actor (invitation accept) carries tags the
 		// inviter already set, see the report on invitations
 		if !actor.System {
-			if err := checkPastoralTagGrant(actor, user, in.Tags, nil); err != nil {
+			if err := checkPastoralTagGrant(actor, member, in.Tags, nil); err != nil {
 				return err
 			}
 		}
 
-		member = NewRecord(col)
-		member.Set("org", org.Id)
-		member.Set("user", user.Id)
 		member.Set("role", in.Role)
 		member.Set("status", in.Status)
 		member.Set("source", in.Source)
@@ -401,10 +402,11 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 // checkPastoralTagGrant refuses the grant of a pastoral tag (PastoralTags) that
 // a membership did not carry before. Policy: clergy, care-team and moderator
 // are granted only by a superuser or by an org owner and never to the owner's
-// own membership; breakglass only by a superuser. An admin, the system actor
-// (SCIM, invitation) and a member acting on themself cannot grant any of them,
-// so no one person can control two accounts that read pastoral notes. Removing
-// a tag is not restricted.
+// own membership; breakglass only by a superuser. An admin and the system actor
+// (SCIM) cannot grant any of them, so the admin and SCIM routes no longer mint
+// pastoral readers. It does not stop an owner from tagging or inviting a second
+// account of their own (the owner is trusted with the grant); the same check
+// runs when an invitation is created. Removing a tag is not restricted.
 func checkPastoralTagGrant(actor *OrgActor, member *Record, names, before []string) error {
 	for _, name := range names {
 		if !slices.Contains(PastoralTags, name) || slices.Contains(before, name) {
@@ -434,7 +436,8 @@ func RemoveOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 		return orgErr(404, "Member not found.")
 	}
 
-	if actor.isSelf(member) && actor.Role != "" {
+	if actor.isSelf(member) && (actor.Role != "" || member.GetString("status") == OrgStatusSuspended) {
+		// a suspended member sees no org route but may still leave
 		return deleteOrgRecord(app, ctx, member)
 	}
 
