@@ -108,7 +108,6 @@ func AuditSealedNoteReadsAs(app App, auth *Record, ip string, col *Collection, r
 		return nil
 	}
 
-
 	var (
 		ids, orgIds, grantIds []string
 		reader                string
