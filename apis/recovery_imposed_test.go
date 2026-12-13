@@ -98,40 +98,49 @@ func TestRecoveryAllowsScimCreatedMembership(t *testing.T) {
 	}
 }
 
-// A freshly added manual admin cannot be the second person for an elevated
-// target; an invitation-sourced one can.
-func TestRecoveryFreshManualAdminCannotConfirm(t *testing.T) {
+// A freshly added admin cannot be the second person for an elevated target,
+// whatever the source of the membership (manual add, invitation, SCIM link).
+func TestRecoveryFreshAdminCannotConfirm(t *testing.T) {
 	t.Parallel()
 
-	env := newRecoveryEnv(t)
+	for _, source := range []string{core.OrgSourceManual, core.OrgSourceInvitation, core.OrgSourceSCIM} {
+		t.Run(source, func(t *testing.T) {
+			t.Parallel()
 
-	status, body := env.do(http.MethodPost, "/api/orgs/"+orgP1+"/members", map[string]any{"user": "erin@orgs.test", "role": "admin"}, env.plain("bob"))
-	if status != http.StatusOK {
-		t.Fatalf("add: %d %v", status, body)
-	}
+			env := newRecoveryEnv(t)
 
-	status, body = env.issue(env.fresh("carol"), "alice", "id_checked", nil)
-	if status != http.StatusCreated || body["pending"] != true {
-		t.Fatalf("issue: %d %v", status, body)
-	}
+			status, body := env.do(http.MethodPost, "/api/orgs/"+orgP1+"/members", map[string]any{"user": "erin@orgs.test", "role": "admin"}, env.plain("bob"))
+			if status != http.StatusOK {
+				t.Fatalf("add: %d %v", status, body)
+			}
 
-	id := body["id"].(string)
-	confirmURL := "/api/orgs/" + orgP1 + "/recovery/" + id + "/confirm"
+			m, err := core.FindOrgMember(env.app, orgP1, orgUserID("erin"))
+			orgMust(t, err)
 
-	status, body = env.do(http.MethodPost, confirmURL, nil, env.fresh("erin"))
-	if status != http.StatusForbidden {
-		t.Fatalf("a just-added manual admin confirmed: %d %v", status, body)
-	}
+			if _, err := env.app.DB().Update(core.CollectionNameOrgMembers, dbx.Params{"source": source}, dbx.HashExp{"id": m.Id}).Execute(); err != nil {
+				t.Fatal(err)
+			}
 
-	m, err := core.FindOrgMember(env.app, orgP1, orgUserID("erin"))
-	orgMust(t, err)
+			status, body = env.issue(env.fresh("carol"), "alice", "id_checked", nil)
+			if status != http.StatusCreated || body["pending"] != true {
+				t.Fatalf("issue: %d %v", status, body)
+			}
 
-	if _, err := env.app.DB().Update(core.CollectionNameOrgMembers, dbx.Params{"source": core.OrgSourceInvitation}, dbx.HashExp{"id": m.Id}).Execute(); err != nil {
-		t.Fatal(err)
-	}
+			confirmURL := "/api/orgs/" + orgP1 + "/recovery/" + body["id"].(string) + "/confirm"
 
-	if status, body = env.do(http.MethodPost, confirmURL, nil, env.fresh("erin")); status != http.StatusOK {
-		t.Fatalf("an invited admin should confirm: %d %v", status, body)
+			if status, body = env.do(http.MethodPost, confirmURL, nil, env.fresh("erin")); status != http.StatusForbidden {
+				t.Fatalf("a just-added %s admin confirmed: %d %v", source, status, body)
+			}
+
+			old := types.NowDateTime().Add(-(core.RecoveryManualMembershipMinAge + time.Hour))
+			if _, err := env.app.DB().Update(core.CollectionNameOrgMembers, dbx.Params{"created": old.String()}, dbx.HashExp{"id": m.Id}).Execute(); err != nil {
+				t.Fatal(err)
+			}
+
+			if status, body = env.do(http.MethodPost, confirmURL, nil, env.fresh("erin")); status != http.StatusOK {
+				t.Fatalf("an aged %s admin should confirm: %d %v", source, status, body)
+			}
+		})
 	}
 }
 

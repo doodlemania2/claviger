@@ -549,7 +549,7 @@ func ConfirmRecovery(app App, ctx context.Context, actor *OrgActor, org *Record,
 
 	// the second person must not be a fresh membership, whatever its source:
 	// an invitation or a SCIM link is as cheap for an attacker as a manual add
-	if !actor.Superuser && recentManualMembership(ActiveOrgMember(app, org, actor.Record.Id)) {
+	if !actor.Superuser && recentMembership(ActiveOrgMember(app, org, actor.Record.Id)) {
 		return nil, orgErr(403, "A new membership needs two weeks of standing before it can confirm.")
 	}
 
