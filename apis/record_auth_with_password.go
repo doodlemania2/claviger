@@ -39,6 +39,8 @@ func recordAuthWithPassword(e *core.RequestEvent) error {
 	var lockoutKey string
 	if lockout != nil {
 		lockoutKey = accountLockoutKey(collection, form.Identity)
+		// hold the identity's slot from the check to the count (M8)
+		defer lockout.serialize(lockoutKey)()
 		if err = lockout.check(e, lockoutKey); err != nil {
 			return err
 		}

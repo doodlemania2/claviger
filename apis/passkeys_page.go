@@ -284,8 +284,13 @@ export class PasskeysClient {
     return res;
   }
 
-  async register(name) {
-    const begin = await this._fetch(this._path() + "/register-begin", { method: "POST" });
+  // proof is the optional re-authentication a second passkey, or any passkey on
+  // a TOTP-enrolled account, needs: { password, totpCode }.
+  async register(name, proof) {
+    const begin = await this._fetch(this._path() + "/register-begin", {
+      method: "POST",
+      body: JSON.stringify(proof || {}),
+    });
     let publicKey = begin.options || begin.publicKey || begin;
     if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;
     publicKey = decodePublicKeyOptions(publicKey);
@@ -370,7 +375,7 @@ export function withPasskeys(pb) {
     };
 
     service.stepUpPasskey   = function ()    { return client().stepUp(); };
-    service.registerPasskey = function (name) { return client().register(name); };
+    service.registerPasskey = function (name, proof) { return client().register(name, proof); };
     service.listPasskeys    = function ()    { return client().list(); };
     service.renamePasskey   = function (id, n) { return client().rename(id, n); };
     service.deletePasskey   = function (id)  { return client().remove(id); };

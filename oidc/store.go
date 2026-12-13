@@ -36,6 +36,7 @@ type ctxKey int
 const (
 	ctxKeyAlg ctxKey = iota
 	ctxKeySSO
+	ctxKeyLogoutConfirmed
 )
 
 func withAlg(ctx context.Context, alg string) context.Context {
@@ -840,7 +841,12 @@ func (s *Store) TerminateSessionFromRequest(ctx context.Context, req *op.EndSess
 		hintSid = req.IDTokenHintClaims.SessionID
 	}
 
-	if hintSid == "" {
+	// L6: a request with no id_token_hint is a cross-site GET away from signing
+	// the browser out everywhere, so it only ends sessions after the user posted
+	// the confirmation form (see endSessionGate)
+	confirmed, _ := ctx.Value(ctxKeyLogoutConfirmed).(bool)
+
+	if hintSid == "" && (hinted || confirmed) {
 		// nothing says which account is leaving: every account of the browser
 		// signs out
 		for _, value := range ssoValues(ssoFromContext(ctx)) {
