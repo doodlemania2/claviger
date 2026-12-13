@@ -70,3 +70,10 @@ func OrgsAssetNamesForTest() []string {
 
 	return names
 }
+
+// ProofAddressAllowForTest spends one wrong-guess slot of the address for the flow.
+func ProofAddressAllowForTest(app core.App, flow, ip string) bool {
+	ok, _ := proofLimitsFor(app, flow).perIP.Allow(ip)
+
+	return ok
+}
