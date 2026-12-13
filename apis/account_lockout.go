@@ -69,6 +69,28 @@ func accountLockoutKey(collection *core.Collection, identity string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// lockoutStripes serialise the check, the password verdict and the count of one
+// identity (M8). Without them every request in a burst reads the counter before
+// the first failure is written, so the budget is not a limit. Requests of
+// different identities only share a stripe by hash collision, which costs a
+// short wait, never a wrong answer; once the budget is spent the rest of a burst
+// is refused at once, so the queue behind a stripe is at most MaxFailures long.
+const lockoutStripeCount = 256
+
+var lockoutStripes [lockoutStripeCount]sync.Mutex
+
+// serialize locks the identity's stripe and returns its unlock.
+func (al *accountLockout) serialize(key string) func() {
+	var h uint32 = 2166136261 // FNV-1a
+	for i := 0; i < len(key); i++ {
+		h = (h ^ uint32(key[i])) * 16777619
+	}
+	m := &lockoutStripes[h%lockoutStripeCount]
+	m.Lock()
+
+	return m.Unlock
+}
+
 // check refuses a locked identity. It consumes nothing.
 func (al *accountLockout) check(e *core.RequestEvent, key string) error {
 	if blocked, wait := al.limiter.Blocked(key); blocked {
