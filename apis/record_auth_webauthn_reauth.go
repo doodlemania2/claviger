@@ -25,7 +25,9 @@ const enrolFreshSignInMaxAge = 5 * time.Minute
 // signInAge returns how long ago the session behind the request's token was
 // created, that is when the person last signed in (a token refresh keeps the
 // session, so it does not make an old sign-in fresh). ok is false for a token
-// with no session behind it (an API key, a token issued before sessions).
+// with no session behind it (an API key, a token issued before sessions) and
+// for a session that was not made by a real sign-in: one that auth-refresh
+// started for a session-less token, or whose method is unknown.
 func signInAge(e *core.RequestEvent) (age time.Duration, ok bool) {
 	sid := SessionIdFromRequest(e)
 	if sid == "" {
@@ -33,11 +35,16 @@ func signInAge(e *core.RequestEvent) (age time.Duration, ok bool) {
 	}
 
 	var sess struct {
-		Created types.DateTime `db:"created"`
+		Created    types.DateTime `db:"created"`
+		AuthMethod string         `db:"authMethod"`
 	}
 	if err := e.App.ConcurrentDB().NewQuery(
-		"SELECT [[created]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
+		"SELECT [[created]], [[authMethod]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
 	).Bind(dbx.Params{"sid": sid}).One(&sess); err != nil {
+		return 0, false
+	}
+
+	if sess.AuthMethod == core.SessionAuthMethodRefresh || sess.AuthMethod == core.SessionAuthMethodOther || sess.AuthMethod == "" {
 		return 0, false
 	}
 
