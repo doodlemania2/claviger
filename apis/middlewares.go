@@ -336,8 +336,13 @@ func securityHeaders() *hook.Handler[*core.RequestEvent] {
 			// audit L9: lock down WebAuthn ceremony origin to first-party only
 			e.Response.Header().Set("Permissions-Policy", "publickey-credentials-get=(self), publickey-credentials-create=(self)")
 
-			// @todo consider a default HSTS?
+			// HSTS (TDP-1047 item 6): only on requests that arrived over HTTPS (direct TLS or a
+			// proxy that says so), 180 days, no includeSubDomains and no preload so a deployment
+			// sharing its parent domain with plain-HTTP hosts is not locked out.
 			// (see also https://webkit.org/blog/8146/protecting-against-hsts-abuse/)
+			if e.Request.TLS != nil || strings.EqualFold(e.Request.Header.Get("X-Forwarded-Proto"), "https") {
+				e.Response.Header().Set("Strict-Transport-Security", "max-age=15552000")
+			}
 
 			return e.Next()
 		},
