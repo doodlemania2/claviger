@@ -39,6 +39,12 @@ const (
 	CollectionNameConsents        = "_consents"
 	CollectionNameConsentEvents   = "_consentEvents"
 
+	// ConsentOwnRule is the list/view rule of _consents and _consentEvents: a
+	// person reads the rows whose subject is their own user. The subject is an
+	// untyped text id (a user or a household member), and a client may choose the
+	// id of an account it creates, so the type must be part of the rule.
+	ConsentOwnRule = `@request.auth.id != "" && subjectType = "user" && subject = @request.auth.id`
+
 	ConsentSubjectMember = "member"
 	ConsentSubjectUser   = "user"
 
