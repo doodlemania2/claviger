@@ -1,4 +1,4 @@
-import { test, expect, state, api, watch } from "../fixtures";
+import { test, expect, state, api, watch, clickRegisterPasskey } from "../fixtures";
 import { authorizeUrl, pkce } from "../oidc";
 import { createServer, type Server } from "node:http";
 import type { BrowserContext, CDPSession, Page } from "@playwright/test";
@@ -73,7 +73,7 @@ test("Passkeys page: register a passkey after a password sign-in, then sign in w
     await page.locator("#btnPwLogin").click();
     await expect(page.locator("#me")).toContainText(user.email);
 
-    await page.locator("#btnRegister").click();
+    await clickRegisterPasskey(page, user.password);
     await expect.poll(async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length, { timeout: 15_000 }).toBe(1);
     // the authenticator holds one discoverable credential and the server one record
     const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
@@ -135,7 +135,7 @@ test("Passkeys page: a discoverable credential signs in without typing an identi
     await page.locator("#pwPass").fill(user.password);
     await page.locator("#btnPwLogin").click();
     await expect(page.locator("#me")).toContainText(user.email);
-    await page.locator("#btnRegister").click();
+    await clickRegisterPasskey(page, user.password);
     await expect.poll(async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length).toBeGreaterThan(0);
     await page.locator("#linkLogout").click();
 
@@ -158,7 +158,7 @@ test("Passkeys page: sign-in autofill signs in by itself after a sign-out", asyn
     await page.locator("#pwPass").fill(user.password);
     await page.locator("#btnPwLogin").click();
     await expect(page.locator("#me")).toContainText(user.email);
-    await page.locator("#btnRegister").click();
+    await clickRegisterPasskey(page, user.password);
     await expect.poll(async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length).toBeGreaterThan(0);
 
     // no click: the conditional request the page starts is answered by the authenticator

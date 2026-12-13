@@ -69,6 +69,8 @@ export function watch(page: Page, problems: Problems) {
     page.addInitScript(CSP_HOOK);
     page.on("console", (m) => {
         if (m.type() === "error") {
+            // the 400 that asks for the password (or code) before a passkey is added is the page's normal step
+            if (/status of 400.*\/auth-with-webauthn\/register-begin/.test(`${m.text()} @ ${m.location().url}`)) return;
             problems.list.push(`console.error: ${m.text()} @ ${m.location().url}`);
         }
         // Chromium reports CSP blocks as console messages too
@@ -145,4 +147,31 @@ export async function signInAdmin(page: Page) {
 /** Accepts the admin UI's confirmation popup. */
 export async function confirmYes(page: Page) {
     await page.locator(".modal.popup.manual").getByRole("button", { name: "Yes" }).click();
+}
+
+/**
+ * Presses "Add a passkey" on /passkeys. A passkey needs proof beyond the session: right after a
+ * password sign-in the first one does not, but a further one asks to confirm the password (and the
+ * code of an authenticator app) in a small masked form. This fills it when it appears.
+ */
+export async function clickRegisterPasskey(page: Page, password: string, totpCode?: string) {
+    await page.locator("#btnRegister").click();
+    for (let round = 0; round < 3; round++) {
+        const form = page.locator("#proofForm");
+        const added = page.getByText("Passkey added.");
+        await expect(form.or(added)).toBeVisible({ timeout: 15_000 });
+        if (await added.isVisible()) return;
+        const pw = form.locator("#proofPassword");
+        if (await pw.count()) {
+            await expect(pw).toHaveAttribute("type", "password"); // masked, never window.prompt
+            await expect(pw).toHaveAttribute("autocomplete", "current-password");
+            await pw.fill(password);
+        }
+        const code = form.locator("#proofTotp");
+        if (await code.count()) {
+            await expect(code).toHaveAttribute("autocomplete", "one-time-code");
+            await code.fill(totpCode ?? "");
+        }
+        await form.getByRole("button", { name: "Continue" }).click();
+    }
 }
