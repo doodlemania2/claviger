@@ -173,6 +173,33 @@ func TestHouseholdRecordRules(t *testing.T) {
 	})
 }
 
+// M4 (security audit 2026-12-13): the records API must not hand the birth
+// date, allergies and medical notes of a person to other household members.
+func TestHouseholdMemberHealthFieldsRecordsAPI(t *testing.T) {
+	hhKEK(t)
+
+	list := "/api/collections/" + core.CollectionNameHouseholdMembers + "/records"
+	kid := list + "/" + hhKidA
+	birth := `"birthDate":"` + hhYears(9)
+
+	runOrgCases(t, []orgCase{
+		{name: "a non-guardian member views another row without health fields", who: "frank", url: kid, status: 200,
+			has: []string{`"name":"Kid A"`}, hasNot: []string{"peanuts", birth}, factory: hhFactory},
+		{name: "a non-guardian member lists the household without the others' health fields", who: "frank", url: list, status: 200,
+			has: []string{`"id":"` + hhKidA + `"`}, hasNot: []string{birth}, factory: hhFactory},
+		{name: "the person sees the own row in full", who: "frank", url: list + "/" + hhFrnk, status: 200,
+			has: []string{"peanuts", `"birthDate":"` + hhYears(20)}, factory: hhFactory},
+		{name: "a guardian sees the child in full", who: "erin", url: kid, status: 200,
+			has: []string{"peanuts", birth}, factory: hhFactory},
+		{name: "staff sees the child in full", who: "bob", url: kid, status: 200,
+			has: []string{"peanuts", birth}, factory: hhFactory},
+		{name: "a registrar sees the child in full", who: "carol", url: kid, status: 200,
+			has: []string{"peanuts", birth}, factory: hhFactory},
+		{name: "a superuser sees the child in full", who: "super", url: kid, status: 200,
+			has: []string{"peanuts", birth}, factory: hhFactory},
+	})
+}
+
 func TestHouseholdsCreate(t *testing.T) {
 	hhKEK(t)
 
