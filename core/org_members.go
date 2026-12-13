@@ -81,6 +81,9 @@ type OrgMemberInput struct {
 	Source string
 	// ExternalId is the identity provider's key for the user (SCIM, #79c).
 	ExternalId string
+	// SCIMCreated marks that SCIM created the account itself (not linked an
+	// existing one); only then may SCIM rewrite its email and name.
+	SCIMCreated bool
 }
 
 // OrgMemberPatch describes a change of a membership (nil = unchanged).
@@ -244,6 +247,10 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 			member.Set("externalId", in.ExternalId)
 		}
 
+		if in.SCIMCreated && col.Fields.GetByName("scimCreated") != nil {
+			member.Set("scimCreated", true)
+		}
+
 		return saveOrgRecord(txApp, ctx, member)
 	})
 	if txErr != nil {
@@ -319,7 +326,18 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 				return err
 			}
 
+			before := OrgTagNames(txApp, fresh)
+
 			fresh.Set("tags", tags)
+
+			// nobody grants themselves pastoral standing through their role alone
+			if actor.isSelf(fresh) {
+				for _, name := range OrgTagNames(txApp, fresh) {
+					if slices.Contains(PastoralTags, name) && !slices.Contains(before, name) {
+						return orgErr(403, "You cannot give yourself the "+name+" tag.")
+					}
+				}
+			}
 		}
 
 		if err := saveOrgRecord(txApp, ctx, fresh); err != nil {

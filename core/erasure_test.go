@@ -264,6 +264,8 @@ func TestErasureAdultAcrossTheDataMap(t *testing.T) {
 
 	ned.Set("name", "Ned Person")
 	ned.Set("username", "nedperson")
+	// the email path of the data map needs a verified address (security audit L3)
+	ned.SetVerified(true)
 	mustSave(t, app, ned)
 	w.seedPerson(t, ned)
 

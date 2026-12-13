@@ -183,7 +183,7 @@ func dataExportFieldsFor(col *Collection, entry dataMapRow) ([]string, dataExpor
 // redactInvitation drops the invited address from invitations the subject
 // sent to somebody else (that address is another person's data).
 func redactInvitation(c *dataExportCtx, rec *Record, row map[string]any) {
-	own := strings.EqualFold(rec.GetString("email"), c.subject.Email()) ||
+	own := (c.subject.Verified() && strings.EqualFold(rec.GetString("email"), c.subject.Email())) ||
 		rec.GetString("acceptedBy") == c.subject.Id
 	if !own {
 		delete(row, "email")

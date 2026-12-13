@@ -262,6 +262,22 @@ type RecoveryIssued struct {
 // DisplayCode is the code as two groups of five.
 func (r *RecoveryIssued) DisplayCode() string { return FormatRecoveryCode(r.Code) }
 
+// RecoveryManualMembershipMinAge is how old a membership that an owner or
+// admin created by hand (source "manual") must be before staff can vouch for
+// its holder or confirm a second-person request. It stops one admin from
+// adding a stranger to the org and recovering the account in the same breath.
+// Memberships from an accepted invitation, SSO or SCIM, and rows that predate
+// the source field, are not delayed. A fixed constant: it is a security floor,
+// not a tuning knob.
+const RecoveryManualMembershipMinAge = 14 * 24 * time.Hour
+
+// recentManualMembership reports whether the membership was added by hand less
+// than RecoveryManualMembershipMinAge ago.
+func recentManualMembership(m *Record) bool {
+	return m != nil && m.GetString("source") == OrgSourceManual &&
+		time.Since(m.GetDateTime("created").Time()) < RecoveryManualMembershipMinAge
+}
+
 func recoveryTarget(app App, org *Record, userId string) (*Record, error) {
 	notFound := orgErr(404, "Member not found.")
 
@@ -271,7 +287,12 @@ func recoveryTarget(app App, org *Record, userId string) (*Record, error) {
 	}
 
 	user, err := app.FindRecordById(col, userId)
-	if err != nil || ActiveOrgMember(app, org, user.Id) == nil {
+	if err != nil {
+		return nil, notFound
+	}
+
+	// an imposed membership is no standing: see RecoveryManualMembershipMinAge
+	if m := ActiveOrgMember(app, org, user.Id); m == nil || recentManualMembership(m) {
 		return nil, notFound
 	}
 
@@ -502,6 +523,11 @@ func ConfirmRecovery(app App, ctx context.Context, actor *OrgActor, org *Record,
 
 	if rec.GetString("user") == actor.Record.Id {
 		return nil, orgErr(403, "You cannot confirm a recovery code for yourself.")
+	}
+
+	// the second person must not be someone just added by hand
+	if !actor.Superuser && recentManualMembership(ActiveOrgMember(app, org, actor.Record.Id)) {
+		return nil, orgErr(403, "A membership added by hand needs two weeks of standing before it can confirm.")
 	}
 
 	target, err := recoveryTarget(app, org, rec.GetString("user"))

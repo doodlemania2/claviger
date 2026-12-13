@@ -18,7 +18,7 @@ Hidden system collections:
 | `_orgRoles` | free-form labels (`org`, `name`, `description`), the targets of `_orgMembers.tags` |
 | `_orgClosure` | derived ancestor/descendant pairs of the org tree (#84), see [Hierarchy](#hierarchy). Holds no personal data |
 | `_invitations` | email invitations (`org`, `email`, `role`, `tags`, `invitedBy`, `tokenHash`, `expires`, `status`, ...), see [Invitations](#invitations) |
-| `_scimTokens`, `_scimGroups` | SCIM tokens and groups (79c), see [`docs/scim.md`](scim.md). `_orgMembers` also carries `externalId` |
+| `_scimTokens`, `_scimGroups` | SCIM tokens and groups (79c), see [`docs/scim.md`](scim.md). `_orgMembers` also carries `externalId` (hidden from the records API) and `scimCreated` (hidden; set when SCIM created the account itself). Through the records API, viewers and members see active `_orgMembers` rows only; owners and admins also see suspended ones |
 
 - **Roles** are fixed and ranked: `owner` > `admin` > `member` > `viewer`. `viewer` has no special meaning to the engine; the rule presets simply leave viewers out of write rules.
 - **Status** is `active` or `suspended`. A suspended member loses all access that goes through the rules, immediately.

@@ -641,6 +641,14 @@ func realtimeBroadcastRecord(app core.App, action string, record *core.Record, d
 							continue
 						}
 
+						// fork-local (security audit L1): a sealed pastoral note goes to its
+						// author only, judged on the record itself, before any fields
+						// option or topic spelling can hide the flag
+						if core.IsPastoralCollection(collection) && record.GetBool("sealed") &&
+							(clientAuth == nil || record.GetString("author") != clientAuth.Id) {
+							continue
+						}
+
 						// create a clean record copy without expand and unknown fields because we don't know yet
 						// which exact fields the client subscription requested or has permissions to access
 						cleanRecord := record.Fresh()

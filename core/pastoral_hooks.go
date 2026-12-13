@@ -93,22 +93,34 @@ func (app *BaseApp) registerPastoralHooks() {
 // auditSealedNoteReads writes the entry for the sealed notes among recs that
 // someone other than the author is reading, and counts the reads on the grants.
 func auditSealedNoteReads(app App, re *RequestEvent, col *Collection, recs []*Record) error {
-	if re == nil || !IsPastoralCollection(col) || !auditAvailable(app) {
+	if re == nil {
 		return nil
 	}
+
+	return AuditSealedNoteReadsAs(app, re.Auth, re.RealIP(), col, recs)
+}
+
+// AuditSealedNoteReadsAs is auditSealedNoteReads for a reader that is not a
+// request event: the ?expand= fetch only has the request info (security audit
+// M9). reader may be nil (anonymous); ip may be empty.
+func AuditSealedNoteReadsAs(app App, auth *Record, ip string, col *Collection, recs []*Record) error {
+	if !IsPastoralCollection(col) || !auditAvailable(app) {
+		return nil
+	}
+
 
 	var (
 		ids, orgIds, grantIds []string
 		reader                string
 	)
 
-	if re.Auth != nil {
-		reader = re.Auth.Id
+	if auth != nil {
+		reader = auth.Id
 	}
 
 	now := time.Now().UTC()
 	perGrant := map[string]int{}
-	superuser := re.Auth != nil && re.Auth.IsSuperuser()
+	superuser := auth != nil && auth.IsSuperuser()
 
 	for _, r := range recs {
 		if r == nil || !r.GetBool("sealed") || (reader != "" && r.GetString("author") == reader) {
@@ -140,7 +152,7 @@ func auditSealedNoteReads(app App, re *RequestEvent, col *Collection, recs []*Re
 
 	meta := sealedReadMeta(col.Name, recs, ids, orgIds, grantIds, superuser)
 
-	ctx := WithAuditContext(context.Background(), NewAuditActorFromRecord(re.Auth), re.RealIP())
+	ctx := WithAuditContext(context.Background(), NewAuditActorFromRecord(auth), ip)
 
 	entry := &AuditEntry{
 		Action:         AuditActionRead,

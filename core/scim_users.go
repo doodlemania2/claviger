@@ -124,7 +124,9 @@ func scimSystemActor() *OrgActor { return &OrgActor{System: true} }
 // SCIMOwnsAccount reports whether this org's SCIM created the account and no
 // other org uses it.
 func SCIMOwnsAccount(app App, member, user *Record) bool {
-	if member.GetString("source") != OrgSourceSCIM {
+	// source "scim" alone is not proof: SCIM also stamps it on a pre-existing
+	// account it only linked. scimCreated is set only when SCIM made the account.
+	if member.GetString("source") != OrgSourceSCIM || !member.GetBool("scimCreated") {
 		return false
 	}
 
@@ -250,6 +252,8 @@ func SCIMCreateUser(app App, ctx context.Context, org *Record, a SCIMUserAttrs) 
 
 		member, mErr = AddOrgMember(txApp, ctx, scimSystemActor(), org, OrgMemberInput{
 			User: user.Id, Role: settings.DefaultRole, Status: status, Source: OrgSourceSCIM, ExternalId: externalId,
+			// only the branch that made the account may later rewrite it
+			SCIMCreated: existing == nil,
 		})
 
 		return mErr

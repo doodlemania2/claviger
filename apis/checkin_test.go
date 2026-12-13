@@ -985,13 +985,37 @@ func TestCheckinRecordRules(t *testing.T) {
 		{name: "a guardian does not read the log", who: "erin", method: http.MethodGet, url: lit("/api/collections/" + core.CheckinLogCollection + "/records"), status: 200, has: []string{`"totalItems":0`}},
 		{name: "plain staff do not read the flags", who: "carol", method: http.MethodGet, url: lit("/api/collections/" + core.CheckinFlagsCollection + "/records"), status: 200, has: []string{`"totalItems":0`}},
 		{name: "a guardian approves a pickup person for their own child", who: "erin", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 200, noCheckin: true,
-			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidA + `","name":"Aunt May","relationship":"aunt","approvedBy":"` + hhErin + `","status":"active","org":"` + orgP2 + `"}`),
+			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidA + `","name":"Aunt May","relationship":"aunt","approvedBy":"` + hhErin + `","status":"active"}`),
 			post: func(t testing.TB, f *ckFix) {
 				rows, _ := f.app.FindAllRecords(core.PickupAuthCollection)
 				if len(rows) != 1 || rows[0].GetString("org") != orgP1 {
 					t.Fatalf("the org of a pickup authorization is the household's, got %d rows", len(rows))
 				}
 			}},
+		// audit M1: a submitted org that is not the household's used to be silently rewritten
+		{name: "a submitted org other than the household's is refused", who: "erin", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 400, noCheckin: true,
+			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidA + `","name":"Aunt May","status":"active","org":"` + orgP2 + `"}`),
+			post: func(t testing.TB, f *ckFix) {
+				if rows, _ := f.app.FindAllRecords(core.PickupAuthCollection); len(rows) != 0 {
+					t.Fatalf("a refused request left %d rows", len(rows))
+				}
+			}},
+		{name: "an owner of another org cannot put themselves on the pickup list", who: "carol", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 400, noCheckin: true,
+			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidA + `","name":"Carol","status":"active","user":"` + orgUserID("carol") + `","org":"` + orgP2 + `"}`),
+			post: func(t testing.TB, f *ckFix) {
+				if rows, _ := f.app.FindAllRecords(core.PickupAuthCollection); len(rows) != 0 {
+					t.Fatalf("a foreign admin left %d pickup rows", len(rows))
+				}
+			}},
+		{name: "even without a submitted org", who: "carol", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 400, noCheckin: true,
+			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidA + `","name":"Carol","status":"active","user":"` + orgUserID("carol") + `"}`),
+			post: func(t testing.TB, f *ckFix) {
+				if rows, _ := f.app.FindAllRecords(core.PickupAuthCollection); len(rows) != 0 {
+					t.Fatalf("a foreign admin left %d pickup rows", len(rows))
+				}
+			}},
+		{name: "an admin of the household's org still can", who: "bob", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 200, noCheckin: true,
+			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidA + `","name":"Aunt May","status":"active","org":"` + orgP1 + `"}`)},
 		{name: "not for a child of another household", who: "erin", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 400, noCheckin: true,
 			body: lit(`{"household":"` + hhH1 + `","child":"` + hhKidB + `","name":"Aunt May","status":"active"}`)},
 		{name: "not by an adult who is not a guardian", who: "frank", url: lit("/api/collections/" + core.PickupAuthCollection + "/records"), status: 400, noCheckin: true,

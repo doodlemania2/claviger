@@ -20,7 +20,7 @@ Staff never see or set a password. The code is never sent by message.
 - Members who carry the tag `greeter` in that org. Create the tag in the org page, then add it to the people you trust. A viewer cannot be staff.
 - Superusers.
 
-The person must be an active member of the org. Nobody can issue a code for themselves.
+The person must be an active member of the org. A membership that an owner or admin added by hand (source `manual`) counts only after 14 days, so nobody can add a stranger and recover the account at once; invitation, SSO and SCIM memberships count immediately. The same 14 days apply to a staff member who confirms a second-person request. Nobody can issue a code for themselves.
 
 Staff need a passkey of their own, and they must have used it in the last 5 minutes. The page asks for it when needed. This includes superusers: turn on passkeys for the `_superusers` collection before a superuser issues codes.
 
