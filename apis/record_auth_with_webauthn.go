@@ -67,6 +67,10 @@ const (
 	webauthnPurposeDiscoverable = "discoverable"
 	webauthnPurposeStepUp       = "stepup"
 
+	// webauthnPurposePasskeyReset marks a registration session opened through
+	// the emailed passkey-reset token (after its TOTP check).
+	webauthnPurposePasskeyReset = "passkeyreset"
+
 	// webauthnDiscoverableMaxEntries caps unauthenticated discoverable-login
 	// sessions separately from the shared cap, so a flood of anonymous
 	// begin calls can only evict its own kind, never a real ceremony.
