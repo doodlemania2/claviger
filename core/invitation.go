@@ -337,6 +337,12 @@ func CreateInvitation(app App, ctx context.Context, actor *OrgActor, org *Record
 		return nil, "", err
 	}
 
+	// accepting an invitation adds its tags through the system actor, so the grant
+	// of a pastoral tag is judged here, against whoever invites (TDP-1047 M6)
+	if err := checkPastoralTagGrant(actor, nil, in.Tags, nil); err != nil {
+		return nil, "", err
+	}
+
 	col, err := app.FindCachedCollectionByNameOrId(CollectionNameInvitations)
 	if err != nil {
 		return nil, "", orgErr(500, "Invitations are not available.")

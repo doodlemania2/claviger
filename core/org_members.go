@@ -68,7 +68,7 @@ func (a *OrgActor) rank() int {
 }
 
 func (a *OrgActor) isSelf(member *Record) bool {
-	return a.Record != nil && !a.Superuser && member.GetString("user") == a.Record.Id
+	return a.Record != nil && !a.Superuser && member != nil && member.GetString("user") == a.Record.Id
 }
 
 // OrgMemberInput describes a new membership.

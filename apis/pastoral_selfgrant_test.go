@@ -132,3 +132,26 @@ func TestPastoralTagGrantNeedsAnotherOwnerOrSuperuser(t *testing.T) {
 		t.Fatalf("superuser granting breakglass: %d %v", status, body)
 	}
 }
+
+// Accepting an invitation adds its tags through the system actor, so an admin must not be
+// able to put a pastoral tag on an invitation for a second account.
+func TestPastoralTagCannotRideAnInvitationFromAnAdmin(t *testing.T) {
+	env := newPastoralEnv(t)
+	url := "/api/orgs/" + orgP1 + "/invitations"
+
+	for _, tag := range core.PastoralTags {
+		status, body := env.do(http.MethodPost, url, map[string]any{"email": "second-" + tag + "@x.test", "tags": []string{tag}}, env.plain("bob"))
+		if status != http.StatusForbidden {
+			t.Fatalf("admin inviting with %q: expected 403, got %d %v", tag, status, body)
+		}
+	}
+
+	// an owner may invite with clergy, but not with breakglass
+	if status, body := env.do(http.MethodPost, url, map[string]any{"email": "ok@x.test", "tags": []string{core.PastoralTagClergy}}, env.plain("alice")); status != http.StatusOK {
+		t.Fatalf("owner inviting with clergy: %d %v", status, body)
+	}
+
+	if status, body := env.do(http.MethodPost, url, map[string]any{"email": "bg@x.test", "tags": []string{core.PastoralTagBreakGlass}}, env.plain("alice")); status != http.StatusForbidden {
+		t.Fatalf("owner inviting with breakglass: expected 403, got %d %v", status, body)
+	}
+}
