@@ -103,9 +103,9 @@ All routes need authentication. API keys can read but never change organizations
 | `GET /api/orgs/ancestor-rule` | superuser | `?field=org&roles=admin,owner&maxDepth=2&tag=x`: `{field, rule, ruleSet}` with the text of `core.OrgAncestorRule` and `core.OrgOversightRuleSet`. 400 for an invalid role, depth or tag |
 | `GET /api/orgs/{id}/status` | owner/admin, superuser | counts only, see below |
 | `GET /api/orgs/{id}/members` | members | owners/admins also see suspended members and emails |
-| `POST /api/orgs/{id}/members` | owner/admin | `{user, role?, status?, tags?}`; `user` is an email or id of an existing account |
-| `PATCH /api/orgs/{id}/members/{member}` | owner/admin | `{role?, status?, tags?}` |
-| `DELETE /api/orgs/{id}/members/{member}` | owner/admin, or the member themself (leave) | |
+| `POST /api/orgs/{id}/members` | owner/admin | `{user, role?, status?, tags?}`; `user` is an email or id of an existing account. The pastoral tags `clergy`, `care-team` and `moderator` can only be granted by a superuser or an org owner (to another member, never to themself); `breakglass` only by a superuser. An admin gets 403 |
+| `PATCH /api/orgs/{id}/members/{member}` | owner/admin | `{role?, status?, tags?}`; the same pastoral tag policy applies to a tag the member did not carry. Removing a tag is not restricted |
+| `DELETE /api/orgs/{id}/members/{member}` | owner/admin, or the member themself (leave; a suspended member may leave too) | |
 | `GET /api/orgs/{id}/tags` | members | the tags of the org |
 | `POST /api/orgs/{id}/tags` | owner/admin | `{name, description?}` |
 | `DELETE /api/orgs/{id}/tags/{tag}` | owner/admin | the tag leaves every member that carried it |
@@ -144,7 +144,7 @@ Org admins invite people by email. The invitee follows a link to a hosted page, 
 
 | Route | Who | |
 |---|---|---|
-| `POST /api/orgs/{id}/invitations` | owner/admin | `{email, role?, tags?}`. Creates the invitation and sends the email. Response carries `emailSent`; the token is never returned |
+| `POST /api/orgs/{id}/invitations` | owner/admin | `{email, role?, tags?}` (the pastoral tag policy above applies when the invitation is created: an admin cannot invite with `clergy`, `care-team`, `moderator` or `breakglass`). Creates the invitation and sends the email. Response carries `emailSent`; the token is never returned |
 | `GET /api/orgs/{id}/invitations` | owner/admin | `?status=pending\|accepted\|revoked\|expired`, paged. A pending invitation past its expiry reads as `expired` |
 | `POST /api/orgs/{id}/invitations/{inv}/resend` | owner/admin | new token, new expiry, email again. Also renews an expired invitation |
 | `DELETE /api/orgs/{id}/invitations/{inv}` | owner/admin | revoke; the link stops working |

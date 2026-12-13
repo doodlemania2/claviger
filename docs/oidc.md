@@ -237,8 +237,9 @@ hours, when the chooser signs it out, and on `end_session`:
 
 - with an `id_token_hint`, only the account named by the hint's `sid` signs out (its Claviger session and every
   OIDC token issued under it are revoked); the browser's other accounts stay, and the cookie is rewritten without it;
-- without a hint, nothing says who is leaving, so every account of the browser signs out and the cookie is cleared
-  (a hostile page can therefore sign a user out of all accounts, which is the usual logout-CSRF trade-off);
+- without a hint, nothing says who is leaving, so Claviger shows a confirmation form first, and only the person's
+  confirmation signs every account of the browser out and clears the cookie (a hostile page can no longer sign a
+  user out of all accounts by itself);
 - the chooser's "Sign out" and "Sign out of all accounts" do the same for one or all accounts, and need the
   request's browser binding.
 
@@ -421,7 +422,8 @@ redacted from audit entries and never returned by an API.
 by the hint's `sid` (so every client holding that session loses its refresh chain), then redirects to the
 registered `post_logout_redirect_uri`. Only that account signs out of the browser; its other accounts stay (see
 [the chooser](#single-sign-on-and-the-account-chooser)). Without an `id_token_hint` nothing identifies the
-account, so every account of the browser signs out, and the redirect happens.
+account, so a confirmation form is shown; once the person confirms, every account of the browser signs out and the
+redirect happens.
 
 ## Audit
 

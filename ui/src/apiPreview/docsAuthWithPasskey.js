@@ -135,7 +135,8 @@ export function docsAuthWithPasskey(collection) {
                         # ---
                         # The proof is the current "password" (unless you signed in within
                         # the last 5 minutes and have no passkey yet), plus "totpCode" when
-                        # the account has an authenticator app. A fresh passkey needs neither.
+                        # the account has an authenticator app. A fresh passkey needs neither,
+                        # and is the way in for accounts with no password they know (SSO, code, SCIM).
                         curl -X POST \\
                           -H 'Content-Type:application/json' \\
                           -H "Authorization: AUTH_TOKEN" \\
@@ -202,7 +203,7 @@ function register(collection) {
             " header of the record that will own the new passkey, and proof that the person is there: a passkey ",
             "verification of the last 5 minutes, or the current ",
             t.code(null, "password"),
-            " (not needed for the first passkey right after signing in, within 5 minutes), plus a current ",
+            " (not needed for the first passkey right after signing in, within 5 minutes; accounts created by SSO, a code or SCIM may have no password they know, so use a fresh passkey), plus a current ",
             t.code(null, "totpCode"),
             " (or backup code) when the account has an authenticator app. A missing or wrong value answers ",
             t.code(null, "400"),

@@ -401,10 +401,11 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 // checkPastoralTagGrant refuses the grant of a pastoral tag (PastoralTags) that
 // a membership did not carry before. Policy: clergy, care-team and moderator
 // are granted only by a superuser or by an org owner and never to the owner's
-// own membership; breakglass only by a superuser. An admin, the system actor
-// (SCIM, invitation) and a member acting on themself cannot grant any of them,
-// so no one person can control two accounts that read pastoral notes. Removing
-// a tag is not restricted.
+// own membership; breakglass only by a superuser. An admin and the system actor
+// (SCIM) cannot grant any of them, so the admin and SCIM routes no longer mint
+// pastoral readers. It does not stop an owner from tagging or inviting a second
+// account of their own (the owner is trusted with the grant); the same check
+// runs when an invitation is created. Removing a tag is not restricted.
 func checkPastoralTagGrant(actor *OrgActor, member *Record, names, before []string) error {
 	for _, name := range names {
 		if !slices.Contains(PastoralTags, name) || slices.Contains(before, name) {
