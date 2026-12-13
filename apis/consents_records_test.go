@@ -5,6 +5,7 @@ import (
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
+	"github.com/doodlemania2/claviger/tools/types"
 )
 
 // M5 (security audit 2026-12-13): the records-API owner rule of _consents and
@@ -81,5 +82,43 @@ func TestConsentRecordsAPISubjectTypeBound(t *testing.T) {
 			TestAppFactory:     consentFactory,
 			BeforeTestFunc:     before,
 		}).Test(t)
+	}
+}
+
+// An install that already ran the original consents migration holds the old rule;
+// upgrading it must not trip the system-collection rule guard (it stopped the server).
+func TestUpgradeConsentOwnRulesOnAnExistingInstall(t *testing.T) {
+	app := ckFactory(t)
+	defer app.Cleanup()
+
+	const oldRule = `@request.auth.id != "" && subject = @request.auth.id`
+
+	for _, name := range []string{core.CollectionNameConsents, core.CollectionNameConsentEvents} {
+		col, err := app.FindCollectionByNameOrId(name)
+		orgMust(t, err)
+
+		col.ListRule, col.ViewRule = types.Pointer(oldRule), types.Pointer(oldRule)
+		orgMust(t, app.SaveNoValidate(col))
+	}
+
+	n, err := core.UpgradeConsentOwnRules(app)
+	orgMust(t, err)
+
+	if n != 4 {
+		t.Fatalf("expected four rules rewritten, got %d", n)
+	}
+
+	for _, name := range []string{core.CollectionNameConsents, core.CollectionNameConsentEvents} {
+		col, err := app.FindCollectionByNameOrId(name)
+		orgMust(t, err)
+
+		if *col.ListRule != core.ConsentOwnRule || *col.ViewRule != core.ConsentOwnRule {
+			t.Fatalf("%s rules were not upgraded", name)
+		}
+	}
+
+	// idempotent
+	if n, err := core.UpgradeConsentOwnRules(app); err != nil || n != 0 {
+		t.Fatalf("second run changed %d rules (err %v)", n, err)
 	}
 }

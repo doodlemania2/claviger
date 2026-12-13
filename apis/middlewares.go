@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"runtime"
 	"slices"
+	"os"
 	"strings"
 	"time"
 
@@ -340,7 +341,10 @@ func securityHeaders() *hook.Handler[*core.RequestEvent] {
 			// proxy that says so), 180 days, no includeSubDomains and no preload so a deployment
 			// sharing its parent domain with plain-HTTP hosts is not locked out.
 			// (see also https://webkit.org/blog/8146/protecting-against-hsts-abuse/)
-			if e.Request.TLS != nil || strings.EqualFold(e.Request.Header.Get("X-Forwarded-Proto"), "https") {
+			// CLAVIGER_HSTS=off switches it off for a deployment that shares its hostname
+			// with plain-HTTP services on other ports.
+			if os.Getenv("CLAVIGER_HSTS") != "off" &&
+				(e.Request.TLS != nil || strings.EqualFold(e.Request.Header.Get("X-Forwarded-Proto"), "https")) {
 				e.Response.Header().Set("Strict-Transport-Security", "max-age=15552000")
 			}
 

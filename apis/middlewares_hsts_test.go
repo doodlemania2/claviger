@@ -35,3 +35,21 @@ func TestSecurityHeadersHSTS(t *testing.T) {
 		}).Test(t)
 	}
 }
+
+func TestSecurityHeadersHSTSCanBeSwitchedOff(t *testing.T) {
+	t.Setenv("CLAVIGER_HSTS", "off")
+
+	(&tests.ApiScenario{
+		Name:            "HSTS off",
+		Method:          http.MethodGet,
+		URL:             "/api/health",
+		Headers:         map[string]string{"X-Forwarded-Proto": "https"},
+		ExpectedStatus:  200,
+		ExpectedContent: []string{`"code":200`},
+		AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+			if got := res.Header.Get("Strict-Transport-Security"); got != "" {
+				t.Fatalf("Strict-Transport-Security = %q, want none", got)
+			}
+		},
+	}).Test(t)
+}
