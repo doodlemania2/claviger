@@ -270,18 +270,19 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 			return err
 		}
 
+		member = NewRecord(col)
+		member.Set("org", org.Id)
+		member.Set("user", user.Id)
+
 		// pastoral tags on a hand-made membership follow the same policy as
 		// UpdateOrgMember; the system actor (invitation accept) carries tags the
 		// inviter already set, see the report on invitations
 		if !actor.System {
-			if err := checkPastoralTagGrant(actor, user, in.Tags, nil); err != nil {
+			if err := checkPastoralTagGrant(actor, member, in.Tags, nil); err != nil {
 				return err
 			}
 		}
 
-		member = NewRecord(col)
-		member.Set("org", org.Id)
-		member.Set("user", user.Id)
 		member.Set("role", in.Role)
 		member.Set("status", in.Status)
 		member.Set("source", in.Source)
