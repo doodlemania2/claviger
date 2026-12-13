@@ -198,6 +198,13 @@ Upstream-owned files the fork edits. Re-check these on every sync merge (conflic
 | `plugins/jsvm/internal/types/generated/types.d.ts` | `BackupsConfig.disableVerify` (regenerates with `make jstypes`) (#78). |
 | `apis/middlewares.go` | `loadAuthToken` hands tokens starting with `clv_` to `loadAPIKeyAuth`; the JWT path below is untouched (#95). |
 | `core/settings_model.go` | `settings.secretFields()` is now the single list of masked secrets, used by `Settings.MarshalJSON` and the settings audit diff (#110). |
+| `apis/middlewares.go` | `securityHeaders` sends `Strict-Transport-Security: max-age=15552000` on HTTPS requests (replaces upstream's `@todo` line; `CLAVIGER_HSTS=off` disables). Test: `TestSecurityHeadersHSTS` (TDP-1047). |
+| `forms/record_upsert.go` | Without manage access the form resets an `smsOtp.verifiedField` to its stored value and clears it when the number changes, so a client cannot set `phoneVerified` (M7). Test: `TestSMSVerifiedFieldIsNotClientWritable`. |
+| `apis/record_crud.go` | `recordDelete`: a non-superuser deleting a `_webauthnCredentials` row through the generic route needs a fresh passkey, batch included (L4). Test: `TestGenericRecordsDeleteOfPasskeyNeedsFreshPasskey`. |
+| `apis/record_helpers.go` | `expandFetch` writes the sealed-note read audit and bumps the grant's `readCount` for `?expand=` reads of pastoral notes (M9; takes the caller IP); `checkMFA` hunk as above. Tests: `TestPastoralSealedNoteReadViaExpand*`. |
+| `apis/realtime.go` | The broadcast loop skips a sealed pastoral note for every non-author (L1). Test: `TestPastoralRealtimeSealedNoteNeverReachesANonAuthor`. |
+| `apis/record_auth_with_password.go` | Lockout reserves an attempt (`Allow`) before the password check and refunds it on success, no lock held (M8). Tests: `TestAccountLockout*`. |
+| `apis/record_auth_with_webauthn.go` | `register-begin` needs proof (`requirePasskeyEnrolmentProof`: password, TOTP code or a fresh passkey/sign-in); `confirm-passkey-reset` begin needs the TOTP code of an enrolled account; the `passkeyreset` session purpose (M2, M3). Tests: `security_m2_*`, `security_m3_*`, `security_review*`. |
 | `core/collection_import.go` | `ImportCollections` delegates to the new `ImportCollectionsWithContext` (ctx reaches the saves/deletes, so imports are attributed) (#110). |
 | `apis/settings.go`, `apis/collection.go`, `apis/collection_import.go` | `e.App.WithContext(auditContext(e)).Save/Delete(...)` and `core.ImportCollectionsWithContext` so settings and schema changes carry the superuser and IP (#110). |
 | `core/audit_model.go` | One call, `app.registerAdminAuditHooks()` (new file `core/audit_admin.go`) in `registerAuditHooks` (#110). |
