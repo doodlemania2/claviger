@@ -65,6 +65,11 @@ func (l *FixedWindowLimiter) Allow(key string) (bool, time.Duration) {
 	return false, l.retryAfter(key)
 }
 
+// Refund gives one consumed event of the key back, for a reservation that was
+// not spent (reserve with Allow before the work, Refund on success). It is a
+// no-op when the key has no live window and never raises the budget above max.
+func (l *FixedWindowLimiter) Refund(key string) { l.rt.refund(key) }
+
 // Blocked reports whether the key's budget is already spent, without
 // consuming anything.
 func (l *FixedWindowLimiter) Blocked(key string) (bool, time.Duration) {

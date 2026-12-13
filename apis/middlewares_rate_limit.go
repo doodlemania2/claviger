@@ -324,6 +324,21 @@ func (rt *rateLimiter) isAllowed(key string) bool {
 	return client.consume()
 }
 
+// refund gives back one event the key consumed in the current window.
+func (rt *rateLimiter) refund(key string) {
+	if rt.shared != nil && rt.shared.refund(rt.name, key) {
+		return
+	}
+
+	rt.RLock()
+	client := rt.clients[key]
+	rt.RUnlock()
+
+	if client != nil {
+		client.refund()
+	}
+}
+
 func (rt *rateLimiter) clean() {
 	rt.Lock()
 	defer rt.Unlock()
@@ -396,6 +411,22 @@ func (l *rateClient) hasExpired(relativeNow int64, minElapsed int64) bool {
 	defer l.Unlock()
 
 	return relativeNow-(l.start+l.interval) > minElapsed
+}
+
+// refund gives one token back, within the window it was taken in and never
+// above the maximum.
+func (l *rateClient) refund() {
+	l.Lock()
+	defer l.Unlock()
+
+	if time.Now().Unix()-l.start >= l.interval || l.available >= l.maxAllowed {
+		return
+	}
+
+	l.available++
+	if l.persist != nil {
+		l.persist.record(l.id, l.rule, l.start, l.maxAllowed-l.available, l.start+l.interval)
+	}
 }
 
 // consume decreases the current allowance with 1 (if not exhausted already).
