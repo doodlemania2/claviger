@@ -26,3 +26,30 @@ func TestRecoveryPageSendsTOTPCode(t *testing.T) {
 		}
 	}
 }
+
+// Review 5: the passkeys page and the vault page ask for the password and the
+// TOTP code in a masked inline form, never with window.prompt.
+func TestProofFormsAreMaskedInlineForms(t *testing.T) {
+	t.Parallel()
+
+	env := newRecoveryEnv(t)
+
+	for _, asset := range []string{"/passkeys/assets/passkeys-page.js", "/orgs/assets/vault.js"} {
+		res, js := env.get(asset)
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d", asset, res.StatusCode)
+		}
+
+		for _, want := range []string{`"password"`, "current-password", "one-time-code", "totpCode"} {
+			if !strings.Contains(js, want) {
+				t.Errorf("%s lacks %q", asset, want)
+			}
+		}
+	}
+
+	// the only prompt() left on the passkeys page names a passkey; the secrets never go through one
+	_, page := env.get("/passkeys/assets/passkeys-page.js")
+	if strings.Contains(page, "prompt(data[field]") || strings.Contains(page, "prompt(data[") {
+		t.Error("passkeys-page.js still asks for a secret with window.prompt")
+	}
+}
