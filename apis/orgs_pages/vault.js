@@ -147,7 +147,19 @@ function prfProblem(e) {
 // page. It returns the new credential id.
 async function registerPrfPasskey() {
   const client = passkeyClient();
-  const begin = await client._fetch(client._path() + "/register-begin", { method: "POST" });
+  const beginOnce = () => client._fetch(client._path() + "/register-begin", { method: "POST" });
+  let begin;
+  try {
+    begin = await beginOnce();
+  } catch (e) {
+    // adding a passkey needs proof beyond the session (TDP-1047 M3): the password or a
+    // TOTP code, or a fresh passkey. The vault already has the passkey step-up prompt,
+    // and a fresh passkey satisfies every case, so run it once and ask again.
+    const data = (e && e.response && e.response.data) || {};
+    if (!data.password && !data.totpCode) throw e;
+    await client.stepUp();
+    begin = await beginOnce();
+  }
   let publicKey = begin.options || begin.publicKey || begin;
   if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;
   publicKey = helpers.decodePublicKeyOptions(publicKey);
