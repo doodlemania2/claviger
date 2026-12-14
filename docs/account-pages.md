@@ -52,8 +52,8 @@ Linking by email (no token) to an account that is **not verified** removes its p
 
 The built-in Microsoft provider takes the signing-in person's email from one of several sources, set by the provider's `extra.idTokenEmailClaim`: `email_and_xms_edov`, `verified_primary_email`, `any_verified`, or `email`. When it is not set, the source depends on the auth URL:
 
-- **Multi-tenant endpoint** (the default, or an `authURL` containing `/common/`, `/organizations/` or `/consumers/`): only a verified-domain email is used (the id_token `email` claim with `xms_edov` true). The Graph `mail` attribute is not, because a tenant administrator can set it to any address and Entra accepts users of any tenant on these endpoints. A person whose email is not verified this way is not matched to an existing account.
-- **Pinned tenant** (`authURL` and `tokenURL` carry one tenant id): the Graph `mail` attribute, as upstream, because every user belongs to your own directory.
+- **Multi-tenant endpoint** (the default, or an `authURL` containing `/common/`, `/organizations/` or `/consumers/`): only a verified-domain email is used (the id_token `email` claim with `xms_edov` true; the sign-in requests the `openid` scope to get that id_token). `xms_edov` is an optional claim: enable it on the Entra app registration (Token configuration, add optional claim, ID token, `xms_edov`, plus `email`), or no email comes back and the sign-in cannot match or create an account. The Graph `mail` attribute is not, because a tenant administrator can set it to any address and Entra accepts users of any tenant on these endpoints. A person whose email is not verified this way is not matched to an existing account.
+- **Pinned tenant** (`authURL` and `tokenURL` carry one tenant id): the Graph `mail` attribute, as upstream, because every user belongs to your own directory. Both URLs count: if either the `authURL` or the `tokenURL` is unset or multi-tenant, the provider is treated as multi-tenant.
 
 An explicit `idTokenEmailClaim` always wins. If you relied on the default `mail` with a multi-tenant URL, either pin the tenant or set `idTokenEmailClaim` to `email` (not recommended).
 

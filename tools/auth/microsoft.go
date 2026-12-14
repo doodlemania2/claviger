@@ -50,12 +50,15 @@ func NewMicrosoftProvider() *Microsoft {
 
 // SetExtra implements Provider.SetExtra() interface method.
 //
-// If the [extraIdTokenEmailClaim] data is set it will also add "openid"
+// If the [extraIdTokenEmailClaim] data is set, or the provider is multi-tenant
+// (whose default email source is the id_token), it will also add "openid"
 // to the list of default scopes in order to be able to get an id_token.
 func (p *Microsoft) SetExtra(data map[string]any) {
 	p.extra = data
 
-	if cast.ToString(p.extra[extraIdTokenEmailClaim]) != "" {
+	// (Claviger: also in the default multi-tenant case, where the verified
+	// email comes from the id_token; the URLs are already set at this point)
+	if cast.ToString(p.extra[extraIdTokenEmailClaim]) != "" || p.multiTenant() {
 		scopes := p.Scopes()
 		if !slices.Contains(scopes, "openid") {
 			scopes = append(scopes, "openid")

@@ -3,7 +3,9 @@ package apis_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,8 +17,10 @@ import (
 
 // microsoftStub answers the token and Graph /me calls of the built-in
 // Microsoft provider, as a foreign (attacker-run) Entra tenant would: the user
-// id is a foreign object id and "mail" is the victim's address.
-func microsoftStub(t testing.TB, mail string, idTokenClaims jwt.MapClaims) *httptest.Server {
+// id is a foreign object id and "mail" is the victim's address. Like Entra it
+// returns an id_token only when the sign-in asked for the openid scope
+// (idTokenAllowed, set by the test from the provider's real scopes).
+func microsoftStub(t testing.TB, mail string, idTokenClaims jwt.MapClaims, idTokenAllowed *atomic.Bool) *httptest.Server {
 	t.Helper()
 
 	idToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, idTokenClaims).SignedString([]byte("stub"))
@@ -29,7 +33,12 @@ func microsoftStub(t testing.TB, mail string, idTokenClaims jwt.MapClaims) *http
 		w.Header().Set("Content-Type", "application/json")
 
 		if strings.HasSuffix(r.URL.Path, "/token") {
-			_, _ = w.Write([]byte(`{"access_token":"abc","token_type":"Bearer","expires_in":3600,"id_token":"` + idToken + `"}`))
+			body := `{"access_token":"abc","token_type":"Bearer","expires_in":3600`
+			if idTokenAllowed.Load() {
+				body += `,"id_token":"` + idToken + `"`
+			}
+
+			_, _ = w.Write([]byte(body + `}`))
 
 			return
 		}
@@ -92,7 +101,9 @@ func TestRecordAuthWithOAuth2MicrosoftEmailSource(t *testing.T) {
 			URL:    "/api/collections/users/auth-with-oauth2",
 			Body:   strings.NewReader(`{"provider":"microsoft","code":"123","redirectURL":"https://example.com"}`),
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
-				srv := microsoftStub(t, victimEmail, r.claims)
+				var openid atomic.Bool
+
+				srv := microsoftStub(t, victimEmail, r.claims, &openid)
 
 				victim, err := app.FindAuthRecordByEmail("users", victimEmail)
 				if err != nil {
@@ -117,6 +128,14 @@ func TestRecordAuthWithOAuth2MicrosoftEmailSource(t *testing.T) {
 				if err := app.Save(col); err != nil {
 					t.Fatal(err)
 				}
+
+				// the scopes the sign-in would really request
+				prov, err := col.OAuth2.Providers[0].InitProvider()
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				openid.Store(slices.Contains(prov.Scopes(), "openid"))
 			},
 			ExpectedStatus: 200,
 			ExpectedContent: []string{

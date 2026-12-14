@@ -660,9 +660,9 @@ func (c OAuth2ProviderConfig) InitProvider() (auth.Provider, error) {
 		provider.SetPKCE(*c.PKCE)
 	}
 
-	if c.Extra != nil {
-		provider.SetExtra(c.Extra)
-	}
+	// (Claviger: also when there is no extra data, so a provider can derive its
+	// defaults from the final URLs; the Microsoft provider adds openid this way)
+	provider.SetExtra(c.Extra)
 
 	return provider, nil
 }
