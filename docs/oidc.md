@@ -393,6 +393,17 @@ Access tokens are not revocable offline: a revoked session or ban stops refresh,
 once, but a JWT already issued stays valid until its 5 minutes are up. Use an opaque token plus introspection
 for instant cut-off.
 
+**Who may introspect.** Only the client a token was issued to can introspect it; any other client gets
+`{"active":false}`. A resource server that validates opaque tokens by introspection must therefore introspect as
+the client the token was issued to (the same `client_id` and secret as the app that asked for it), and should
+still compare the `aud` (that client id) with its own. A resource server that is a different client from the app
+cannot use introspection: use JWT access tokens and verify the signature, `iss`, `exp` and `aud` offline.
+
+**Public clients.** A public PKCE client has no secret, and introspection needs client authentication, so the
+opaque tokens of a public client cannot be introspected by any other client (nor by the client itself, which has
+no secret to prove). Give public clients `accessTokenType: jwt` (the default). The cut-off then comes from the
+5-minute lifetime, and from refresh, which stops at once on a revoked session or ban.
+
 ## Notes for client authors
 
 - **Native apps and loopback redirects (RFC 8252, 7.3).** For a *public* client (the library treats it as a
