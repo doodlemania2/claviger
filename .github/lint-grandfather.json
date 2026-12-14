@@ -2242,7 +2242,7 @@
       "file": "sso/provision.go",
       "func": "ProvisionLogin",
       "kind": "cyclo",
-      "value": 29
+      "value": 28
     },
     {
       "file": "sso/provision.go",
