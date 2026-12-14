@@ -3,39 +3,58 @@ package oidc_test
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// The catalog carries no string for the phone-locked error (no hosted page
-// changes a number), and the "too many" text does not claim a cause that is only one of three
-// (the number, the address or the collection).
+// The catalogs carry no string for the phone-locked error (no hosted page
+// changes a number), and the "too many" text of every language stays generic:
+// it does not claim a cause that is only one of three (the number, the address
+// or the collection). The wording is pinned per language; a change is a review.
 func TestSMSStringsAreUsedAndGeneric(t *testing.T) {
 	t.Parallel()
 
-	for _, lang := range []string{"en", "ar", "es", "fr", "ko", "pt-BR", "tl", "vi", "zh-Hans"} {
-		raw, err := os.ReadFile("../tools/i18n/locales/" + lang + ".json")
+	generic := map[string]string{
+		"ar":      "تم طلب عدد كبير جدًا من الرموز. يُرجى المحاولة لاحقًا.",
+		"en":      "Too many codes were requested. Please try again later.",
+		"es":      "Se solicitaron demasiados códigos. Inténtelo de nuevo más tarde.",
+		"fr":      "Trop de codes ont été demandés. Veuillez réessayer plus tard.",
+		"ko":      "너무 많은 코드가 요청되었습니다. 나중에 다시 시도하세요.",
+		"pt-BR":   "Muitos códigos foram solicitados. Tente novamente mais tarde.",
+		"tl":      "Masyadong maraming code ang hiniling. Pakisubukang muli mamaya.",
+		"vi":      "Đã yêu cầu quá nhiều mã. Vui lòng thử lại sau.",
+		"zh-Hans": "请求的验证码过多。请稍后再试。",
+	}
+
+	files, err := filepath.Glob("../tools/i18n/locales/*.json")
+	if err != nil || len(files) != len(generic) {
+		t.Fatalf("locale files: %d (%v), want %d", len(files), err, len(generic))
+	}
+
+	for _, file := range files {
+		lang := strings.TrimSuffix(filepath.Base(file), ".json")
+
+		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		var catalog map[string]string
 		if err := json.Unmarshal(raw, &catalog); err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", lang, err)
 		}
 
-		for key := range catalog {
-			// no hosted page changes a number, so nothing shows this error
-			if key == "js.sms.phoneLocked" {
-				t.Errorf("%s: %s is not used by any hosted page", lang, key)
-			}
+		// no hosted page changes a number, so nothing shows this error
+		if _, ok := catalog["js.sms.phoneLocked"]; ok {
+			t.Errorf("%s: js.sms.phoneLocked is not used by any hosted page", lang)
 		}
-	}
 
-	var en map[string]string
-	raw, _ := os.ReadFile("../tools/i18n/locales/en.json")
-	_ = json.Unmarshal(raw, &en)
-	if strings.Contains(en["js.sms.tooMany"], "this number") {
-		t.Errorf("js.sms.tooMany still says 'this number': %q", en["js.sms.tooMany"])
+		want, known := generic[lang]
+		if !known {
+			t.Errorf("%s: a locale this test does not pin", lang)
+		} else if catalog["js.sms.tooMany"] != want {
+			t.Errorf("%s: js.sms.tooMany = %q, want the generic %q", lang, catalog["js.sms.tooMany"], want)
+		}
 	}
 }

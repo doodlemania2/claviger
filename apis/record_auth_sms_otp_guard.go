@@ -69,8 +69,17 @@ func smsOTPCollectionBudgetAllowed(e *core.RequestEvent, collection *core.Collec
 		return true
 	}
 
-	return allowKeyed(e, "@claviger_smsotp_all_1h_"+strconv.Itoa(n), collection.Id,
-		core.RateLimitRule{MaxRequests: n, Duration: 3600})
+	if allowKeyed(e, "@claviger_smsotp_all_1h_"+strconv.Itoa(n), collection.Id,
+		core.RateLimitRule{MaxRequests: n, Duration: 3600}) {
+		return true
+	}
+
+	// the caller answers 200 with a made-up otpId (a 429 would tell a known
+	// number from an unknown one), so the operator learns of it here
+	e.App.Logger().Warn("SMS code send budget of the collection is exhausted: codes are not being sent",
+		"collection", collection.Name, "sendsPerHour", n)
+
+	return false
 }
 
 // storeSMSOTP replaces the live code of the number with a new one and returns
