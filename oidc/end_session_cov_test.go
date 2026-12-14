@@ -79,13 +79,7 @@ func TestConfirmedLogoutFailsWhenRevokeFails(t *testing.T) {
 	b := e.browser()
 	_ = e.mustExchange(a, "", b.login(a, authOpts{}))
 
-	tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
-
-	if _, err := e.app.DB().NewQuery(
-		"CREATE TRIGGER cov_block_revoke BEFORE UPDATE ON {{" + core.CollectionNameSessions + "}} " +
-			"BEGIN SELECT RAISE(ABORT, 'revoke blocked'); END").Execute(); err != nil {
-		t.Fatal(err)
-	}
+	tests.BlockWrites(t, e.app, "cov_block_revoke", core.CollectionNameSessions, "UPDATE", "")
 
 	rows := ssoRowCount(t, e)
 

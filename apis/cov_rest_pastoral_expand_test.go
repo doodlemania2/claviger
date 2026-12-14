@@ -14,12 +14,7 @@ import (
 func TestPastoralExpandStopsWhenTheReadCannotBeLogged(t *testing.T) {
 	env := newPastoralEnv(t)
 
-	tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
-
-	if _, err := env.app.DB().NewQuery("CREATE TRIGGER cov_block_audit BEFORE INSERT ON {{" + core.CollectionNameAuditLog + "}} " +
-		"BEGIN SELECT RAISE(ABORT, 'audit blocked'); END").Execute(); err != nil {
-		t.Fatal(err)
-	}
+	tests.BlockWrites(t, env.app, "cov_block_audit", core.CollectionNameAuditLog, "INSERT", "")
 
 	status, body := env.do(http.MethodGet, "/api/collections/_orgs/records/"+orgP1+"?expand=pastoral_notes_via_org", nil, auditSuperuserToken)
 	if status == http.StatusOK && strings.Contains(covFlatten(body), "secret sealed") {

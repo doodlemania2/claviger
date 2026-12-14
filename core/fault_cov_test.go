@@ -19,10 +19,6 @@ import (
 func execSQL(t *testing.T, app core.App, q string) {
 	t.Helper()
 
-	if strings.Contains(q, "CREATE TRIGGER") {
-		tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
-	}
-
 	if _, err := app.DB().NewQuery(q).Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +64,7 @@ func TestAcceptedTransferFailsCleanlyWhenTheAgeCannotBeCarried(t *testing.T) {
 	w := newTrWorld(t)
 	tr := w.start(t, w.alice, w.bob, "suspend")
 
-	execSQL(t, w.app, `CREATE TRIGGER cov_no_created_update BEFORE UPDATE OF created ON _orgMembers
-		BEGIN SELECT RAISE(ABORT, 'created is frozen'); END`)
+	tests.BlockWrites(t, w.app, "cov_no_created_update", core.CollectionNameOrgMembers, "UPDATE", "created")
 
 	if _, err := core.AcceptOrgTransfer(w.app, w.ctx, w.bob, tr); err == nil {
 		t.Fatal("the accept succeeded although the age could not be carried over")
@@ -140,8 +135,7 @@ func TestSealedReadAuditFailuresAreReturned(t *testing.T) {
 	}
 
 	// the counter cannot be updated: the whole transaction, entry included, rolls back
-	execSQL(t, w.app, `CREATE TRIGGER cov_no_read_count BEFORE UPDATE ON _breakGlass
-		BEGIN SELECT RAISE(ABORT, 'counter is frozen'); END`)
+	releaseCounter := tests.BlockWrites(t, w.app, "cov_no_read_count", core.CollectionNameBreakGlass, "UPDATE", "")
 
 	if err := read(); err == nil {
 		t.Fatal("a failed counter update was swallowed")
@@ -151,11 +145,10 @@ func TestSealedReadAuditFailuresAreReturned(t *testing.T) {
 		t.Fatalf("the audit entry survived the rollback: %d", n)
 	}
 
-	execSQL(t, w.app, "DROP TRIGGER cov_no_read_count")
+	releaseCounter()
 
 	// the entry cannot be written
-	execSQL(t, w.app, `CREATE TRIGGER cov_no_audit BEFORE INSERT ON _auditLog
-		BEGIN SELECT RAISE(ABORT, 'audit is frozen'); END`)
+	tests.BlockWrites(t, w.app, "cov_no_audit", core.CollectionNameAuditLog, "INSERT", "")
 
 	if err := read(); err == nil {
 		t.Fatal("a failed audit write was swallowed")
