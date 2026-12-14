@@ -269,13 +269,5 @@ func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Re
 		return err
 	}
 
-	if err := core.DeleteWebAuthnCredentialsByRecord(actx, u); err != nil {
-		return err
-	}
-
-	if err := core.DeleteAPIKeysByRecord(actx, u); err != nil {
-		return err
-	}
-
-	return core.DeleteTOTPByRecord(actx, u)
+	return core.RemoveSquatterCredentials(actx, u)
 }

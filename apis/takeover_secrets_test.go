@@ -271,3 +271,69 @@ func TestOTPTakeoverWithMFAOnDropsPasskeysAndTOTP(t *testing.T) {
 
 	scenario.Test(t)
 }
+
+// Confirming a password reset proves the address, so it flips verified like
+// the other takeover paths do: whatever a pre-registerer attached goes too.
+func TestPasswordResetConfirmTakeoverDropsEverythingThePreRegistererSet(t *testing.T) {
+	t.Parallel()
+
+	env := newCeremonyEnv(t)
+
+	user, err := env.app.FindAuthRecordByEmail("users", "test@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	user.SetVerified(false)
+	if err := env.app.Save(user); err != nil {
+		t.Fatal(err)
+	}
+
+	key := mintAPIKey(t, env.app, user)
+	seedPasskey(t, env.app, user, "squatter-cred-reset")
+	seedTOTP(t, env.app, user)
+
+	link := core.NewExternalAuth(env.app)
+	link.SetCollectionRef(user.Collection().Id)
+	link.SetRecordRef(user.Id)
+	link.SetProvider("microsoft")
+	link.SetProviderId("squatter")
+	if err := env.app.Save(link); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := user.NewPasswordResetToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, body := env.do(http.MethodPost, "/api/collections/users/confirm-password-reset", map[string]any{
+		"token": token, "password": "brandnewpass1", "passwordConfirm": "brandnewpass1",
+	}, "")
+	if status != http.StatusNoContent {
+		t.Fatalf("confirm: %d %v", status, body)
+	}
+
+	fresh, _ := env.app.FindAuthRecordByEmail("users", "test@example.com")
+	if !fresh.Verified() {
+		t.Fatal("setup: the reset did not verify the account")
+	}
+
+	requireKeyDead(t, env.app, key)
+	requireTOTPGone(t, env.app, fresh)
+
+	if got := passkeyCount(t, env.app, fresh); got != 0 {
+		t.Fatalf("passkeys after the reset = %d, want 0", got)
+	}
+
+	if linked, _ := env.app.FindAllExternalAuthsByRecord(fresh); len(linked) != 0 {
+		t.Fatalf("%d OAuth2 links survived the reset", len(linked))
+	}
+
+	// the owner signs in normally with the new password
+	status, body = env.do(http.MethodPost, "/api/collections/users/auth-with-password",
+		map[string]any{"identity": "test@example.com", "password": "brandnewpass1"}, "")
+	if status != http.StatusOK || body["token"] == nil {
+		t.Fatalf("sign-in after the reset: %d %v", status, body)
+	}
+}

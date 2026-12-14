@@ -39,7 +39,9 @@ func recordConfirmPasswordReset(e *core.RequestEvent) error {
 	return e.App.OnRecordConfirmPasswordResetRequest().Trigger(event, func(e *core.RecordConfirmPasswordResetRequestEvent) error {
 		authRecord.SetPassword(form.Password)
 
-		if !authRecord.Verified() {
+		wasVerified := authRecord.Verified()
+
+		if !wasVerified {
 			payload, err := security.ParseUnverifiedJWT(form.Token)
 			if err == nil && authRecord.Email() == cast.ToString(payload[core.TokenClaimEmail]) {
 				// mark as verified if the email hasn't changed
@@ -47,7 +49,25 @@ func recordConfirmPasswordReset(e *core.RequestEvent) error {
 			}
 		}
 
-		err = e.App.WithContext(auditContextAs(e.RequestEvent, authRecord)).Save(authRecord)
+		// proving the address is a takeover when the account was unverified:
+		// what a pre-registerer attached goes with the save, in one transaction
+		err = e.App.RunInTransaction(func(txApp core.App) error {
+			actx := txApp.WithContext(auditContextAs(e.RequestEvent, authRecord))
+
+			if err := actx.Save(authRecord); err != nil {
+				return err
+			}
+
+			if wasVerified || !authRecord.Verified() {
+				return nil
+			}
+
+			if err := actx.DeleteAllExternalAuthsByRecord(authRecord); err != nil {
+				return err
+			}
+
+			return core.RemoveSquatterCredentials(actx, authRecord)
+		})
 		if err != nil {
 			return firstApiError(err, e.BadRequestError("Failed to set new password.", err))
 		}

@@ -109,17 +109,7 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 // keys, passkeys and a TOTP enrollment. They are the pre-registerer's own
 // factors, so they go whether or not the collection asks for MFA.
 func dropOTPTakeoverSecrets(app core.App, record *core.Record, otpId string) {
-	err := core.DeleteAPIKeysByRecord(app, record)
-
-	if err == nil {
-		err = core.DeleteWebAuthnCredentialsByRecord(app, record)
-	}
-
-	if err == nil {
-		err = core.DeleteTOTPByRecord(app, record)
-	}
-
-	if err != nil {
+	if err := core.RemoveSquatterCredentials(app, record); err != nil {
 		app.Logger().Error("Failed to clear the credentials of an unverified account after OTP validation",
 			"error", err, "otpId", otpId, "recordId", record.Id)
 	}

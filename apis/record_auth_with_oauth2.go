@@ -527,13 +527,5 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 // dropPreRegisteredSecrets deletes the passkeys, API keys and TOTP of an unverified
 // account that someone else is taking over.
 func dropPreRegisteredSecrets(app core.App, record *core.Record) error {
-	if err := core.DeleteWebAuthnCredentialsByRecord(app, record); err != nil {
-		return err
-	}
-
-	if err := core.DeleteAPIKeysByRecord(app, record); err != nil {
-		return err
-	}
-
-	return core.DeleteTOTPByRecord(app, record)
+	return core.RemoveSquatterCredentials(app, record)
 }

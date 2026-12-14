@@ -13,15 +13,7 @@ func RemoveCredentialsForSMSTakeover(txApp App, record *Record) error {
 		return err
 	}
 
-	if err := DeleteWebAuthnCredentialsByRecord(txApp, record); err != nil {
-		return err
-	}
-
-	if err := DeleteAPIKeysByRecord(txApp, record); err != nil {
-		return err
-	}
-
-	return DeleteTOTPByRecord(txApp, record)
+	return RemoveSquatterCredentials(txApp, record)
 }
 
 // SMSOTPCollectionsWithoutVerifiedField names the auth collections that have
