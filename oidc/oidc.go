@@ -237,15 +237,9 @@ func (m *module) serveLibrary(e *core.RequestEvent) error {
 
 	r := m.withSSO(m.withClientAlg(e.Request))
 
-	if strings.TrimSuffix(r.URL.Path, "/") == mountPath+"/end_session" {
-		var handled bool
-		if r, handled = m.endSessionGate(e, r); handled {
-			if after != nil {
-				after(http.StatusOK)
-			}
-
-			return nil
-		}
+	r, handled := m.gateEndSession(e, r, after)
+	if handled {
+		return nil
 	}
 
 	var w http.ResponseWriter

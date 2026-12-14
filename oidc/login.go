@@ -119,8 +119,7 @@ type pageData struct {
 	Scopes                                                           []scopeInfo
 	Brand                                                            brand // fork-local: the calling client's logo and accent
 
-	// fork-local (#97): the language of the page; render fills it in when the caller did not
-	Text        *apis.PageText
+	Text        *apis.PageText // fork-local (#97): the language of the page; render fills it in when the caller did not
 	AccountHTML template.HTML
 	SignUp      *signUpView     // fork-local (#155): set when the sign-in page offers "Create account"
 	EndSession  *endSessionView // fork-local (L6): the logout confirmation form

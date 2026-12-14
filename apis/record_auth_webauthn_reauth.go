@@ -74,88 +74,147 @@ func requirePasskeyEnrolmentProof(e *core.RequestEvent, record *core.Record, has
 		return nil
 	}
 
-	form := &webauthnRegisterBeginForm{}
-	if e.Request.ContentLength != 0 {
-		if err := e.BindBody(form); err != nil {
-			return firstApiError(err, e.BadRequestError("An error occurred while loading the submitted data.", err))
+	form, err := bindEnrolForm(e)
+	if err != nil {
+		return err
+	}
+
+	needPassword := hasCredentials || !enrolSignInFresh(e)
+
+	if needPassword {
+		if err := requireEnrolPasswordUsable(e, record, hasCredentials); err != nil {
+			return err
 		}
 	}
 
-	passwordUsable := record.Collection().PasswordAuth.Enabled &&
-		record.GetString(core.FieldNamePassword+":hash") != ""
+	t, err := enrolActiveTOTP(e, record)
+	if err != nil {
+		return err
+	}
 
+	if needPassword {
+		if err := checkEnrolPassword(e, record, form, hasCredentials); err != nil {
+			return err
+		}
+	}
+
+	if t != nil {
+		return checkEnrolTOTP(e, record, t, form.TOTPCode)
+	}
+
+	return nil
+}
+
+// bindEnrolForm reads the optional proof of a passkey enrolment from the body.
+func bindEnrolForm(e *core.RequestEvent) (*webauthnRegisterBeginForm, error) {
+	form := &webauthnRegisterBeginForm{}
+
+	if e.Request.ContentLength != 0 {
+		if err := e.BindBody(form); err != nil {
+			return nil, firstApiError(err, e.BadRequestError("An error occurred while loading the submitted data.", err))
+		}
+	}
+
+	return form, nil
+}
+
+// enrolSignInFresh reports whether the session is a sign-in of the last
+// enrolFreshSignInMaxAge.
+func enrolSignInFresh(e *core.RequestEvent) bool {
 	age, hasSession := signInAge(e)
-	freshSignIn := hasSession && age <= enrolFreshSignInMaxAge && age >= -webauthnStepUpSkew
 
-	needPassword := hasCredentials || !freshSignIn
+	return hasSession && age <= enrolFreshSignInMaxAge && age >= -webauthnStepUpSkew
+}
 
-	if needPassword && !passwordUsable {
-		if hasCredentials {
-			return stepUpRequiredError(e)
+// enrolActiveTOTP returns the account's TOTP when it is enabled, else nil.
+func enrolActiveTOTP(e *core.RequestEvent, record *core.Record) (*core.TOTP, error) {
+	t, err := core.FindTOTPByRecord(e.App, record)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
 		}
 
-		return e.ForbiddenError("Sign in again, then add the passkey within 5 minutes.", validation.Errors{
-			"session": validation.NewError("sign_in_again", "Sign in again, then add the passkey within 5 minutes."),
+		return nil, e.InternalServerError("Failed to load the TOTP state.", err)
+	}
+
+	if t == nil || !t.Enabled() {
+		return nil, nil
+	}
+
+	return t, nil
+}
+
+// requireEnrolPasswordUsable stops an account that cannot prove itself with a
+// password (the collection has password sign-in off, or the account never had
+// one) before any proof is asked for.
+func requireEnrolPasswordUsable(e *core.RequestEvent, record *core.Record, hasCredentials bool) error {
+	if record.Collection().PasswordAuth.Enabled && record.GetString(core.FieldNamePassword+":hash") != "" {
+		return nil
+	}
+
+	if hasCredentials {
+		return stepUpRequiredError(e)
+	}
+
+	return e.ForbiddenError("Sign in again, then add the passkey within 5 minutes.", validation.Errors{
+		"session": validation.NewError("sign_in_again", "Sign in again, then add the passkey within 5 minutes."),
+	})
+}
+
+// checkEnrolPassword verifies the current password of a passkey enrolment.
+func checkEnrolPassword(e *core.RequestEvent, record *core.Record, form *webauthnRegisterBeginForm, hasCredentials bool) error {
+	msg := "The current password is required to add a passkey."
+	errs := validation.Errors{}
+	if hasCredentials {
+		// the password may not exist (accounts made by SSO, a code or SCIM
+		// get a random one): a passkey is the other way in, and the
+		// hosted page tries it first
+		msg = "The current password is required to add another passkey, or sign in again with a passkey."
+		errs["passkey"] = validation.NewError(StepUpRequiredCode, "A recent passkey verification is required.")
+	}
+	errs["password"] = validation.NewError("validation_invalid_password", msg)
+	invalid := e.BadRequestError("An error occurred while validating the submitted data.", errs)
+
+	if form.Password == "" {
+		return invalid // nothing was guessed, so nothing is charged
+	}
+
+	// the wrong-guess budget is per account, not per address (review 4)
+	attempt, err := reserveProofAttempt(e, "pkenrol", record)
+	if err != nil {
+		return err
+	}
+	if !record.ValidatePassword(form.Password) {
+		return invalid
+	}
+	attempt.right()
+
+	return nil
+}
+
+// checkEnrolTOTP verifies the TOTP or backup code of a passkey enrolment.
+func checkEnrolTOTP(e *core.RequestEvent, record *core.Record, t *core.TOTP, code string) error {
+	if code == "" {
+		return e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
+			"totpCode": validation.NewError("validation_required", "A TOTP or backup code is required to add a passkey."),
 		})
 	}
 
-	t, err := core.FindTOTPByRecord(e.App, record)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return e.InternalServerError("Failed to load the TOTP state.", err)
+	attempt, err := reserveProofAttempt(e, "pkenrol", record)
+	if err != nil {
+		return err
 	}
-	totpOn := err == nil && t != nil && t.Enabled()
-
-	if needPassword {
-		msg := "The current password is required to add a passkey."
-		errs := validation.Errors{}
-		if hasCredentials {
-			// the password may not exist (accounts made by SSO, a code or SCIM
-			// get a random one): a passkey is the other way in, and the
-			// hosted page tries it first
-			msg = "The current password is required to add another passkey, or sign in again with a passkey."
-			errs["passkey"] = validation.NewError(StepUpRequiredCode, "A recent passkey verification is required.")
-		}
-		errs["password"] = validation.NewError("validation_invalid_password", msg)
-		invalid := e.BadRequestError("An error occurred while validating the submitted data.", errs)
-
-		if form.Password == "" {
-			return invalid // nothing was guessed, so nothing is charged
-		}
-
-		// the wrong-guess budget is per account, not per address (review 4)
-		attempt, err := reserveProofAttempt(e, "pkenrol", record)
-		if err != nil {
-			return err
-		}
-		if !record.ValidatePassword(form.Password) {
-			return invalid
-		}
-		attempt.right()
+	ok, err := verifySecondFactor(auditContext(e), e.App, t, code, true)
+	if err != nil {
+		attempt.right() // no verdict on the code: do not charge it
+		return e.InternalServerError("Failed to verify the code.", err)
 	}
-
-	if totpOn {
-		if form.TOTPCode == "" {
-			return e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
-				"totpCode": validation.NewError("validation_required", "A TOTP or backup code is required to add a passkey."),
-			})
-		}
-
-		attempt, err := reserveProofAttempt(e, "pkenrol", record)
-		if err != nil {
-			return err
-		}
-		ok, err := verifySecondFactor(auditContext(e), e.App, t, form.TOTPCode, true)
-		if err != nil {
-			attempt.right() // no verdict on the code: do not charge it
-			return e.InternalServerError("Failed to verify the code.", err)
-		}
-		if !ok {
-			return e.BadRequestError("Invalid code.", validation.Errors{
-				"totpCode": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
-			})
-		}
-		attempt.right()
+	if !ok {
+		return e.BadRequestError("Invalid code.", validation.Errors{
+			"totpCode": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
+		})
 	}
+	attempt.right()
 
 	return nil
 }

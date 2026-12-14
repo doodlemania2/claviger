@@ -52,16 +52,8 @@ func (m *module) endSessionGate(e *core.RequestEvent, r *http.Request) (*http.Re
 		return r, false // the library decides; with no cookie there is nothing to revoke
 	}
 
-	if r.Method == http.MethodPost {
-		if c, err := r.Cookie(logoutConfirmCookie); err == nil && c.Value != "" &&
-			hashEqual(hashToken(c.Value), r.PostForm.Get("csrf")) {
-			http.SetCookie(e.Response, &http.Cookie{
-				Name: logoutConfirmCookie, Path: mountPath, MaxAge: -1, HttpOnly: true,
-				Secure: m.secureCookies(), SameSite: http.SameSiteStrictMode,
-			})
-
-			return r.WithContext(context.WithValue(r.Context(), ctxKeyLogoutConfirmed, true)), false
-		}
+	if r.Method == http.MethodPost && m.logoutConfirmed(e, r) {
+		return r.WithContext(context.WithValue(r.Context(), ctxKeyLogoutConfirmed, true)), false
 	}
 
 	secret := randomToken(24)
@@ -71,13 +63,7 @@ func (m *module) endSessionGate(e *core.RequestEvent, r *http.Request) (*http.Re
 		Secure: m.secureCookies(), SameSite: http.SameSiteStrictMode,
 	})
 
-	view := &endSessionView{Action: mountPath + "/end_session", CSRF: hashToken(secret)}
-
-	for _, k := range logoutCarry {
-		if v := r.Form.Get(k); v != "" && len(v) <= 2048 {
-			view.Fields = append(view.Fields, endSessionField{Name: k, Value: v})
-		}
-	}
+	view := newEndSessionView(r, secret)
 
 	text := apis.NewPageText(e, "")
 	title := text.T("oidc.chooser.signOut")
