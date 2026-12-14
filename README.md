@@ -194,7 +194,9 @@ the keys, and switch on the actions that need it (sign-up, sign-in, OTP and rese
 passkey login). Clients send `X-Captcha-Token` or a `captchaToken` body field; a rejected
 token is a `400` with `data.captchaToken.code` of `captcha_failed`. If the provider is
 unreachable, requests pass by default so an outage cannot lock people out; set `failClosed` to
-refuse them. Rate limit counters are kept in `auxiliary.db`, so a restart does not reset them.
+refuse them. Only a real provider failure counts as an outage: a token longer than 8 KiB is a
+`captcha_failed` without a provider call, and a client that drops its connection mid-request does not
+cancel the check. Rate limit counters are kept in `auxiliary.db`, so a restart does not reset them.
 
 **Security headers.** Responses carry the usual hardening headers. `Strict-Transport-Security`
 (`max-age=15552000`, no `includeSubDomains`, no `preload`) is sent only on requests that arrived over

@@ -111,12 +111,8 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		return e.Error(http.StatusServiceUnavailable, "Text messages are not configured.", err)
 	}
 
-	if !e.HasSuperuserAuth() {
-		key := collection.Id + ":" + phone
-		if !allowKeyed(e, "@claviger_smsotp_15m", key, smsOTPPerNumberShort) ||
-			!allowKeyed(e, "@claviger_smsotp_day", key, smsOTPPerNumberDay) {
-			return e.TooManyRequestsError("Too many codes were sent to this number. Please try again later.", nil)
-		}
+	if !e.HasSuperuserAuth() && !smsOTPSendAllowed(e, collection, phone) {
+		return e.TooManyRequestsError("Too many codes were sent. Please try again later.", nil)
 	}
 
 	record, err := e.App.FindFirstRecordByData(collection, cfg.PhoneField, phone)
@@ -249,15 +245,14 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 	want := row.GetString("codeHash")
 	got := smsOTPCodeHash(collection.Id, phone, strings.TrimSpace(form.Code))
 
+	// the attempt is claimed before the code is compared, with one atomic
+	// UPDATE, so guesses that arrive together cannot all see the same count
+	if !claimSMSOTPAttempt(e.App, row.Id) {
+		_ = e.App.Delete(row)
+		return invalid("too many wrong codes")
+	}
+
 	if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
-		attempts := row.GetInt("attempts") + 1
-		if attempts >= smsOTPMaxAttempts {
-			_ = e.App.Delete(row)
-		} else {
-			// a counter, not a model change worth hooks
-			_, _ = e.App.NonconcurrentDB().Update(core.CollectionNameSMSOTPs,
-				dbx.Params{"attempts": attempts}, dbx.HashExp{"id": row.Id}).Execute()
-		}
 		return invalid("incorrect code")
 	}
 
@@ -271,12 +266,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid(err.Error())
 	}
 
-	if cfg.VerifiedField != "" && !record.GetBool(cfg.VerifiedField) {
-		record.Set(cfg.VerifiedField, true)
-		if err := e.App.WithContext(auditContextAs(e, record)).Save(record); err != nil {
-			e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
-		}
-	}
+	markSMSOTPPhoneVerified(e, cfg, record)
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)
 

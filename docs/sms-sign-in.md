@@ -21,6 +21,7 @@ Admin UI: the collection, **Options**, **Text message code (SMS)**. Or the colle
 | `length` | Digits of a code, 4 to 10 (default 6). |
 | `duration` | Lifetime of a code in seconds, 60 to 1800 (default 300). |
 | `template` | The message, with `{OTP}` (required) and `{APP_NAME}`. Default: `{OTP} is your {APP_NAME} sign-in code.` |
+| `maxSendsPerIpHour`, `maxSendsPerHour` | Optional send budgets per client address and per collection, per hour. Default 200 and 1000; `-1` turns a cap off (see Limits). |
 | `senderName` | Optional. The name the texts come from (the brand registered with your provider). The hosted sign-in page always shows a consent line under the phone field with this name, or the app name when empty (see [Opt-in consent](#opt-in-consent)). |
 | `domainBound` | Optional, on by default. Set it to `false` to leave the last line `@<host> #<code>` out of the text (see the note below the options). Over the API, send `true` (or `null`) to turn the line back on: leaving the key out of an update keeps the stored value. |
 | `termsUrl`, `privacyUrl` | Optional absolute `https` URLs (`http` only for `localhost`, `127.0.0.1` and `::1`, for local development). When set, "Terms" and "Privacy Policy" links open in a new tab after the consent line. Other schemes (`javascript:`, `data:`, relative paths), plain `http` on other hosts and URLs with credentials are refused. |
@@ -86,9 +87,19 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
 - **The same answer for every number.** An unknown number (with sign-up off) or a banned account gets an `otpId`
   and no text, so the endpoint does not tell who has an account.
 - **One live code per number.** A new request replaces the previous code.
-- **Limits.** Per number, whatever the client address: 3 codes per 15 minutes and 10 per day (`429` beyond). The
-  per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code.
+- **Limits.** Per number, whatever the client address: 3 codes per 15 minutes and 10 per day (`429` beyond). Every
+  send costs money, so two more budgets always apply (not tied to the optional rate limit settings): per client
+  address, 200 code requests per hour, and per collection, 1000 per hour (`429` beyond; superusers are exempt).
+  Tune them with the collection options `maxSendsPerIpHour` and `maxSendsPerHour` (`0` or unset is the default, `-1`
+  turns that cap off). A venue where many bidders share one wifi address needs a higher `maxSendsPerIpHour`; when
+  the collection cap is hit, nobody gets a code until the hour moves on, so size it above your busiest hour. The
+  budgets count requests, so an unknown number (sign-up off) uses budget too and the answer never tells whether the
+  number has an account. The
+  per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code: a guess takes one of the five with one atomic database update before the code is compared, so guesses that arrive together cannot exceed the cap.
   The CAPTCHA action `otp_request` (Settings, CAPTCHA, #91) covers the request.
+- **Pre-created accounts.** The first code that proves a number (the `verifiedField` was false) also refreshes the
+  account's token key, so the account is taken back from whoever created it with that number before its owner did: see
+  [Account pre-hijacking](#account-pre-hijacking).
 - **Single use.** A used code is deleted before the sign-in completes. A code for a number that changed after it was
   sent is refused.
 - **No sender configured** is `503`.
@@ -135,3 +146,23 @@ Identify people by `sub` and `collection`, never by the number: a number can cha
 
 Texts to US numbers from an application need A2P 10DLC registration (or a toll-free or short code sender) with
 your provider. See [sms.md](sms.md#legal).
+
+## Account pre-hijacking
+
+The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
+that lets a user set it), someone can create an account with a number that is not theirs before its owner signs in,
+with their own email and password. `verifiedField` cannot be set by clients. On the **first** code sign-in that
+proves a number (the `verifiedField` was false) the account is taken back:
+
+- a new random password is set (the old password stops working);
+- the token key is refreshed (every existing session ends);
+- the email is cleared and its verified flag cleared, so a password reset cannot go to the creator's address.
+
+**Exception:** if the collection's email field is **required**, the email cannot be cleared, so it is kept (with its
+verified state). The password and the sessions are still reset, but a password reset by email would reach whoever set
+that email. On such a collection keep the phone field out of reach of clients (a superuser-only `createRule`, or a
+rule with `@request.body.phone:isset = false`).
+
+A returning user (the number was already proved) keeps password, email and sessions. An account an operator created
+with an email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
+numbers you have proved yourself.
