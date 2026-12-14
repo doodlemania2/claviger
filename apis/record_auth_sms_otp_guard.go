@@ -12,23 +12,32 @@ import (
 	"github.com/doodlemania2/claviger/tools/types"
 )
 
-// claimSMSOTPAttempt takes one of the smsOTPMaxAttempts guesses a code allows
-// and reports whether it got one. It is a single conditional UPDATE, so any
-// number of concurrent guesses together evaluate at most smsOTPMaxAttempts
-// codes; a read of the count followed by a write of count+1 would let every
-// guess of a burst see the same count.
-func claimSMSOTPAttempt(app core.App, id string) bool {
+// claimSMSOTPAttempt takes one of the smsOTPMaxAttempts guesses a code allows.
+// It is a single conditional UPDATE, so any number of concurrent guesses
+// together evaluate at most smsOTPMaxAttempts codes; a read of the count
+// followed by a write of count+1 would let every guess of a burst see the same
+// count. granted is false when the code has no attempt left (or is gone); err
+// is a database failure, which says nothing about the count.
+func claimSMSOTPAttempt(app core.App, id string) (granted bool, err error) {
 	res, err := app.NonconcurrentDB().NewQuery(
 		"UPDATE {{" + core.CollectionNameSMSOTPs + "}} SET [[attempts]] = [[attempts]] + 1 " +
 			"WHERE [[id]] = {:id} AND [[attempts]] < {:max}",
 	).Bind(dbx.Params{"id": id, "max": smsOTPMaxAttempts}).Execute()
 	if err != nil {
-		return false
+		return false, err
 	}
 
 	n, err := res.RowsAffected()
 
-	return err == nil && n == 1
+	return n == 1, err
+}
+
+// smsOTPSpent reports whether the code has used all its attempts (cleanup: the
+// last wrong guess deletes the row, a later one would find it refused anyway).
+func smsOTPSpent(app core.App, id string) bool {
+	row, err := app.FindRecordById(core.CollectionNameSMSOTPs, id)
+
+	return err == nil && row.GetInt("attempts") >= smsOTPMaxAttempts
 }
 
 // smsOTPSendAllowed spends one request from the budgets of a code request:
@@ -195,12 +204,23 @@ func checkSMSOTPCode(e *core.RequestEvent, collection *core.Collection, form *au
 
 	// the attempt is claimed before the code is compared, with one atomic
 	// UPDATE, so guesses that arrive together cannot all see the same count
-	if !claimSMSOTPAttempt(e.App, row.Id) {
+	granted, err := claimSMSOTPAttempt(e.App, row.Id)
+	if err != nil {
+		// not a verdict on the code: keep it, refuse this request
+		e.App.Logger().Error("Failed to count a sign-in code attempt", "error", err)
+		return nil, "the attempt could not be counted"
+	}
+
+	if !granted {
 		_ = e.App.Delete(row)
 		return nil, "too many wrong codes"
 	}
 
 	if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
+		if smsOTPSpent(e.App, row.Id) {
+			_ = e.App.Delete(row)
+		}
+
 		return nil, "incorrect code"
 	}
 
