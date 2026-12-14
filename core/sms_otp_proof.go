@@ -47,3 +47,12 @@ func RecordSMSNumberProof(app App, record *Record) error {
 
 	return nil
 }
+
+// DeleteSMSNumberProof forgets that a number of the record was ever proved.
+func DeleteSMSNumberProof(app App, record *Record) error {
+	_, err := app.NonconcurrentDB().Delete(CollectionNameSMSOTPProofs, dbx.HashExp{
+		"collectionRef": record.Collection().Id, "recordRef": record.Id,
+	}).Execute()
+
+	return err
+}

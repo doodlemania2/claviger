@@ -317,14 +317,23 @@ func SignInSMSSender(app App) (sms.Sender, error) {
 func clearSMSOTPVerifiedOnChange(app App, record *Record, c SMSOTPConfig) {
 	original := record.Original()
 
-	if original.GetString(c.PhoneField) == record.GetString(c.PhoneField) ||
-		original.GetBool(c.VerifiedField) != record.GetBool(c.VerifiedField) {
+	if original.GetString(c.PhoneField) == record.GetString(c.PhoneField) {
+		return
+	}
+
+	// an emptied number forgets the proof: the account is open to a first
+	// proof again, as one that never had a number
+	if record.GetString(c.PhoneField) == "" {
+		_ = DeleteSMSNumberProof(app, record)
+	}
+
+	if original.GetBool(c.VerifiedField) != record.GetBool(c.VerifiedField) {
 		return
 	}
 
 	record.Set(c.VerifiedField, false)
 
-	if original.GetBool(c.VerifiedField) {
+	if original.GetBool(c.VerifiedField) && record.GetString(c.PhoneField) != "" {
 		_ = RecordSMSNumberProof(app, record)
 	}
 }

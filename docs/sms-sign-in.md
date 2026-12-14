@@ -183,7 +183,7 @@ rule with `@request.body.phone:isset = false`).
 
 A returning user (the number was already proved) keeps password, email and sessions. So does a verified owner who
 **changed** their number: the flag goes false on the change, but the account has its proof row, so the first code on the
-new number only sets the flag again (a stolen session cannot wipe the owner by signing in on its own number). A row is
+new number only sets the flag again (a stolen session cannot wipe the owner by signing in on its own number). The row is deleted when a manager empties the account's number (the account is then open to a first proof again). A row is
 written at sign-up by code, at the first code sign-in of an already verified account, and when a verified number is
 changed. Accounts whose number an operator verified by hand, and whose owner never signed in by code before changing the
 number, are covered by the last of these. Accounts verified before this table existed have no row until one of those

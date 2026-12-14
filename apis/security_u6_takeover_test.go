@@ -171,3 +171,35 @@ func TestSMSOTPFirstProofThatCannotBeStoredFailsTheSignIn(t *testing.T) {
 		t.Fatal("a failed takeover left a partial change")
 	}
 }
+
+// A manager who empties a proved number reopens the account to a first proof:
+// the proof row goes with the number, or the owner could swap in another one.
+func TestSMSOTPEmptyingTheNumberForgetsTheProof(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, true)
+
+	_, body := env.request("+12125550111")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+	status, body := env.verify(otpId, code)
+	if status != http.StatusOK {
+		t.Fatalf("sign-up: %d %v", status, body)
+	}
+	id := body["record"].(map[string]any)["id"].(string)
+
+	r, _ := env.app.FindRecordById(env.col, id)
+	if has, _ := core.HasSMSNumberProof(env.app, r); !has {
+		t.Fatal("setup: no proof row after the sign-up")
+	}
+
+	r.Set("phone", "")
+	if err := env.app.Save(r); err != nil {
+		t.Fatal(err)
+	}
+
+	r, _ = env.app.FindRecordById(env.col, id)
+	if has, _ := core.HasSMSNumberProof(env.app, r); has {
+		t.Fatal("the proof row survived the number being emptied")
+	}
+}
