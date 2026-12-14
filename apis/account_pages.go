@@ -250,38 +250,53 @@ function decodeOptions(o) {
   return o;
 }
 
+// The response of a successful begin (options and session token), kept so that
+// a cancelled or failed browser prompt can be retried without a second begin:
+// begin spends the authenticator or backup code of an account that has one.
+let begun = null;
+
+async function beginReset(base, field) {
+  const code = field.value.trim();
+  const res = await fetch(base + "begin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(code ? { token, totpCode: code } : { token }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const c = body && body.data && body.data.totpCode;
+    if (c) {
+      // the account has an authenticator app: ask for a code
+      document.getElementById("totpField").hidden = false;
+      field.focus();
+      show(t(c.code === "validation_invalid_totp" ? "js.account.passkey.wrongCode" : "js.account.passkey.needCode"), false);
+    } else if (res.status === 429) show(t("js.tooMany"), false);
+    else if (body && body.data && body.data.token) show(t("js.account.invalidLink"), false);
+    else show(t("js.account.failed"), false);
+    return null;
+  }
+  // the code is spent: do not keep it in the page
+  field.value = "";
+  return body;
+}
+
 // registers a new passkey with the emailed token (begin, the browser, finish)
 async function passkeyReset() {
   if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) {
     return show(t("js.account.passkey.unsupported"), false);
   }
   const base = "/api/collections/" + encodeURIComponent(collection) + "/confirm-passkey-reset/";
-  const field = form.elements.totpCode;
-  const code = field.value.trim();
   const button = form.querySelector("button");
   button.disabled = true;
   try {
-    const bres = await fetch(base + "begin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(code ? { token, totpCode: code } : { token }),
-    });
-    const begin = await bres.json().catch(() => ({}));
-    if (!bres.ok) {
-      const c = begin && begin.data && begin.data.totpCode;
-      if (c) {
-        // the account has an authenticator app: ask for a code
-        document.getElementById("totpField").hidden = false;
-        field.focus();
-        return show(t(c.code === "validation_invalid_totp" ? "js.account.passkey.wrongCode" : "js.account.passkey.needCode"), false);
-      }
-      if (bres.status === 429) return show(t("js.tooMany"), false);
-      if (begin && begin.data && begin.data.token) return show(t("js.account.invalidLink"), false);
-      return show(t("js.account.failed"), false);
+    if (!begun) {
+      begun = await beginReset(base, form.elements.totpCode);
+      if (!begun) return;
     }
     let cred;
     try {
-      cred = await navigator.credentials.create({ publicKey: decodeOptions(begin.options || begin.publicKey || begin) });
+      // a fresh copy each time: decodeOptions changes what it is given
+      cred = await navigator.credentials.create({ publicKey: decodeOptions(structuredClone(begun.options || begun.publicKey || begun)) });
     } catch (e) {
       return show(t("js.account.passkey.cancelled"), false);
     }
@@ -290,7 +305,7 @@ async function passkeyReset() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         token,
-        sessionToken: begin.sessionToken,
+        sessionToken: begun.sessionToken,
         name: form.elements.credentialName.value.trim(),
         id: cred.id,
         rawId: bufToB64u(cred.rawId),
@@ -302,11 +317,16 @@ async function passkeyReset() {
         },
       }),
     });
-    if (!fres.ok) return show(fres.status === 429 ? t("js.tooMany") : t("js.account.failed"), false);
+    if (!fres.ok) {
+      // the session is single use: a refused finish needs a new begin (and a new code)
+      begun = null;
+      return show(fres.status === 429 ? t("js.tooMany") : t("js.account.failed"), false);
+    }
     form.hidden = true;
     document.getElementById("done").hidden = false;
     show(t("js.account.passkey.done"), true);
   } catch (e) {
+    begun = null;
     show(t("js.account.failed"), false);
   } finally {
     button.disabled = false;
