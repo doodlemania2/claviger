@@ -203,3 +203,29 @@ func TestSMSOTPEmptyingTheNumberForgetsTheProof(t *testing.T) {
 		t.Fatal("the proof row survived the number being emptied")
 	}
 }
+
+// The proof row is part of the takeover: when it cannot be written the first
+// proof does not go through half done.
+func TestSMSOTPFirstProofWithoutAWritableProofRowFailsTheSignIn(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	r := env.addBidderWithEmail("+12125550112", "attacker@example.test")
+
+	_, body := env.request("+12125550112")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+
+	release := tests.BlockWrites(t, env.app, "u6_block_proofs", core.CollectionNameSMSOTPProofs, "INSERT", "")
+	status, body := env.verify(otpId, code)
+	release()
+
+	if status != http.StatusBadRequest || body["token"] != nil {
+		t.Fatalf("expected a failed sign-in, got %d %v", status, body)
+	}
+
+	fresh, _ := env.app.FindRecordById(env.col, r.Id)
+	if fresh.Email() != "attacker@example.test" || fresh.GetBool("phoneVerified") || !fresh.ValidatePassword("1234567890") {
+		t.Fatal("a failed first proof left a partial change")
+	}
+}
