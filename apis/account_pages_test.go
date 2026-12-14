@@ -24,6 +24,7 @@ func TestAccountPages(t *testing.T) {
 	reset, _ := user.NewPasswordResetToken()
 	verify, _ := user.NewVerificationToken()
 	change, _ := user.NewEmailChangeToken("new@example.com")
+	passkeyReset, _ := user.NewPasskeyResetToken()
 
 	type want struct {
 		status int
@@ -35,7 +36,13 @@ func TestAccountPages(t *testing.T) {
 		"/auth/confirm-password-reset/" + reset: {200, []string{`data-collection="users"`, `name="passwordConfirm"`, `/api/account-pages.js`}, []string{"/_/"}},
 		"/auth/confirm-verification/" + verify:  {200, []string{`data-kind="confirm-verification"`, `data-collection="users"`}, nil},
 		"/auth/confirm-email-change/" + change:  {200, []string{`data-kind="confirm-email-change"`, `name="password"`}, nil},
+		"/auth/confirm-passkey-reset/" + passkeyReset: {200, []string{
+			`data-kind="confirm-passkey-reset"`, `data-collection="users"`, `data-email="test@example.com"`,
+			`name="credentialName"`, `name="totpCode"`, `id="totpField" hidden`, `href="/passkeys"`, `/api/account-pages.js`,
+		}, []string{"/_/", "<script>"}},
 		// a token of another kind is not accepted, nor is garbage
+		"/auth/confirm-passkey-reset/" + reset:   {400, []string{"invalid or has expired"}, []string{"account-pages.js", `name="credentialName"`}},
+		"/auth/confirm-passkey-reset/not-a-jwt":  {400, []string{"invalid or has expired"}, []string{"account-pages.js"}},
 		"/auth/confirm-password-reset/" + verify: {400, []string{"invalid or has expired"}, []string{"account-pages.js", `data-collection="users"`}},
 		"/auth/confirm-verification/not-a-jwt":   {400, []string{"invalid or has expired"}, []string{"account-pages.js"}},
 	}
@@ -100,4 +107,34 @@ func TestAccountPageTitleCarriesTheOperatorsAppName(t *testing.T) {
 			ExpectedEvents:     map[string]int{"*": 0},
 		}).Test(t)
 	}
+}
+
+// fork-local: the passkey reset page is the one a normal user can open, it
+// carries no inline script, and its script knows the WebAuthn ceremony.
+func TestAccountPagePasskeyResetScript(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	user, _ := app.FindAuthRecordByEmail("users", "test@example.com")
+	token, _ := user.NewPasskeyResetToken()
+
+	(&tests.ApiScenario{
+		Name:   "page",
+		Method: http.MethodGet,
+		URL:    "/auth/confirm-passkey-reset/" + token,
+		// no inline script or handler, no em dash in the copy
+		ExpectedContent:    []string{`<script type="module" src="/api/account-pages.js`},
+		NotExpectedContent: []string{"<script>", "<script type=\"module\">", " onclick=", " onsubmit=", " onload=", "\u2014", "&mdash;"},
+		ExpectedStatus:     200,
+		ExpectedEvents:     map[string]int{"*": 0},
+	}).Test(t)
+
+	(&tests.ApiScenario{
+		Name: "script", Method: http.MethodGet, URL: "/api/account-pages.js",
+		ExpectedStatus:  200,
+		ExpectedContent: []string{"/confirm-passkey-reset/", `base + "begin"`, `base + "finish"`, "navigator.credentials.create", "totpCode"},
+		ExpectedEvents:  map[string]int{"*": 0},
+	}).Test(t)
 }

@@ -15,6 +15,7 @@ import (
 //	GET /auth/confirm-password-reset/{token}  choose a new password
 //	GET /auth/confirm-verification/{token}    verify the email address
 //	GET /auth/confirm-email-change/{token}    confirm a new email address
+//	GET /auth/confirm-passkey-reset/{token}   register a new passkey (WebAuthn)
 //
 // Upstream opens these in the admin UI (/_/#/auth/confirm-...), which an edge
 // gateway that guards /_ hides behind its own login. These pages have no
@@ -34,6 +35,7 @@ var accountPageKinds = map[string]accountPageKind{
 	"confirm-password-reset": {core.TokenTypePasswordReset, "js.account.reset.title"},
 	"confirm-verification":   {core.TokenTypeVerification, "js.account.verify.title"},
 	"confirm-email-change":   {core.TokenTypeEmailChange, "js.account.emailChange.title"},
+	"confirm-passkey-reset":  {core.TokenTypePasskeyReset, "js.account.passkey.title"},
 }
 
 func bindAccountPages(app core.App) {
@@ -93,6 +95,20 @@ func accountTokenCollection(app core.App, token, tokenType string) *core.Collect
 	return col
 }
 
+// accountTokenEmail is the email claim of a token, shown on the passkey reset
+// page so the person sees which account the passkey is for. Display only; the
+// confirm endpoints verify the token.
+func accountTokenEmail(token string) string {
+	claims, err := security.ParseUnverifiedJWT(token)
+	if err != nil {
+		return ""
+	}
+
+	email, _ := claims["email"].(string)
+
+	return email
+}
+
 func accountPage(kind string) func(e *core.RequestEvent) error {
 	k := accountPageKinds[kind]
 
@@ -106,6 +122,7 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 		if col := accountTokenCollection(e.App, token, k.tokenType); col != nil {
 			d.Collection = col.Name
 			d.Token = token
+			d.Email = accountTokenEmail(token)
 		} else {
 			status = http.StatusBadRequest
 			d.Invalid = true
@@ -128,6 +145,7 @@ type accountPageData struct {
 	Text              *PageText
 	Kind, Title       string
 	Collection, Token string
+	Email             string
 	Invalid           bool
 }
 
@@ -146,7 +164,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <link rel="stylesheet" href="/api/account-pages.css?v={{accountCSSHash}}">
 {{.Text.DataBlock}}</head>
 <body>
-<main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}">
+<main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}" data-email="{{.Email}}">
 <h1>{{.Title}}</h1>
 {{if .Invalid}}<p class="msg err" role="alert">{{.Text.T "js.account.invalidLink"}}</p>
 {{else if eq .Kind "confirm-password-reset"}}<form id="form">
@@ -157,6 +175,14 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 {{else if eq .Kind "confirm-verification"}}<form id="form">
 <button type="submit">{{.Text.T "js.account.verify.button"}}</button>
 </form>
+{{else if eq .Kind "confirm-passkey-reset"}}<form id="form">
+<p class="sub">{{.Text.T "js.account.passkey.lead"}} <strong>{{.Email}}</strong></p>
+<p class="sub">{{.Text.T "js.account.passkey.warning"}}</p>
+<label>{{.Text.T "js.account.passkey.name"}}<input name="credentialName" type="text" autocomplete="off" maxlength="100"></label>
+<div id="totpField" hidden><label>{{.Text.T "js.account.passkey.code"}}<input name="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="status"></label></div>
+<button type="submit">{{.Text.T "js.account.passkey.button"}}</button>
+</form>
+<p id="done" class="sub" hidden><a href="/passkeys">{{.Text.T "js.account.passkey.signIn"}}</a></p>
 {{else}}<form id="form">
 <p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
@@ -195,9 +221,98 @@ function fieldMessage(body) {
   return "";
 }
 
+// base64url <-> ArrayBuffer, as in the sign-in page
+const b64uToBuf = (s) => {
+  s = String(s).replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+};
+const bufToB64u = (buf) => {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.byteLength; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+function decodeOptions(o) {
+  if (o && o.publicKey) o = o.publicKey;
+  if (o.challenge) o.challenge = b64uToBuf(o.challenge);
+  if (o.user && o.user.id) o.user.id = b64uToBuf(o.user.id);
+  for (const k of ["allowCredentials", "excludeCredentials"]) {
+    if (Array.isArray(o[k])) o[k] = o[k].map((c) => ({ ...c, id: b64uToBuf(c.id) }));
+  }
+  return o;
+}
+
+// registers a new passkey with the emailed token (begin, the browser, finish)
+async function passkeyReset() {
+  if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) {
+    return show(t("js.account.passkey.unsupported"), false);
+  }
+  const base = "/api/collections/" + encodeURIComponent(collection) + "/confirm-passkey-reset/";
+  const field = form.elements.totpCode;
+  const code = field.value.trim();
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const bres = await fetch(base + "begin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(code ? { token, totpCode: code } : { token }),
+    });
+    const begin = await bres.json().catch(() => ({}));
+    if (!bres.ok) {
+      const c = begin && begin.data && begin.data.totpCode;
+      if (c) {
+        // the account has an authenticator app: ask for a code
+        document.getElementById("totpField").hidden = false;
+        field.focus();
+        return show(t(c.code === "validation_invalid_totp" ? "js.account.passkey.wrongCode" : "js.account.passkey.needCode"), false);
+      }
+      if (bres.status === 429) return show(t("js.tooMany"), false);
+      if (begin && begin.data && begin.data.token) return show(t("js.account.invalidLink"), false);
+      return show(t("js.account.failed"), false);
+    }
+    let cred;
+    try {
+      cred = await navigator.credentials.create({ publicKey: decodeOptions(begin.options || begin.publicKey || begin) });
+    } catch (e) {
+      return show(t("js.account.passkey.cancelled"), false);
+    }
+    const fres = await fetch(base + "finish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token,
+        sessionToken: begin.sessionToken,
+        name: form.elements.credentialName.value.trim(),
+        id: cred.id,
+        rawId: bufToB64u(cred.rawId),
+        type: cred.type,
+        clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+        response: {
+          attestationObject: bufToB64u(cred.response.attestationObject),
+          clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+        },
+      }),
+    });
+    if (!fres.ok) return show(fres.status === 429 ? t("js.tooMany") : t("js.account.failed"), false);
+    form.hidden = true;
+    document.getElementById("done").hidden = false;
+    show(t("js.account.passkey.done"), true);
+  } catch (e) {
+    show(t("js.account.failed"), false);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   show("");
+  if (kind === "confirm-passkey-reset") return passkeyReset();
   const payload = { token };
   if (kind === "confirm-password-reset") {
     payload.password = form.elements.password.value;

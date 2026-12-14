@@ -71,6 +71,8 @@ export function watch(page: Page, problems: Problems) {
         if (m.type() === "error") {
             // the 400 that asks for the password (or code) before a passkey is added is the page's normal step
             if (/status of 400.*\/auth-with-webauthn\/register-begin/.test(`${m.text()} @ ${m.location().url}`)) return;
+            // a spent or expired passkey reset link is refused with a 400 and the hosted page says so
+            if (/status of 400.*\/confirm-passkey-reset\/begin/.test(`${m.text()} @ ${m.location().url}`)) return;
             problems.list.push(`console.error: ${m.text()} @ ${m.location().url}`);
         }
         // Chromium reports CSP blocks as console messages too

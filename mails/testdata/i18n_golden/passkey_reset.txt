@@ -77,7 +77,7 @@ Subject: Reset your acme_test passkey
     <p>Hello,</p>
 <p>Click on the button below to register a new passkey on this device. This link will replace any previously registered passkeys for your account.</p>
 <p>
-  <a class="btn" href="http://localhost:8090/_/#/auth/confirm-passkey-reset/JWT" target="_blank" rel="noopener">Reset passkey</a>
+  <a class="btn" href="http://localhost:8090/auth/confirm-passkey-reset/JWT" target="_blank" rel="noopener">Reset passkey</a>
 </p>
 <p><i>If you didn't ask to reset your passkey, you can ignore this email.</i></p>
 <p>
