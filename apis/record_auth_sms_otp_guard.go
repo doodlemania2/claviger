@@ -8,6 +8,8 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/security"
+	"github.com/doodlemania2/claviger/tools/types"
 )
 
 // claimSMSOTPAttempt takes one of the smsOTPMaxAttempts guesses a code allows
@@ -29,12 +31,12 @@ func claimSMSOTPAttempt(app core.App, id string) bool {
 	return err == nil && n == 1
 }
 
-// smsOTPSendAllowed spends one send from every budget of a code request: the
-// client address and the collection per hour (when not turned off, see
-// core.SMSOTPConfig.MaxSendsPerIPHour), and the destination number. Every send
+// smsOTPSendAllowed spends one request from the budgets of a code request:
+// the client address per hour (when not turned off, see
+// core.SMSOTPConfig.MaxSendsPerIPHour) and the destination number. Every send
 // costs money and may reach a stranger's phone, so no budget depends on an
-// optional setting. The budgets count requests, not texts, so the answer does
-// not tell a known number from an unknown one.
+// optional setting. They count requests, so the answer does not tell a known
+// number from an unknown one.
 func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone string) bool {
 	cfg := collection.SMSOTP
 
@@ -44,16 +46,54 @@ func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone 
 		return false
 	}
 
-	if n := cfg.SendsPerHour(); n > 0 &&
-		!allowKeyed(e, "@claviger_smsotp_all_1h_"+strconv.Itoa(n), collection.Id,
-			core.RateLimitRule{MaxRequests: n, Duration: 3600}) {
-		return false
-	}
-
 	key := collection.Id + ":" + phone
 
 	return allowKeyed(e, "@claviger_smsotp_15m", key, smsOTPPerNumberShort) &&
 		allowKeyed(e, "@claviger_smsotp_day", key, smsOTPPerNumberDay)
+}
+
+// smsOTPCollectionBudgetAllowed spends one text from the collection's hourly
+// budget. It is called only when a text is about to be queued.
+func smsOTPCollectionBudgetAllowed(e *core.RequestEvent, collection *core.Collection) bool {
+	n := collection.SMSOTP.SendsPerHour()
+	if n <= 0 || e.HasSuperuserAuth() {
+		return true
+	}
+
+	return allowKeyed(e, "@claviger_smsotp_all_1h_"+strconv.Itoa(n), collection.Id,
+		core.RateLimitRule{MaxRequests: n, Duration: 3600})
+}
+
+// storeSMSOTP replaces the live code of the number with a new one and returns
+// its row and the plain code. record is nil for a number with no account yet.
+func storeSMSOTP(e *core.RequestEvent, collection *core.Collection, record *core.Record, phone string) (*core.Record, string, error) {
+	otpCol, err := e.App.FindCachedCollectionByNameOrId(core.CollectionNameSMSOTPs)
+	if err != nil {
+		return nil, "", err
+	}
+
+	// one live code per number: a new one replaces the old
+	db := e.App.NonconcurrentDB()
+	now := types.NowDateTime()
+	_, _ = db.Delete(core.CollectionNameSMSOTPs, dbx.Or(
+		dbx.NewExp("[[expires]] < {:now}", dbx.Params{"now": now.String()}),
+		dbx.HashExp{"collectionRef": collection.Id, "phone": phone},
+	)).Execute()
+
+	cfg := collection.SMSOTP
+	code := security.RandomStringWithAlphabet(cfg.CodeLength(), "0123456789")
+
+	row := core.NewRecord(otpCol)
+	row.Set("collectionRef", collection.Id)
+	if record != nil {
+		row.Set("recordRef", record.Id)
+	}
+	row.Set("phone", phone)
+	row.Set("codeHash", smsOTPCodeHash(collection.Id, phone, code))
+	row.Set("attempts", 0)
+	row.Set("expires", now.Add(time.Duration(cfg.CodeDuration())*time.Second))
+
+	return row, code, e.App.Save(row)
 }
 
 // markSMSOTPPhoneVerified records that a code proved the number of record.

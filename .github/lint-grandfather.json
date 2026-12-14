@@ -184,13 +184,7 @@
       "file": "apis/record_auth_sms_otp.go",
       "func": "recordRequestSMSOTP",
       "kind": "cyclo",
-      "value": 20
-    },
-    {
-      "file": "apis/record_auth_sms_otp.go",
-      "func": "recordRequestSMSOTP",
-      "kind": "funlen",
-      "value": 95
+      "value": 19
     },
     {
       "file": "apis/record_auth_totp.go",

@@ -87,3 +87,48 @@ func TestSMSOTPSendCapDefaults(t *testing.T) {
 		t.Fatalf("61st send from one address: %d, want 429", status)
 	}
 }
+
+// The collection budget pays for texts that are queued, not for requests: a
+// request refused by the per-number limit, or for a number that gets no text,
+// does not use it up.
+func TestSMSOTPCollectionBudgetCountsQueuedTextsOnly(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false) // sign-up off: an unknown number gets no text
+	env.setSendCaps(-1, 4)
+
+	known, other := u8Number(1), u8Number(2)
+	env.addBidder(known)
+	env.addBidder(other)
+
+	// many addresses asking for numbers that get no text
+	for i := 0; i < 8; i++ {
+		if status := env.requestFrom(fmt.Sprintf("198.51.100.%d", 20+i), u8Number(100+i)); status != http.StatusOK {
+			t.Fatalf("unknown number %d: %d", i, status)
+		}
+	}
+
+	// three texts to one number, then the per-number limit refuses
+	for i := 0; i < 3; i++ {
+		if status := env.requestFrom("198.51.100.40", known); status != http.StatusOK {
+			t.Fatalf("known number, request %d: %d", i, status)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if status := env.requestFrom("198.51.100.41", known); status != http.StatusTooManyRequests {
+			t.Fatalf("per-number limit, request %d: %d, want 429", i, status)
+		}
+	}
+
+	// the fourth text of the hour is still there to send...
+	if status := env.requestFrom("198.51.100.42", other); status != http.StatusOK {
+		t.Fatalf("a refused request used up the collection budget: %d", status)
+	}
+
+	// ...and the fifth is not
+	if status := env.requestFrom("198.51.100.43", other); status != http.StatusTooManyRequests {
+		t.Fatalf("5th text of the hour: %d, want 429", status)
+	}
+
+	env.waitText(4)
+}

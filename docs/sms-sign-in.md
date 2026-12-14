@@ -89,12 +89,13 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
 - **One live code per number.** A new request replaces the previous code.
 - **Limits.** Per number, whatever the client address: 3 codes per 15 minutes and 10 per day (`429` beyond). Every
   send costs money, so two more budgets always apply (not tied to the optional rate limit settings): per client
-  address, 200 code requests per hour, and per collection, 1000 per hour (`429` beyond; superusers are exempt).
+  address, 200 code requests per hour, and per collection, 1000 texts per hour (`429` beyond; superusers are exempt).
   Tune them with the collection options `maxSendsPerIpHour` and `maxSendsPerHour` (`0` or unset is the default, `-1`
   turns that cap off). A venue where many bidders share one wifi address needs a higher `maxSendsPerIpHour`; when
   the collection cap is hit, nobody gets a code until the hour moves on, so size it above your busiest hour. The
-  budgets count requests, so an unknown number (sign-up off) uses budget too and the answer never tells whether the
-  number has an account. The
+  per-address and per-number budgets count requests, so the answer never tells whether a number has an account. The
+  collection budget counts only texts that are queued (a request refused by another limit, or for a number that
+  gets no text, does not use it). The
   per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code: a guess takes one of the five with one atomic database update before the code is compared, so guesses that arrive together cannot exceed the cap.
   The CAPTCHA action `otp_request` (Settings, CAPTCHA, #91) covers the request.
 - **Pre-created accounts.** The first code that proves a number (the `verifiedField` was false) also refreshes the
