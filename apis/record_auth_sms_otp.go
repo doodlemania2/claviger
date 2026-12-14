@@ -118,15 +118,13 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 	}
 
 	// the same answer for every number: no text for an unknown number when
-	// sign-up is off, nor for a banned account
-	if (record == nil && !cfg.SignUp) || (record != nil && core.IsBanned(e.App, record)) {
+	// sign-up is off, for a banned account, nor once the collection's hourly
+	// budget is spent (it pays for texts that are queued, not for requests, so
+	// it is spent only after the other two are ruled out; a 429 here would tell
+	// a known number from an unknown one)
+	if (record == nil && !cfg.SignUp) || (record != nil && core.IsBanned(e.App, record)) ||
+		!smsOTPCollectionBudgetAllowed(e, collection) {
 		return e.JSON(http.StatusOK, map[string]string{"otpId": core.GenerateDefaultRandomId()})
-	}
-
-	// the collection's hourly budget pays for texts that are queued, not for
-	// requests (a refused or textless request must not use it up)
-	if !smsOTPCollectionBudgetAllowed(e, collection) {
-		return e.TooManyRequestsError("Too many codes were sent. Please try again later.", nil)
 	}
 
 	row, code, err := storeSMSOTP(e, collection, record, phone)

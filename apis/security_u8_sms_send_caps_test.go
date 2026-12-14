@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func (env *smsEnv) requestFrom(ip, phone string) int {
@@ -65,8 +66,15 @@ func TestSMSOTPSendsAreCappedPerCollectionPerHour(t *testing.T) {
 		}
 	}
 
-	if status := env.requestFrom("198.51.100.99", u8Number(4)); status != http.StatusTooManyRequests {
-		t.Fatalf("5th send of the hour: %d, want 429", status)
+	// the hour's budget is spent: no text, and the same answer a number with
+	// no account gets (a 429 would tell them apart)
+	if status := env.requestFrom("198.51.100.99", u8Number(4)); status != http.StatusOK {
+		t.Fatalf("5th send of the hour: %d, want the usual 200", status)
+	}
+	env.waitText(4)
+	time.Sleep(100 * time.Millisecond)
+	if n := len(env.fake.messages()); n != 4 {
+		t.Fatalf("%d texts, want 4", n)
 	}
 }
 
@@ -125,9 +133,13 @@ func TestSMSOTPCollectionBudgetCountsQueuedTextsOnly(t *testing.T) {
 		t.Fatalf("a refused request used up the collection budget: %d", status)
 	}
 
-	// ...and the fifth is not
-	if status := env.requestFrom("198.51.100.43", other); status != http.StatusTooManyRequests {
-		t.Fatalf("5th text of the hour: %d, want 429", status)
+	// ...and the fifth is not: no text, and the same 200 an unknown number
+	// gets, so the answer does not say which numbers have an account
+	if status := env.requestFrom("198.51.100.43", other); status != http.StatusOK {
+		t.Fatalf("5th text of the hour, known number: %d, want 200", status)
+	}
+	if status := env.requestFrom("198.51.100.44", u8Number(300)); status != http.StatusOK {
+		t.Fatalf("5th text of the hour, unknown number: %d, want 200", status)
 	}
 
 	env.waitText(4)

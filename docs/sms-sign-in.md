@@ -84,15 +84,16 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
 - **The number** may be E.164 or national; a national number is read in the first allowed region. A number that
   cannot be read is `400` with `data.phone.code == "validation_invalid_phone"`; one outside the allowed regions is
   `validation_sms_otp_region`.
-- **The same answer for every number.** An unknown number (with sign-up off) or a banned account gets an `otpId`
-  and no text, so the endpoint does not tell who has an account.
+- **The same answer for every number.** An unknown number (with sign-up off), a banned account, or any number once the collection's hourly
+  budget is spent gets an `otpId` and no text, so the endpoint does not tell who has an account.
 - **One live code per number.** A new request replaces the previous code.
 - **Limits.** Per number, whatever the client address: 3 codes per 15 minutes and 10 per day (`429` beyond). Every
   send costs money, so two more budgets always apply (not tied to the optional rate limit settings): per client
-  address, 200 code requests per hour, and per collection, 1000 texts per hour (`429` beyond; superusers are exempt).
+  address, 200 code requests per hour, and per collection, 1000 texts per hour (`429` beyond for the per-address budget; once the collection budget is spent the answer is the
+  usual `200` with no text, so it does not tell which numbers have an account; superusers are exempt).
   Tune them with the collection options `maxSendsPerIpHour` and `maxSendsPerHour` (`0` or unset is the default, `-1`
   turns that cap off). A venue where many bidders share one wifi address needs a higher `maxSendsPerIpHour`; when
-  the collection cap is hit, nobody gets a code until the hour moves on, so size it above your busiest hour. The
+  the collection cap is hit, nobody gets a text until the hour moves on (and nobody is told), so size it above your busiest hour. The
   per-address and per-number budgets count requests, so the answer never tells whether a number has an account. The
   collection budget counts only texts that are queued (a request refused by another limit, or for a number that
   gets no text, does not use it). The
