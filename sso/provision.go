@@ -254,7 +254,7 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 
 // takeOverUnverified claims a pre-registered, unverified account for the person
 // the identity provider just vouched for: it is marked verified and every
-// secret the pre-registerer set is dropped (password, token key, passkeys, API keys).
+// secret the pre-registerer set is dropped (password, token key, passkeys, API keys, TOTP).
 func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Record) error {
 	if u.Verified() {
 		return nil
@@ -273,5 +273,9 @@ func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Re
 		return err
 	}
 
-	return core.DeleteAPIKeysByRecord(actx, u)
+	if err := core.DeleteAPIKeysByRecord(actx, u); err != nil {
+		return err
+	}
+
+	return core.DeleteTOTPByRecord(actx, u)
 }

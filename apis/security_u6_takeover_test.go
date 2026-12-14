@@ -45,6 +45,8 @@ func TestSMSOTPFirstProofRemovesLinkedCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	seedTOTP(t, env.app, r)
+
 	key, prefix, hash, err := core.GenerateAPIKey()
 	if err != nil {
 		t.Fatal(err)
@@ -70,9 +72,12 @@ func TestSMSOTPFirstProofRemovesLinkedCredentials(t *testing.T) {
 	_, body := env.request("+12125550103")
 	otpId := body["otpId"].(string)
 	_, code := env.waitText(1)
-	if status, b := env.verify(otpId, code); status != http.StatusOK {
+	// a normal auth response, not a demand for the second factor the
+	// pre-creator enrolled
+	if status, b := env.verify(otpId, code); status != http.StatusOK || b["token"] == nil {
 		t.Fatalf("victim sign-in: %d %v", status, b)
 	}
+	requireTOTPGone(t, env.app, r)
 
 	for _, c := range []string{core.CollectionNameExternalAuths, core.CollectionNameWebAuthnCredentials, core.CollectionNameAPIKeys} {
 		if n := env.countRows(c, r.Id); n != 0 {

@@ -524,12 +524,16 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 	return filesystem.NewFileFromBytes(buf.Bytes(), path.Base(url))
 }
 
-// dropPreRegisteredSecrets deletes the passkeys and API keys of an unverified
+// dropPreRegisteredSecrets deletes the passkeys, API keys and TOTP of an unverified
 // account that someone else is taking over.
 func dropPreRegisteredSecrets(app core.App, record *core.Record) error {
 	if err := core.DeleteWebAuthnCredentialsByRecord(app, record); err != nil {
 		return err
 	}
 
-	return core.DeleteAPIKeysByRecord(app, record)
+	if err := core.DeleteAPIKeysByRecord(app, record); err != nil {
+		return err
+	}
+
+	return core.DeleteTOTPByRecord(app, record)
 }

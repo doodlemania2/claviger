@@ -45,6 +45,35 @@ func mintAPIKey(t testing.TB, app core.App, rec *core.Record) string {
 	return key
 }
 
+// seedTOTP enrolls an enabled TOTP second factor on rec, as a squatter would.
+func seedTOTP(t testing.TB, app core.App, rec *core.Record) {
+	t.Helper()
+
+	row := core.NewTOTP(app)
+	row.SetCollectionRef(rec.Collection().Id)
+	row.SetRecordRef(rec.Id)
+	if err := row.SetSecret(app, "JBSWY3DPEHPK3PXP"); err != nil {
+		t.Fatal(err)
+	}
+	row.SetEnabled(true)
+
+	if err := app.Save(row); err != nil {
+		t.Fatal(err)
+	}
+
+	if on, err := core.HasActiveTOTP(app, rec); err != nil || !on {
+		t.Fatalf("the TOTP must be active before the takeover: %v %v", on, err)
+	}
+}
+
+func requireTOTPGone(t testing.TB, app core.App, rec *core.Record) {
+	t.Helper()
+
+	if on, err := core.HasActiveTOTP(app, rec); err != nil || on {
+		t.Fatalf("a TOTP enrolled before the takeover survived: %v %v", on, err)
+	}
+}
+
 func requireKeyDead(t testing.TB, app core.App, key string) {
 	t.Helper()
 
@@ -62,6 +91,7 @@ func TestSSOTakeoverRevokesAPIKeys(t *testing.T) {
 
 	user := env.seedUser("squat@"+ssoDomain, false)
 	key := mintAPIKey(t, env.app, user)
+	seedTOTP(t, env.app, user)
 
 	back := env.signIn(env.browser(), connID, idClaims("sub-sq", "squat@"+ssoDomain, true, nil))
 	if back.Query().Get("sso_code") == "" {
@@ -69,6 +99,7 @@ func TestSSOTakeoverRevokesAPIKeys(t *testing.T) {
 	}
 
 	requireKeyDead(t, env.app, key)
+	requireTOTPGone(t, env.app, user)
 }
 
 func TestOAuth2TakeoverRevokesAPIKeys(t *testing.T) {
@@ -88,6 +119,7 @@ func TestOAuth2TakeoverRevokesAPIKeys(t *testing.T) {
 			}
 
 			key = mintAPIKey(t, app, victim)
+			seedTOTP(t, app, victim)
 
 			auth.Providers["test"] = func() auth.Provider {
 				return &oauth2MockProvider{
@@ -109,6 +141,9 @@ func TestOAuth2TakeoverRevokesAPIKeys(t *testing.T) {
 		ExpectedContent: []string{`"token":`},
 		AfterTestFunc: func(t testing.TB, app *tests.TestApp, _ *http.Response) {
 			requireKeyDead(t, app, key)
+
+			victim, _ := app.FindAuthRecordByEmail("users", "test@example.com")
+			requireTOTPGone(t, app, victim)
 		},
 	}
 
@@ -143,6 +178,7 @@ func TestOTPTakeoverRevokesAPIKeysAndPassKeys(t *testing.T) {
 
 			key = mintAPIKey(t, app, user)
 			seedPasskey(t, app, user, "squatter-cred")
+			seedTOTP(t, app, user)
 
 			otp := core.NewOTP(app)
 			otp.Id = strings.Repeat("a", 15)
@@ -168,6 +204,68 @@ func TestOTPTakeoverRevokesAPIKeysAndPassKeys(t *testing.T) {
 			if got := passkeyCount(t, app, user); got != 0 {
 				t.Fatalf("passkeys after the OTP takeover = %d, want 0", got)
 			}
+
+			requireTOTPGone(t, app, user)
+		},
+	}
+
+	scenario.Test(t)
+}
+
+// With the collection's MFA on, the password is not reset, but the passkeys and
+// the TOTP a squatter enrolled still go: they are the squatter's own factors.
+func TestOTPTakeoverWithMFAOnDropsPasskeysAndTOTP(t *testing.T) {
+	t.Parallel()
+
+	var key string
+
+	scenario := tests.ApiScenario{
+		Name:   "unverified account with a passkey and a TOTP signs in with its email OTP, MFA on",
+		Method: http.MethodPost,
+		URL:    "/api/collections/users/auth-with-otp",
+		Body:   strings.NewReader(`{"otpId":"` + strings.Repeat("b", 15) + `","password":"123456"}`),
+		BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
+			user, err := app.FindAuthRecordByEmail("users", "test@example.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			user.SetVerified(false)
+			if err := app.Save(user); err != nil {
+				t.Fatal(err)
+			}
+
+			user.Collection().MFA.Enabled = true
+			if err := app.Save(user.Collection()); err != nil {
+				t.Fatal(err)
+			}
+
+			key = mintAPIKey(t, app, user)
+			seedPasskey(t, app, user, "squatter-cred-mfa")
+			seedTOTP(t, app, user)
+
+			otp := core.NewOTP(app)
+			otp.Id = strings.Repeat("b", 15)
+			otp.SetCollectionRef(user.Collection().Id)
+			otp.SetRecordRef(user.Id)
+			otp.SetPassword("123456")
+			otp.SetSentTo(user.Email())
+
+			if err := app.Save(otp); err != nil {
+				t.Fatal(err)
+			}
+		},
+		ExpectedStatus:  401, // MFA: a second factor is still asked for
+		ExpectedContent: []string{`"mfaId"`},
+		AfterTestFunc: func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+			requireKeyDead(t, app, key)
+
+			user, _ := app.FindAuthRecordByEmail("users", "test@example.com")
+			if got := passkeyCount(t, app, user); got != 0 {
+				t.Fatalf("passkeys after the OTP takeover (MFA on) = %d, want 0", got)
+			}
+
+			requireTOTPGone(t, app, user)
 		},
 	}
 

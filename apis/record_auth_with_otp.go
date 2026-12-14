@@ -106,13 +106,17 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 
 // dropOTPTakeoverSecrets removes what a pre-registerer could have left on an
 // unverified account whose address was just proven with an emailed code: API
-// keys always, passkeys when the password was reset too (no MFA, where a
-// passkey alone is a full sign-in).
+// keys, passkeys and a TOTP enrollment. They are the pre-registerer's own
+// factors, so they go whether or not the collection asks for MFA.
 func dropOTPTakeoverSecrets(app core.App, record *core.Record, otpId string) {
 	err := core.DeleteAPIKeysByRecord(app, record)
 
-	if err == nil && !record.Collection().MFA.Enabled {
+	if err == nil {
 		err = core.DeleteWebAuthnCredentialsByRecord(app, record)
+	}
+
+	if err == nil {
+		err = core.DeleteTOTPByRecord(app, record)
 	}
 
 	if err != nil {
