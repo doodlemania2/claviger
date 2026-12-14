@@ -278,3 +278,27 @@ func TestUpgradePickupAuthRulesCore(t *testing.T) {
 	}
 
 }
+
+// A guardian of the household is released the child by the same passkey path,
+// and the child is recorded as handed to the guardian's member row.
+func TestReleaseToGuardianByPasskey(t *testing.T) {
+	w := newPickupWorld(t)
+
+	got, err := core.ReleaseSession(w.f.app, w.ctx, core.ReleaseInput{
+		SessionId: w.session, Assertion: true, Actor: core.CheckinActor{User: w.users["ned"]},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.GetString("state") != core.CheckinStateOut || got.GetString("releasedTo") != w.nedM.Id || got.GetString("method") != core.CheckinMethodPasskey {
+		t.Fatalf("release: state=%s to=%s method=%s", got.GetString("state"), got.GetString("releasedTo"), got.GetString("method"))
+	}
+
+	// the guardian of another household gets nothing, and the session is closed for a second try
+	if _, err := core.ReleaseSession(w.f.app, w.ctx, core.ReleaseInput{
+		SessionId: w.session, Assertion: true, Actor: core.CheckinActor{User: w.users["qed"]},
+	}); !errors.Is(err, core.ErrCheckinDenied) {
+		t.Fatalf("a second release: %v", err)
+	}
+}

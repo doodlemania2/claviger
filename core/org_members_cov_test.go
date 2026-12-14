@@ -107,12 +107,22 @@ func TestOrgMemberAddedNotice(t *testing.T) {
 
 	var got []*core.OrgMemberAddedNotice
 
+	orig := core.OrgMemberAddedNotifier
+	t.Cleanup(func() { core.OrgMemberAddedNotifier = orig })
+
+	// no notifier wired (a build without the mails package): the add still works
+	core.OrgMemberAddedNotifier = nil
+
+	quiet := covUser(t, w, "quiet@x.test")
+	if _, err := core.AddOrgMember(w.app, w.ctx, w.actor(w.alice, w.org1), w.org1, core.OrgMemberInput{User: quiet.Id}); err != nil {
+		t.Fatal(err)
+	}
+
 	core.OrgMemberAddedNotifier = func(_ core.App, n *core.OrgMemberAddedNotice) error {
 		got = append(got, n)
 
 		return nil
 	}
-	t.Cleanup(func() { core.OrgMemberAddedNotifier = nil })
 
 	add := func(actor *core.OrgActor, email, source string) {
 		t.Helper()
