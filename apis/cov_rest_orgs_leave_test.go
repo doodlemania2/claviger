@@ -19,6 +19,8 @@ func TestOrgSuspendedMemberLeave(t *testing.T) {
 	}
 
 	blockDelete := func(t testing.TB, app *tests.TestApp) {
+		tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
+
 		if _, err := app.DB().NewQuery("CREATE TRIGGER cov_block_leave BEFORE DELETE ON {{" + core.CollectionNameOrgMembers + "}} " +
 			"BEGIN SELECT RAISE(ABORT, 'delete blocked'); END").Execute(); err != nil {
 			t.Fatal(err)

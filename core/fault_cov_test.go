@@ -7,6 +7,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
 	"github.com/doodlemania2/claviger/tools/hook"
 	"github.com/doodlemania2/claviger/tools/types"
 )
@@ -17,6 +18,10 @@ import (
 
 func execSQL(t *testing.T, app core.App, q string) {
 	t.Helper()
+
+	if strings.Contains(q, "CREATE TRIGGER") {
+		tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
+	}
 
 	if _, err := app.DB().NewQuery(q).Execute(); err != nil {
 		t.Fatal(err)

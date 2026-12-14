@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
 )
 
 // An OPTIONS request is not a logout: the gate stays out of the way and the
@@ -77,6 +78,8 @@ func TestConfirmedLogoutFailsWhenRevokeFails(t *testing.T) {
 
 	b := e.browser()
 	_ = e.mustExchange(a, "", b.login(a, authOpts{}))
+
+	tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
 
 	if _, err := e.app.DB().NewQuery(
 		"CREATE TRIGGER cov_block_revoke BEFORE UPDATE ON {{" + core.CollectionNameSessions + "}} " +

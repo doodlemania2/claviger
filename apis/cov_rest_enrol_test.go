@@ -205,6 +205,8 @@ func TestSecondFactorVerifyFailureIsInternalAndNotCharged(t *testing.T) {
 		t.Fatalf("expected an active TOTP: %v %v", tt, err)
 	}
 
+	tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
+
 	if _, err := env.app.DB().NewQuery("CREATE TRIGGER cov_block_totp BEFORE UPDATE ON {{" + core.CollectionNameTOTPs + "}} " +
 		"BEGIN SELECT RAISE(ABORT, 'write blocked'); END").Execute(); err != nil {
 		t.Fatal(err)

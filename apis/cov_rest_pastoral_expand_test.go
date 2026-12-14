@@ -6,12 +6,15 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
 )
 
 // When the read entry of a sealed note cannot be written, the expansion stops:
 // the note is not handed over unlogged.
 func TestPastoralExpandStopsWhenTheReadCannotBeLogged(t *testing.T) {
 	env := newPastoralEnv(t)
+
+	tests.SkipOnPostgres(t, "injects a write failure with a SQLite trigger (no Postgres equivalent)")
 
 	if _, err := env.app.DB().NewQuery("CREATE TRIGGER cov_block_audit BEFORE INSERT ON {{" + core.CollectionNameAuditLog + "}} " +
 		"BEGIN SELECT RAISE(ABORT, 'audit blocked'); END").Execute(); err != nil {
