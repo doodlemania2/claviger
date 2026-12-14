@@ -209,10 +209,10 @@ func (o *collectionAuthOptions) validateSMSOTP(cv *collectionValidator) error {
 			"The phone field needs a unique index (one account per number).")
 	}
 
-	if c.VerifiedField != "" {
-		if f, ok := cv.new.Fields.GetByName(c.VerifiedField).(*BoolField); !ok || f == nil {
-			return fail("verifiedField", "validation_sms_otp_verified_field", "Must be the name of a bool field of the collection.")
-		}
+	// required: the first code sign-in uses it to tell a never-proved account
+	// (possibly pre-created by someone else) from a proved one
+	if f, ok := cv.new.Fields.GetByName(c.VerifiedField).(*BoolField); !ok || f == nil {
+		return fail("verifiedField", "validation_sms_otp_verified_field", "Must be the name of a bool field of the collection.")
 	}
 
 	if c.SignUp {

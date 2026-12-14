@@ -1858,7 +1858,7 @@
       "file": "core/sms_otp.go",
       "func": "collectionAuthOptions.validateSMSOTP",
       "kind": "cyclo",
-      "value": 13
+      "value": 12
     },
     {
       "file": "core/sso.go",

@@ -15,7 +15,7 @@ Admin UI: the collection, **Options**, **Text message code (SMS)**. Or the colle
 | --- | --- |
 | `enabled` | The switch. |
 | `phoneField` | A text field holding the number in E.164 (`+14155550123`). It must have a **unique index**: the number finds the account. |
-| `verifiedField` | Optional bool field. A code sign-in sets it; a change of the number clears it, unless the saver has manage access and sets it on purpose in the same save; a client without manage access cannot write the flag at all. It is the `phone_number_verified` claim. |
+| `verifiedField` | **Required** bool field (a save without it is refused with `validation_sms_otp_verified_field`): without it the first-proof account takeover, see [Account pre-hijacking](#account-pre-hijacking), cannot tell a proved account from a pre-created one. A code sign-in sets it; a change of the number clears it, unless the saver has manage access and sets it on purpose in the same save; a client without manage access cannot write the flag at all. It is the `phone_number_verified` claim. |
 | `allowedRegions` | ISO 3166 codes a code may be sent to, for example `["US"]`. Required. Within +1, US, CA and the Caribbean regions are told apart by area code, and toll-free, premium (900) and other service numbers belong to no region, so they are never allowed. This is the defence against SMS pumping (toll fraud). |
 | `signUp` | A number with no account creates one when its code is used: the number, the verified flag, no email, a random password nobody knows. It bypasses the collection's create rule; turning it on is the decision. The email field must not be required. |
 | `length` | Digits of a code, 4 to 10 (default 6). |
@@ -98,6 +98,9 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
   gets no text, does not use it). The
   per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code: a guess takes one of the five with one atomic database update before the code is compared, so guesses that arrive together cannot exceed the cap.
   The CAPTCHA action `otp_request` (Settings, CAPTCHA, #91) covers the request.
+- **Collections stored without a verified field** (saved before it was required) keep working, and the server logs a
+  warning naming each of them at every start. Their code sign-in does not take pre-created accounts back. Add a bool
+  field and set `verifiedField`.
 - **Pre-created accounts.** The first code that proves a number (the `verifiedField` was false) also refreshes the
   account's token key, so the account is taken back from whoever created it with that number before its owner did: see
   [Account pre-hijacking](#account-pre-hijacking).

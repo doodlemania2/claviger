@@ -102,6 +102,7 @@ func TestSMSOTPCollectionValidation(t *testing.T) {
 		{"no phone field", func(c *core.Collection) { c.SMSOTP.PhoneField = "" }, "phoneField"},
 		{"unknown phone field", func(c *core.Collection) { c.SMSOTP.PhoneField = "nope" }, "phoneField"},
 		{"phone field not unique", func(c *core.Collection) { c.Indexes = nil }, "phoneField"},
+		{"no verified field", func(c *core.Collection) { c.SMSOTP.VerifiedField = "" }, "verifiedField"},
 		{"verified field not bool", func(c *core.Collection) { c.SMSOTP.VerifiedField = "phone" }, "verifiedField"},
 		{"no regions", func(c *core.Collection) { c.SMSOTP.AllowedRegions = nil }, "allowedRegions"},
 		{"unknown region", func(c *core.Collection) { c.SMSOTP.AllowedRegions = []string{"XX"} }, "allowedRegions"},
@@ -251,5 +252,30 @@ func TestSMSOTPDomainBoundOverTheAPIShape(t *testing.T) {
 	raw, _ = json.Marshal(col.SMSOTP)
 	if strings.Contains(string(raw), "domainBound") {
 		t.Fatalf("nil must be omitted: %s", raw)
+	}
+}
+
+// A collection stored before the verified field became required is listed (and
+// so named in the bootstrap warning) without breaking anything.
+func TestSMSOTPCollectionsWithoutVerifiedFieldAreListed(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	old := smsCollection("sms_old")
+	old.SMSOTP.VerifiedField = ""
+	if err := app.SaveNoValidate(old); err != nil {
+		t.Fatal(err)
+	}
+
+	ok := smsCollection("sms_ok")
+	if err := app.Save(ok); err != nil {
+		t.Fatal(err)
+	}
+
+	got := core.SMSOTPCollectionsWithoutVerifiedField(app)
+	if len(got) != 1 || got[0] != "sms_old" {
+		t.Fatalf("got %v, want [sms_old]", got)
 	}
 }
