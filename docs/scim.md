@@ -86,6 +86,7 @@ A SCIM Group never creates an organization. It maps to a tag and, optionally, a 
 - **Role (optional).** The setting `groupRoles` maps a group name to `admin`, `member` or `viewer`, for example `"Claviger Admins": "admin"`. The highest mapped role of a user's groups wins, and joining a group only ever raises a role. When a user leaves a mapped group and their role is still exactly that group's role, they fall back to the highest role of their remaining mapped groups, or to the default role. A role someone set by hand to something else, and every owner, is left alone.
 - Removing a user from a group never removes the membership. Group members must already be users of the org (create the users first; Entra and Okta do).
 - The mapping is configured per org on the SCIM settings (hosted page, admin UI, or `PUT /api/orgs/{id}/scim-settings`). An unmapped group still tags its members.
+- **Pastoral tags are never set by a group.** A group called `clergy`, `care-team`, `breakglass` or `moderator` does not give its members that tag (and leaving it does not take one away). Those tags are granted only by a superuser or an org owner to another member, and `breakglass` only by a superuser.
 
 ## Entra ID setup
 
@@ -132,3 +133,6 @@ Every SCIM write is a normal audit entry with `actorType: "scim"`, `actorId: "sc
 | `409 uniqueness ... not verified` | an account with that email exists but never verified it. Ask the person to verify (or reset) first, then provision again |
 | `400 mutability` | an email change on an account that other orgs share, or that SCIM did not create |
 | a user can still sign in after deactivation | by default only the org membership is suspended; turn on `deactivationBans` to also block the account (when it belongs to no other org) |
+
+
+Memberships that existed before the `scimCreated` flag was added are all treated as linked, not created: SCIM cannot rewrite the email or name of those accounts, because nothing on record proves SCIM made them.

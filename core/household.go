@@ -910,31 +910,6 @@ func RunHouseholdGraduation(app App, ctx context.Context, now time.Time) (*House
 	return report, nil
 }
 
-func writeHouseholdGraduationAudit(app App, ctx context.Context, m *Record, orgId string, age int) error {
-	if !auditAvailable(app) {
-		return nil
-	}
-
-	meta := map[string]any{"household": m.GetString("household"), "graduationAge": age}
-	if orgId != "" {
-		meta["orgId"] = orgId
-	}
-
-	entry := &AuditEntry{
-		Action:         AuditActionHouseholdGraduated,
-		CollectionId:   m.Collection().Id,
-		CollectionName: CollectionNameHouseholdMembers,
-		RecordId:       m.Id,
-		ChangedFields:  []string{"isMinor"},
-		Before:         map[string]any{"isMinor": true},
-		After:          map[string]any{"isMinor": false},
-		Meta:           meta,
-	}
-	applyAuditContext(ctx, entry)
-
-	return WriteAuditEntry(app, ctx, entry, m)
-}
-
 // auditHouseholdMeta adds meta.orgId to the entries of household members (the
 // row has no org of its own; the org is the household's).
 func auditHouseholdMeta(app App, entry *AuditEntry, record *Record) {
@@ -1155,6 +1130,8 @@ func PrepareHouseholdImport(app App, payload []map[string]any) error {
 // ---- hooks --------------------------------------------------------------------
 
 func (app *BaseApp) registerHouseholdHooks() {
+	app.registerHouseholdHealthHook()
+
 	app.OnRecordValidate(CollectionNameHouseholdMembers).Bind(&hook.Handler[*RecordEvent]{
 		Id:   "__pbHouseholdMemberValidate__",
 		Func: validateHouseholdMember,

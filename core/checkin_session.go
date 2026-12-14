@@ -603,7 +603,7 @@ func ReleaseSession(app App, ctx context.Context, in ReleaseInput) (*Record, err
 		if g := CheckinGuardianMember(app, s.GetString("household"), in.Actor.User.Id); g != nil {
 			releasedTo = g.Id
 			identities = append(identities, g.Id, g.GetString("name"))
-		} else if a := CheckinAuthorizedPickup(app, s.GetString("child"), in.Actor.User.Id, now); a != nil {
+		} else if a := checkinPickupInOrg(app, s, in.Actor.User.Id, now); a != nil {
 			releasedTo = a.GetString("name")
 			identities = append(identities, a.Id, a.GetString("name"))
 		} else {

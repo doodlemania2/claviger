@@ -337,6 +337,12 @@ func CreateInvitation(app App, ctx context.Context, actor *OrgActor, org *Record
 		return nil, "", err
 	}
 
+	// accepting an invitation adds its tags through the system actor, so the grant
+	// of a pastoral tag is judged here, against whoever invites (TDP-1047 M6)
+	if err := checkPastoralTagGrant(actor, nil, in.Tags, nil); err != nil {
+		return nil, "", err
+	}
+
 	col, err := app.FindCachedCollectionByNameOrId(CollectionNameInvitations)
 	if err != nil {
 		return nil, "", orgErr(500, "Invitations are not available.")
@@ -354,29 +360,8 @@ func CreateInvitation(app App, ctx context.Context, actor *OrgActor, org *Record
 			return err
 		}
 
-		limit := orgSettingInt(org, "invitationsPerHour", InvitationsPerHour, 1, 200)
-
-		recent, err := txApp.FindRecordsByFilter(CollectionNameInvitations, "org={:org} && created>{:since}", "", limit, 0,
-			dbx.Params{"org": org.Id, "since": invitationStamp(time.Now().Add(-time.Hour))})
-		if err != nil {
+		if err := checkInvitationRoom(txApp, org, email); err != nil {
 			return err
-		}
-
-		if len(recent) >= limit {
-			return orgErr(429, "Too many invitations were created for this organization in the last hour. Try again later.")
-		}
-
-		if usersCol, uerr := OrgUserCollection(txApp); uerr == nil {
-			if u, uerr := txApp.FindAuthRecordByEmail(usersCol, email); uerr == nil {
-				if _, merr := FindOrgMember(txApp, org.Id, u.Id); merr == nil {
-					return orgErr(409, "That person is already a member of the organization.")
-				}
-			}
-		}
-
-		if _, err := txApp.FindFirstRecordByFilter(CollectionNameInvitations, "org={:org} && email={:email} && status='pending'",
-			dbx.Params{"org": org.Id, "email": email}); err == nil {
-			return orgErr(409, "An invitation for that email is already pending. Resend it instead.")
 		}
 
 		tags, err := ResolveOrgTags(txApp, ctx, org, in.Tags)

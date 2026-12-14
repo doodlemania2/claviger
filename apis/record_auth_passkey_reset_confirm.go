@@ -43,6 +43,14 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
+	// The emailed token proves only control of the mailbox. An account with an
+	// enrolled TOTP keeps its second factor through the reset (M2): the code is
+	// checked (and consumed) here, and only a session created after this check
+	// carries the passkey-reset purpose that finish demands.
+	if err := requireResetSecondFactor(e, record, form.TOTPCode); err != nil {
+		return err
+	}
+
 	existingCreds, err := loadUserCredentials(e.App, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load existing credentials.", err)
@@ -58,7 +66,7 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to begin WebAuthn registration.", err)
 	}
 
-	token := storeWebAuthnSession(e.App, session, record.Id, false)
+	token := storeWebAuthnSessionFor(e.App, session, record.Id, false, webauthnPurposePasskeyReset)
 
 	return e.JSON(http.StatusOK, map[string]any{
 		"options":      options,
@@ -98,7 +106,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	}
 	defer deleteWebAuthnSession(e.App, form.SessionToken)
 
-	if entry.Purpose != webauthnPurposeDefault || entry.RecordId != record.Id {
+	if passkeyResetSessionMismatch(entry, record) {
 		return e.BadRequestError("Session does not match the token owner.", nil)
 	}
 
@@ -183,7 +191,8 @@ type recordConfirmPasskeyResetBeginForm struct {
 	app        core.App
 	collection *core.Collection
 
-	Token string `form:"token" json:"token"`
+	Token    string `form:"token" json:"token"`
+	TOTPCode string `form:"totpCode" json:"totpCode"`
 }
 
 func (form *recordConfirmPasskeyResetBeginForm) validate() error {

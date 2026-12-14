@@ -133,8 +133,14 @@ export function docsAuthWithPasskey(collection) {
                         # ---
                         # Register: step 1 (authenticated as the record)
                         # ---
+                        # The proof is the current "password" (unless you signed in within
+                        # the last 5 minutes and have no passkey yet), plus "totpCode" when
+                        # the account has an authenticator app. A fresh passkey needs neither,
+                        # and is the way in for accounts with no password they know (SSO, code, SCIM).
                         curl -X POST \\
+                          -H 'Content-Type:application/json' \\
                           -H "Authorization: AUTH_TOKEN" \\
+                          -d '{ "password":"CURRENT_PASSWORD", "totpCode":"123456" }' \\
                           '${baseURL}/api/collections/${collection.name}/auth-with-webauthn/register-begin'
 
                         # ---
@@ -194,7 +200,20 @@ function register(collection) {
             { className: "txt-hint" },
             "Requires the auth ",
             t.code(null, "Authorization"),
-            " header of the record that will own the new passkey. Returns ",
+            " header of the record that will own the new passkey, and proof that the person is there: a passkey ",
+            "verification of the last 5 minutes, or the current ",
+            t.code(null, "password"),
+            " (not needed for the first passkey right after signing in, within 5 minutes; accounts created by SSO, a code or SCIM may have no password they know, so use a fresh passkey), plus a current ",
+            t.code(null, "totpCode"),
+            " (or backup code) when the account has an authenticator app. A missing or wrong value answers ",
+            t.code(null, "400"),
+            " with ",
+            t.code(null, "data.password"),
+            " or ",
+            t.code(null, "data.totpCode"),
+            "; an account that has no usable password answers ",
+            t.code(null, "403"),
+            " (sign in again, or run the passkey step-up). The owner is emailed when the passkey is added. Returns ",
             t.code(null, "{ options, sessionToken }"),
             " — pass ",
             t.code(null, "options.publicKey"),

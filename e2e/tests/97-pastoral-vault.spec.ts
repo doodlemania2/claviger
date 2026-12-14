@@ -1,4 +1,4 @@
-import { test, expect, state, api, watch } from "../fixtures";
+import { test, expect, state, api, watch, clickRegisterPasskey } from "../fixtures";
 import type { BrowserContext, Page } from "@playwright/test";
 
 // The author vault for sealed pastoral notes (#86, 86-6 stage 2): the hosted
@@ -60,7 +60,7 @@ async function registerPasskey(page: Page) {
     await page.locator("#pwPass").fill(user.password);
     await page.locator("#btnPwLogin").click();
     await expect(page.locator("#me")).toContainText(user.email);
-    await page.locator("#btnRegister").click();
+    await clickRegisterPasskey(page, user.password);
     await expect(page.getByText("Passkey added.")).toBeVisible();
 }
 

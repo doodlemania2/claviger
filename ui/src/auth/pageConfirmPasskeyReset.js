@@ -55,6 +55,7 @@ export function pageConfirmPasskeyReset(route) {
 
     const data = store({
         credentialName: "",
+        totpCode: "",
         isSubmitting: false,
         isSuccess: false,
     });
@@ -83,11 +84,15 @@ export function pageConfirmPasskeyReset(route) {
             const beginRes = await fetch(basePath + "/confirm-passkey-reset/begin", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ token }),
+                // an account with an authenticator app needs one of its codes (or a backup code)
+                body: JSON.stringify(data.totpCode.trim() ? { token, totpCode: data.totpCode.trim() } : { token }),
             });
-            const beginBody = await beginRes.json();
+            const beginBody = await beginRes.json().catch(() => ({}));
             if (!beginRes.ok) {
-                throw new Error(beginBody?.message || "Failed to start passkey reset.");
+                // a wrong or missing code carries its own message under data.totpCode
+                throw new Error(
+                    beginBody?.data?.totpCode?.message || beginBody?.message || "Failed to start passkey reset.",
+                );
             }
 
             let publicKey = beginBody.options || beginBody.publicKey || beginBody;
@@ -183,6 +188,19 @@ export function pageConfirmPasskeyReset(route) {
                                 placeholder: "e.g. iPhone, YubiKey",
                                 value: () => data.credentialName,
                                 oninput: (e) => (data.credentialName = e.target.value),
+                            }),
+                        ),
+                        t.div(
+                            { className: "field" },
+                            t.label({ htmlFor: "totpCode" }, "Authenticator or backup code (only if the account uses an authenticator app)"),
+                            t.input({
+                                id: "totpCode",
+                                name: "totpCode",
+                                autocomplete: "one-time-code",
+                                type: "text",
+                                inputMode: "numeric",
+                                value: () => data.totpCode,
+                                oninput: (e) => (data.totpCode = e.target.value),
                             }),
                         ),
                     ),

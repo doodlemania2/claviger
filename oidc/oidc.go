@@ -237,6 +237,11 @@ func (m *module) serveLibrary(e *core.RequestEvent) error {
 
 	r := m.withSSO(m.withClientAlg(e.Request))
 
+	r, handled := m.gateEndSession(e, r, after)
+	if handled {
+		return nil
+	}
+
 	var w http.ResponseWriter
 
 	w = e.Response

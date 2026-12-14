@@ -330,7 +330,7 @@ func TestLegacyTokensKeepWorking(t *testing.T) {
 	if status != 200 || sidOf(t, r.Token) == "" {
 		t.Fatalf("refresh of a legacy token: %d %s", status, body)
 	}
-	if m := env.session(sidOf(t, r.Token)).GetString("authMethod"); m != "other" {
+	if m := env.session(sidOf(t, r.Token)).GetString("authMethod"); m != "refresh" {
 		t.Fatalf("method %q", m)
 	}
 

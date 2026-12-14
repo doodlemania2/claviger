@@ -888,14 +888,8 @@ func AcceptOrgTransferInto(app App, ctx context.Context, auth *Record, t *Record
 			return orgErr(409, "The person is already a member of the target organization.")
 		}
 
-		dst := NewRecord(members)
-		dst.Set("org", to.Id)
-		dst.Set("user", person)
-		dst.Set("role", OrgRoleMember)
-		dst.Set("status", OrgStatusActive)
-		dst.Set("source", OrgSourceManual)
-
-		if err := saveOrgRecord(txApp, ctx, dst); err != nil {
+		dst, err := createTransferredMember(txApp, ctx, members, to.Id, person, src)
+		if err != nil {
 			return err
 		}
 

@@ -29,6 +29,10 @@ func recordAuthRefresh(e *core.RequestEvent) error {
 				return e.InternalServerError("Failed to refresh auth token.", tokenErr)
 			}
 
+			// a session started by this refresh (a token with no sid) is not a
+			// sign-in: it must not pass for a fresh one (security review 2, M3)
+			e.Set(requestEventKeySessionMethod, core.SessionAuthMethodRefresh)
+
 			// fork-local (#93): same session, extended
 			var sessionErr error
 			token, sessionErr = carrySession(e.RequestEvent, e.Record, getAuthTokenFromRequest(e.RequestEvent), token, true)

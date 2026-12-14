@@ -45,6 +45,8 @@ var recoveryPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone(
 <p>{{.Text.T "orgs.recovery.verified"}}</p>
 <label for="deviceName">{{.Text.T "orgs.recovery.deviceName"}}</label>
 <input id="deviceName" name="deviceName" autocomplete="off" maxlength="100">
+<label for="totpCode">{{.Text.T "orgs.recovery.totpLabel"}}</label>
+<input id="totpCode" name="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40">
 <button id="enrollBtn" type="button">{{.Text.T "orgs.recovery.createPasskey"}}</button>
 </section>
 

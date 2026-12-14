@@ -18,7 +18,7 @@ Hidden system collections:
 | `_orgRoles` | free-form labels (`org`, `name`, `description`), the targets of `_orgMembers.tags` |
 | `_orgClosure` | derived ancestor/descendant pairs of the org tree (#84), see [Hierarchy](#hierarchy). Holds no personal data |
 | `_invitations` | email invitations (`org`, `email`, `role`, `tags`, `invitedBy`, `tokenHash`, `expires`, `status`, ...), see [Invitations](#invitations) |
-| `_scimTokens`, `_scimGroups` | SCIM tokens and groups (79c), see [`docs/scim.md`](scim.md). `_orgMembers` also carries `externalId` |
+| `_scimTokens`, `_scimGroups` | SCIM tokens and groups (79c), see [`docs/scim.md`](scim.md). `_orgMembers` also carries `externalId` (hidden from the records API) and `scimCreated` (hidden; set when SCIM created the account itself). Through the records API, viewers and members see active `_orgMembers` rows only; owners and admins also see suspended ones |
 
 - **Roles** are fixed and ranked: `owner` > `admin` > `member` > `viewer`. `viewer` has no special meaning to the engine; the rule presets simply leave viewers out of write rules.
 - **Status** is `active` or `suspended`. A suspended member loses all access that goes through the rules, immediately.
@@ -103,9 +103,9 @@ All routes need authentication. API keys can read but never change organizations
 | `GET /api/orgs/ancestor-rule` | superuser | `?field=org&roles=admin,owner&maxDepth=2&tag=x`: `{field, rule, ruleSet}` with the text of `core.OrgAncestorRule` and `core.OrgOversightRuleSet`. 400 for an invalid role, depth or tag |
 | `GET /api/orgs/{id}/status` | owner/admin, superuser | counts only, see below |
 | `GET /api/orgs/{id}/members` | members | owners/admins also see suspended members and emails |
-| `POST /api/orgs/{id}/members` | owner/admin | `{user, role?, status?, tags?}`; `user` is an email or id of an existing account |
-| `PATCH /api/orgs/{id}/members/{member}` | owner/admin | `{role?, status?, tags?}` |
-| `DELETE /api/orgs/{id}/members/{member}` | owner/admin, or the member themself (leave) | |
+| `POST /api/orgs/{id}/members` | owner/admin | `{user, role?, status?, tags?}`; `user` is an email or id of an existing account. The pastoral tags `clergy`, `care-team` and `moderator` can only be granted by a superuser or an org owner (to another member, never to themself); `breakglass` only by a superuser. An admin gets 403 |
+| `PATCH /api/orgs/{id}/members/{member}` | owner/admin | `{role?, status?, tags?}`; the same pastoral tag policy applies to a tag the member did not carry. Removing a tag is not restricted |
+| `DELETE /api/orgs/{id}/members/{member}` | owner/admin, or the member themself (leave; a suspended member may leave too) | |
 | `GET /api/orgs/{id}/tags` | members | the tags of the org |
 | `POST /api/orgs/{id}/tags` | owner/admin | `{name, description?}` |
 | `DELETE /api/orgs/{id}/tags/{tag}` | owner/admin | the tag leaves every member that carried it |
@@ -144,7 +144,7 @@ Org admins invite people by email. The invitee follows a link to a hosted page, 
 
 | Route | Who | |
 |---|---|---|
-| `POST /api/orgs/{id}/invitations` | owner/admin | `{email, role?, tags?}`. Creates the invitation and sends the email. Response carries `emailSent`; the token is never returned |
+| `POST /api/orgs/{id}/invitations` | owner/admin | `{email, role?, tags?}` (the pastoral tag policy above applies when the invitation is created: an admin cannot invite with `clergy`, `care-team`, `moderator` or `breakglass`). Creates the invitation and sends the email. Response carries `emailSent`; the token is never returned |
 | `GET /api/orgs/{id}/invitations` | owner/admin | `?status=pending\|accepted\|revoked\|expired`, paged. A pending invitation past its expiry reads as `expired` |
 | `POST /api/orgs/{id}/invitations/{inv}/resend` | owner/admin | new token, new expiry, email again. Also renews an expired invitation |
 | `DELETE /api/orgs/{id}/invitations/{inv}` | owner/admin | revoke; the link stops working |

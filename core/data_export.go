@@ -573,26 +573,17 @@ func dataExportSubjectFilter(app App, col *Collection, paths []string, subject *
 			exp, postChecks = dataExportContainsExp(d, p, subject.Id, postChecks)
 		default:
 			if p == "email" {
-				email := subject.Email()
-				if email == "" {
-					problems = append(problems, "the subject has no email address")
+				var problem string
+
+				if exp, problem = dataExportEmailExp(d, subject); problem != "" {
+					problems = append(problems, problem)
 					continue
 				}
-				exp = dbx.NewExp(d.NoCaseEqual("[[email]]", "{:__email}"), dbx.Params{"__email": email})
+
 				break
 			}
 
-			exp = dbx.HashExp{p: subject.Id}
-
-			// a bare id needs the collection it belongs to
-			switch {
-			case p == "actorId" && col.Fields.GetByName("actorCollection") != nil:
-				exp = dbx.And(exp, dbx.HashExp{"actorCollection": subCol.Name})
-			case p == "targetId" && col.Fields.GetByName("targetCollection") != nil:
-				exp = dbx.And(exp, dbx.HashExp{"targetCollection": subCol.Name})
-			case col.Fields.GetByName("collectionRef") != nil && f.Type() == FieldTypeText:
-				exp = dbx.And(exp, dbx.HashExp{"collectionRef": subCol.Id})
-			}
+			exp = dataExportBareIdExp(col, f, p, subCol, subject)
 		}
 		exps = append(exps, exp)
 	}

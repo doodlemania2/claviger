@@ -236,7 +236,7 @@ func CheckinRules() map[string]OrgRuleSet {
 	supervisor := CheckinStaffRule("org", CheckinSupervisorTag)
 	admins := OrgMemberRule("org", OrgRoleOwner, OrgRoleAdmin)
 	householdRead := fmt.Sprintf(`@request.auth.id != "" && ((%s) || (%s))`, HouseholdMemberRule("household"), staff)
-	pickupWrite := fmt.Sprintf(`@request.auth.id != "" && ((%s) || (%s))`, HouseholdGuardianRule("household"), admins)
+	pickupWrite := pickupWriteRule("household.org")
 	orgRead := OrgMemberRule("org")
 	staffRead := `@request.auth.id != "" && (` + staff + `)`
 	supervisorRule := `@request.auth.id != "" && (` + supervisor + `)`

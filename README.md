@@ -174,6 +174,16 @@ DELETE /api/collections/{collection}/auth-with-webauthn/credentials/{credentialI
 DELETE /api/collections/{collection}/auth-with-webauthn/credentials-by-record/{recordId}
 ```
 
+`register-begin` needs more than the bearer token, so a stolen session cannot plant a passkey
+(a passkey skips an enrolled TOTP). Send the current `password` (not needed for a first
+passkey within 5 minutes of signing in; an account created by SSO, a code or SCIM may have no
+password it knows, so use a fresh passkey instead), and `totpCode` (a code or a backup code) when the
+account has TOTP; a passkey verification of the last 5 minutes needs neither. An account
+that cannot use a password (a passkey-only or OTP-only collection) must have signed in within
+5 minutes (403, "sign in again"), and a second passkey needs the passkey step-up. The
+owner is emailed whenever a passkey is added. Passkey reset (`confirm-passkey-reset/begin`)
+likewise takes `totpCode` for an account with TOTP.
+
 Set `WEBAUTHN_RP_ID` and `WEBAUTHN_RP_ORIGINS` to scope passkeys to a parent domain while
 the server runs on a subdomain; otherwise they follow the app URL.
 
@@ -186,11 +196,15 @@ token is a `400` with `data.captchaToken.code` of `captcha_failed`. If the provi
 unreachable, requests pass by default so an outage cannot lock people out; set `failClosed` to
 refuse them. Rate limit counters are kept in `auxiliary.db`, so a restart does not reset them.
 
+**Security headers.** Responses carry the usual hardening headers. `Strict-Transport-Security`
+(`max-age=15552000`, no `includeSubDomains`, no `preload`) is sent only on requests that arrived over
+HTTPS; set `CLAVIGER_HSTS=off` to omit it when the hostname is shared with plain-HTTP services.
+
 **Account lockout** protects short secrets such as numeric PINs, which a per-IP limit does not:
 set `accountLockout.maxFailures` (0 = off, up to 100) and `accountLockout.windowSeconds` (default
 900, up to 86400) through the settings API. After that many failed `auth-with-password` calls for
 one identity inside the window, the identity gets `429` with `Retry-After` until the window ends,
-even for the right password; a success clears the count. The count is kept per collection and
+even for the right password; a success clears the count, except when several replicas share the counters, where a success does not reset them and the count simply expires with the window. The count is kept per collection and
 submitted identity whether or not the account exists, so the answer reveals nothing about who is
 registered, and it survives restarts. Someone who knows an identity can lock it for one window.
 

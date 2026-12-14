@@ -271,7 +271,7 @@ func recoveryTarget(app App, org *Record, userId string) (*Record, error) {
 	}
 
 	user, err := app.FindRecordById(col, userId)
-	if err != nil || ActiveOrgMember(app, org, user.Id) == nil {
+	if err != nil || !recoveryTargetHasStanding(app, org, user.Id) {
 		return nil, notFound
 	}
 
@@ -496,12 +496,8 @@ func ConfirmRecovery(app App, ctx context.Context, actor *OrgActor, org *Record,
 		return nil, orgErr(409, "This request cannot be confirmed (it is already confirmed, used or expired).")
 	}
 
-	if rec.GetString("issuedBy") == actor.Record.Id {
-		return nil, orgErr(403, "A different staff member must confirm.")
-	}
-
-	if rec.GetString("user") == actor.Record.Id {
-		return nil, orgErr(403, "You cannot confirm a recovery code for yourself.")
+	if err := requireRecoveryConfirmer(app, org, actor, rec); err != nil {
+		return nil, err
 	}
 
 	target, err := recoveryTarget(app, org, rec.GetString("user"))

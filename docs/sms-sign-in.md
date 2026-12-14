@@ -15,7 +15,7 @@ Admin UI: the collection, **Options**, **Text message code (SMS)**. Or the colle
 | --- | --- |
 | `enabled` | The switch. |
 | `phoneField` | A text field holding the number in E.164 (`+14155550123`). It must have a **unique index**: the number finds the account. |
-| `verifiedField` | Optional bool field. A code sign-in sets it; a change of the number clears it (unless the same save sets it on purpose). It is the `phone_number_verified` claim. |
+| `verifiedField` | Optional bool field. A code sign-in sets it; a change of the number clears it, unless the saver has manage access and sets it on purpose in the same save; a client without manage access cannot write the flag at all. It is the `phone_number_verified` claim. |
 | `allowedRegions` | ISO 3166 codes a code may be sent to, for example `["US"]`. Required. Within +1, US, CA and the Caribbean regions are told apart by area code, and toll-free, premium (900) and other service numbers belong to no region, so they are never allowed. This is the defence against SMS pumping (toll fraud). |
 | `signUp` | A number with no account creates one when its code is used: the number, the verified flag, no email, a random password nobody knows. It bypasses the collection's create rule; turning it on is the decision. The email field must not be required. |
 | `length` | Digits of a code, 4 to 10 (default 6). |

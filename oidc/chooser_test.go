@@ -472,7 +472,7 @@ func TestChooserEndSessionWithHintEndsOnlyThatAccount(t *testing.T) {
 	// a bare logout ends everything the browser holds
 	b.signInAs(c, "users", secondEmail, pass2)
 
-	if rec := b.do("GET", "/oidc/end_session", nil, nil); rec.Code >= 500 {
+	if rec := bareLogout(t, b); rec.Code >= 500 {
 		t.Fatalf("bare end_session: %d", rec.Code)
 	}
 

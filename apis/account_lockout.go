@@ -15,10 +15,12 @@ import (
 
 // Per-account lockout of password sign-in (#139).
 //
-// Every failed auth-with-password spends one of MaxFailures from a fixed window
-// keyed by (collection, submitted identity). Once they are spent the identity is
-// refused (429, before the password is looked at) until the window ends, so the
-// correct secret does not get through either. A success clears the count.
+// Every auth-with-password reserves one of MaxFailures from a fixed window keyed
+// by (collection, submitted identity) before the password is looked at, and a
+// success gives its slot back; so a failure is what spends one. Once they are
+// spent the identity is refused (429, before the password is looked at) until
+// the window ends, so the correct secret does not get through either. A success
+// clears the count.
 //
 // The key does not depend on whether the account exists, so the answer never
 // says which identities are registered. The counters are the persistent fixed
@@ -28,7 +30,7 @@ import (
 // otherwise it ends with its window. It is off by default
 // (Settings.AccountLockout).
 type accountLockout struct {
-	mu      sync.Mutex
+	mu      sync.Mutex // guards the fields below, never held across a password check
 	limiter *FixedWindowLimiter
 	max     int
 	window  int
@@ -69,9 +71,16 @@ func accountLockoutKey(collection *core.Collection, identity string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// check refuses a locked identity. It consumes nothing.
-func (al *accountLockout) check(e *core.RequestEvent, key string) error {
-	if blocked, wait := al.limiter.Blocked(key); blocked {
+// reserve takes one of the identity's attempts BEFORE the password is looked at
+// (M8). The slot is taken atomically by the limiter, so however many requests
+// arrive at once at most MaxFailures of them get a password verdict per window,
+// and nothing is held while the hash runs: a slow sign-in of one identity never
+// delays another's. When the budget is spent the request is refused (429)
+// before the password is checked, so the correct secret does not get through
+// either. The caller gives the slot back with release when the attempt was not
+// a wrong password, or with succeeded when it was the right one.
+func (al *accountLockout) reserve(e *core.RequestEvent, key string) error {
+	if ok, wait := al.limiter.Allow(key); !ok {
 		secs := int(wait.Round(time.Second) / time.Second)
 		if secs < 1 {
 			secs = 1
@@ -84,11 +93,18 @@ func (al *accountLockout) check(e *core.RequestEvent, key string) error {
 	return nil
 }
 
-// failed spends one failure of the identity.
-func (al *accountLockout) failed(key string) { al.limiter.Allow(key) }
+// release gives a reserved slot back (the attempt ended without a verdict on
+// the password, e.g. an internal error).
+func (al *accountLockout) release(key string) { al.limiter.Refund(key) }
 
-// succeeded clears the identity's failures.
-func (al *accountLockout) succeeded(key string) { al.limiter.Reset(key) }
+// succeeded gives the slot of a right password back and clears the identity's
+// earlier failures. The counters shared by several replicas get the slot back
+// but are not cleared (see FixedWindowLimiter.Reset): they expire with their
+// window, so honest sign-ins never spend the shared budget.
+func (al *accountLockout) succeeded(key string) {
+	al.limiter.Refund(key)
+	al.limiter.Reset(key)
+}
 
 // bindAccountLockoutUnlock clears the lockout of an account whose password was
 // just changed, whoever changed it (the user, a superuser, a provisioning key,

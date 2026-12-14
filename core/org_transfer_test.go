@@ -615,3 +615,41 @@ func TestOrgTransferMemberNotice(t *testing.T) {
 		t.Fatalf("unexpected notices: %+v", got)
 	}
 }
+
+// Security review 5: a transferred member keeps the source and age of the
+// membership they already had, so a long-standing member is not locked out of
+// staff recovery for two weeks by the move, and nobody launders a fresh manual
+// add into an old standing.
+func TestOrgTransferCarriesSourceAndAge(t *testing.T) {
+	w := newTrWorld(t)
+
+	src, err := core.FindOrgMember(w.app, w.org1.Id, w.bob.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	old := types.NowDateTime().Add(-90 * 24 * time.Hour)
+	if _, err := w.app.DB().Update(core.CollectionNameOrgMembers,
+		dbx.Params{"source": core.OrgSourceInvitation, "created": old.String()}, dbx.HashExp{"id": src.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	tr := w.start(t, w.bob, w.bob, "suspend")
+
+	if _, err := core.AcceptOrgTransfer(w.app, w.ctx, w.bob, tr); err != nil {
+		t.Fatal(err)
+	}
+
+	dst, err := core.FindOrgMember(w.app, w.org2.Id, w.bob.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if dst.GetString("source") != core.OrgSourceInvitation {
+		t.Fatalf("source = %q, want the original %q", dst.GetString("source"), core.OrgSourceInvitation)
+	}
+
+	if d := dst.GetDateTime("created").Time().Sub(old.Time()); d > time.Minute || d < -time.Minute {
+		t.Fatalf("created = %v, want the original %v", dst.GetDateTime("created"), old)
+	}
+}

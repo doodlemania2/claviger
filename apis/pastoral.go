@@ -276,7 +276,12 @@ func bindPastoralRealtimeGuard(app core.App) {
 				return e.Next()
 			}
 
-			name, _, _ := strings.Cut(e.Message.Name, "/")
+			// defence in depth (the broadcast loop already skips sealed notes): the
+			// base name ends at '/' or '?', so the legacy list topic matches too
+			name := e.Message.Name
+			if i := strings.IndexAny(name, "/?"); i >= 0 {
+				name = name[:i]
+			}
 
 			col, err := e.App.FindCachedCollectionByNameOrId(name)
 			if err != nil || !core.IsPastoralCollection(col) {

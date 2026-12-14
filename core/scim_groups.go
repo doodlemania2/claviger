@@ -262,7 +262,9 @@ func scimGroupJoin(app App, ctx context.Context, org *Record, groupName, userId 
 	tags := OrgTagNames(app, member)
 	patch := OrgMemberPatch{}
 
-	if !slices.Contains(tags, groupName) {
+	// the IdP names its groups: a group called "clergy" must not hand out the
+	// pastoral tag of that name (see checkPastoralTagGrant)
+	if !slices.Contains(tags, groupName) && !slices.Contains(PastoralTags, groupName) {
 		tags = append(tags, groupName)
 		patch.Tags = &tags
 	}
@@ -291,9 +293,8 @@ func scimGroupLeave(app App, ctx context.Context, org, group *Record, groupName,
 	patch := OrgMemberPatch{}
 
 	tags := OrgTagNames(app, member)
-	if i := slices.Index(tags, groupName); i >= 0 {
-		tags = slices.Delete(tags, i, i+1)
-		patch.Tags = &tags
+	if rest, ok := scimGroupTagsWithout(tags, groupName); ok {
+		patch.Tags = &rest
 	}
 
 	settings := GetSCIMSettings(org)

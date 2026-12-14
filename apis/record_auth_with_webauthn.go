@@ -441,30 +441,6 @@ func storeWebAuthnSession(app core.App, session *webauthn.SessionData, recordId 
 	return storeWebAuthnSessionFor(app, session, recordId, decoy, webauthnPurposeDefault)
 }
 
-// storeWebAuthnSessionFor is storeWebAuthnSession for a specific ceremony purpose.
-func storeWebAuthnSessionFor(app core.App, session *webauthn.SessionData, recordId string, decoy bool, purpose string) string {
-	ensureWebAuthnGC(app)
-
-	entry := &webauthnSessionEntry{
-		Session:   session,
-		ExpiresAt: time.Now().Add(webauthnSessionTTL),
-		RecordId:  recordId,
-		Decoy:     decoy,
-		Purpose:   purpose,
-	}
-
-	// opportunistic prune so we don't immediately evict a non-expired entry
-	evictExpiredWebAuthnSessions(app)
-	if countWebAuthnSessions(app) >= webauthnSessionMaxEntries {
-		evictOldestWebAuthnSession(app)
-	}
-
-	token := security.RandomString(32)
-	app.Store().Set(webauthnSessionPrefix+token, entry)
-	putSharedWebAuthnSession(app, token, entry) // several replicas (#106 M7)
-	return token
-}
-
 // retrieveWebAuthnSession retrieves and validates a session from the app store.
 func retrieveWebAuthnSession(app core.App, token string) (*webauthnSessionEntry, error) {
 	// several replicas (#106 M7): the database decides, so a ceremony begun on
@@ -685,6 +661,10 @@ func recordWebAuthnRegisterBegin(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to load existing credentials.", err)
 	}
 
+	if err := requirePasskeyEnrolmentProof(e, record, len(existingCreds) > 0); err != nil {
+		return err
+	}
+
 	user := &webauthnUserAdapter{
 		record:      record,
 		credentials: existingCreds,
@@ -810,10 +790,7 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to save WebAuthn credential.", err)
 	}
 
-	return e.JSON(http.StatusCreated, map[string]any{
-		"id":   wcRecord.Id,
-		"name": wcRecord.Name(),
-	})
+	return webauthnRegisteredResponse(e, record, wcRecord)
 }
 
 // -------------------------------------------------------------------

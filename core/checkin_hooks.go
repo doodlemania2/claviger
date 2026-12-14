@@ -60,9 +60,7 @@ func (app *BaseApp) registerCheckinHooks() {
 				}
 			}
 
-			r.Set("org", h.GetString("org"))
-
-			return e.Next()
+			return pickupOrgThenNext(e, r, h)
 		},
 	})
 }

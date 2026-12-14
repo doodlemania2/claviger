@@ -507,7 +507,7 @@ func orgMembersUpdate(e *core.RequestEvent) error {
 func orgMembersRemove(e *core.RequestEvent) error {
 	org, actor, err := orgSession(e)
 	if err != nil {
-		return err
+		return orgSuspendedLeave(e, err)
 	}
 
 	m, err := orgMemberFromPath(e, org)

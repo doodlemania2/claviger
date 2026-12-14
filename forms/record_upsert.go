@@ -129,6 +129,17 @@ func (form *RecordUpsert) validateFormFields() error {
 
 	original := form.record.Original()
 
+	// fork (M7): the text-message verified flag is proof the server collected
+	// (a code sent to that number), so without manage access a save can neither
+	// set it nor keep it across a number change.
+	if c := form.record.Collection().SMSOTP; c.VerifiedField != "" && !form.HasManageAccess() {
+		keep := !isNew && original.GetBool(c.VerifiedField)
+		if keep && c.PhoneField != "" && original.GetString(c.PhoneField) != form.record.GetString(c.PhoneField) {
+			keep = false
+		}
+		form.record.Set(c.VerifiedField, keep)
+	}
+
 	validateData := map[string]any{
 		"email":           form.record.Email(),
 		"verified":        form.record.Verified(),

@@ -36,6 +36,7 @@ type ctxKey int
 const (
 	ctxKeyAlg ctxKey = iota
 	ctxKeySSO
+	ctxKeyLogoutConfirmed
 )
 
 func withAlg(ctx context.Context, alg string) context.Context {
@@ -840,16 +841,8 @@ func (s *Store) TerminateSessionFromRequest(ctx context.Context, req *op.EndSess
 		hintSid = req.IDTokenHintClaims.SessionID
 	}
 
-	if hintSid == "" {
-		// nothing says which account is leaving: every account of the browser
-		// signs out
-		for _, value := range ssoValues(ssoFromContext(ctx)) {
-			if sso := s.ssoRow(value); sso != nil {
-				if err := s.endSession(ctx, sso.Sid, sso.Subject, "signed out of the sign-in page", req.ClientID); err != nil {
-					return "", err
-				}
-			}
-		}
+	if err := s.endBrowserSessions(ctx, req, hinted, hintSid); err != nil {
+		return "", err
 	}
 
 	if !hinted {

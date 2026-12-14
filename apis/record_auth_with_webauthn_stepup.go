@@ -149,14 +149,19 @@ func RequireFreshPasskey(maxAge time.Duration) *hook.Handler[*core.RequestEvent]
 			}
 
 			if !HasFreshPasskey(e, maxAge) {
-				return e.ForbiddenError("A recent passkey verification is required for this action.", validation.Errors{
-					"passkey": validation.NewError(StepUpRequiredCode, "A recent passkey verification is required."),
-				})
+				return stepUpRequiredError(e)
 			}
 
 			return e.Next()
 		},
 	}
+}
+
+// stepUpRequiredError is the 403 a client reads as "run the step-up ceremony".
+func stepUpRequiredError(e *core.RequestEvent) error {
+	return e.ForbiddenError("A recent passkey verification is required for this action.", validation.Errors{
+		"passkey": validation.NewError(StepUpRequiredCode, "A recent passkey verification is required."),
+	})
 }
 
 // recordWebAuthnStepUpBegin starts a passkey assertion for the signed-in user.

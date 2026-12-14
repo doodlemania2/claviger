@@ -227,7 +227,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return e.BadRequestError("Invalid or expired code.", errors.New(reason))
 	}
 
-	if err := checkRateLimit(e, "@claviger_smsotp_auth_"+form.OTPId, core.RateLimitRule{MaxRequests: smsOTPMaxAttempts, Duration: 180}); err != nil {
+	if !smsOTPAttemptAllowed(e, form.OTPId) {
 		return e.TooManyRequestsError("Too many attempts, please ask for a new code.", nil)
 	}
 

@@ -591,6 +591,14 @@ func recordDelete(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 			return e.NotFoundError("", err)
 		}
 
+		// fork (L4): the owner rule lets a user delete their own passkey rows
+		// here, but the dedicated route demands a fresh passkey assertion; the
+		// generic route (and batch) must demand the same
+		if collection.Name == core.CollectionNameWebAuthnCredentials && !requestInfo.HasSuperuserAuth() &&
+			!HasFreshPasskey(e, webauthnStepUpMaxAge) {
+			return stepUpRequiredError(e)
+		}
+
 		var isOptFinalizerCalled bool
 
 		event := new(core.RecordRequestEvent)

@@ -2,10 +2,7 @@ package core
 
 import (
 	"context"
-	"slices"
-	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/hook"
 )
 
@@ -93,79 +90,33 @@ func (app *BaseApp) registerPastoralHooks() {
 // auditSealedNoteReads writes the entry for the sealed notes among recs that
 // someone other than the author is reading, and counts the reads on the grants.
 func auditSealedNoteReads(app App, re *RequestEvent, col *Collection, recs []*Record) error {
-	if re == nil || !IsPastoralCollection(col) || !auditAvailable(app) {
+	if re == nil {
 		return nil
 	}
 
-	var (
-		ids, orgIds, grantIds []string
-		reader                string
-	)
+	return AuditSealedNoteReadsAs(app, re.Auth, re.RealIP(), col, recs)
+}
 
-	if re.Auth != nil {
-		reader = re.Auth.Id
-	}
-
-	now := time.Now().UTC()
-	perGrant := map[string]int{}
-	superuser := re.Auth != nil && re.Auth.IsSuperuser()
-
-	for _, r := range recs {
-		if r == nil || !r.GetBool("sealed") || (reader != "" && r.GetString("author") == reader) {
-			continue
-		}
-
-		if len(ids) < pastoralReadAuditCap {
-			ids = append(ids, r.Id)
-		}
-
-		if o := r.GetString("org"); o != "" && !slices.Contains(orgIds, o) {
-			orgIds = append(orgIds, o)
-		}
-
-		if reader != "" && !superuser {
-			if g := LiveBreakGlass(app, col.Name, r.Id, reader, now); g != nil {
-				perGrant[g.Id]++
-
-				if !slices.Contains(grantIds, g.Id) {
-					grantIds = append(grantIds, g.Id)
-				}
-			}
-		}
-	}
-
-	if len(ids) == 0 {
+// AuditSealedNoteReadsAs is auditSealedNoteReads for a reader that is not a
+// request event: the ?expand= fetch only has the request info (security audit
+// M9). reader may be nil (anonymous); ip may be empty.
+func AuditSealedNoteReadsAs(app App, auth *Record, ip string, col *Collection, recs []*Record) error {
+	if !IsPastoralCollection(col) || !auditAvailable(app) {
 		return nil
 	}
 
-	meta := sealedReadMeta(col.Name, recs, ids, orgIds, grantIds, superuser)
+	var reader string
 
-	ctx := WithAuditContext(context.Background(), NewAuditActorFromRecord(re.Auth), re.RealIP())
-
-	entry := &AuditEntry{
-		Action:         AuditActionRead,
-		CollectionId:   col.Id,
-		CollectionName: col.Name,
-		RecordId:       ids[0],
-		Meta:           meta,
+	if auth != nil {
+		reader = auth.Id
 	}
 
-	applyAuditContext(ctx, entry)
+	superuser := auth != nil && auth.IsSuperuser()
 
-	err := app.RunInTransaction(func(txApp App) error {
-		if err := WriteAuditEntry(txApp, ctx, entry, nil); err != nil {
-			return err
-		}
-
-		for id, n := range perGrant {
-			if _, err := txApp.DB().NewQuery("UPDATE {{" + CollectionNameBreakGlass + "}} SET {{readCount}} = COALESCE({{readCount}}, 0) + {:n} WHERE {{id}} = {:id}").
-				Bind(dbx.Params{"n": n, "id": id}).Execute(); err != nil {
-				return err
-			}
-		}
-
+	sr := scanSealedReads(app, col, recs, reader, superuser)
+	if len(sr.ids) == 0 {
 		return nil
-	})
+	}
 
-	return err
+	return writeSealedReadAudit(app, auth, ip, col, recs, sr, superuser)
 }

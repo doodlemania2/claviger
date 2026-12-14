@@ -68,7 +68,7 @@ func (a *OrgActor) rank() int {
 }
 
 func (a *OrgActor) isSelf(member *Record) bool {
-	return a.Record != nil && !a.Superuser && member.GetString("user") == a.Record.Id
+	return a.Record != nil && !a.Superuser && member != nil && member.GetString("user") == a.Record.Id
 }
 
 // OrgMemberInput describes a new membership.
@@ -81,6 +81,9 @@ type OrgMemberInput struct {
 	Source string
 	// ExternalId is the identity provider's key for the user (SCIM, #79c).
 	ExternalId string
+	// SCIMCreated marks that SCIM created the account itself (not linked an
+	// existing one); only then may SCIM rewrite its email and name.
+	SCIMCreated bool
 }
 
 // OrgMemberPatch describes a change of a membership (nil = unchanged).
@@ -186,28 +189,8 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 		return nil, err
 	}
 
-	if in.Role == "" {
-		in.Role = OrgRoleMember
-	}
-
-	if in.Status == "" {
-		in.Status = OrgStatusActive
-	}
-
-	if in.Source == "" {
-		in.Source = OrgSourceManual
-	}
-
-	if !validRole(in.Role) {
-		return nil, orgErr(400, "Invalid role.")
-	}
-
-	if !validStatus(in.Status) {
-		return nil, orgErr(400, "Invalid status.")
-	}
-
-	if OrgRoleRank(in.Role) > actor.rank() {
-		return nil, orgErr(403, "You cannot grant a role above your own.")
+	if err := normalizeOrgMemberInput(actor, &in); err != nil {
+		return nil, err
 	}
 
 	user, err := FindOrgUser(app, in.User)
@@ -233,21 +216,19 @@ func AddOrgMember(app App, ctx context.Context, actor *OrgActor, org *Record, in
 		}
 
 		member = NewRecord(col)
-		member.Set("org", org.Id)
-		member.Set("user", user.Id)
-		member.Set("role", in.Role)
-		member.Set("status", in.Status)
-		member.Set("source", in.Source)
-		member.Set("tags", tags)
 
-		if in.ExternalId != "" {
-			member.Set("externalId", in.ExternalId)
+		if err := fillNewOrgMember(actor, member, org, user, in, tags, col); err != nil {
+			return err
 		}
 
 		return saveOrgRecord(txApp, ctx, member)
 	})
 	if txErr != nil {
 		return nil, txErr
+	}
+
+	if in.Source == OrgSourceManual {
+		notifyOrgMemberAdded(app, actor, org, user)
 	}
 
 	return member, nil
@@ -275,24 +256,8 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 		return nil, orgErr(403, "You cannot change a member ranked above you.")
 	}
 
-	if patch.Role != nil {
-		if !validRole(*patch.Role) {
-			return nil, orgErr(400, "Invalid role.")
-		}
-
-		if OrgRoleRank(*patch.Role) > actor.rank() {
-			return nil, orgErr(403, "You cannot grant a role above your own.")
-		}
-	}
-
-	if patch.Status != nil {
-		if !validStatus(*patch.Status) {
-			return nil, orgErr(400, "Invalid status.")
-		}
-
-		if actor.isSelf(member) && *patch.Status != member.GetString("status") {
-			return nil, orgErr(403, "You cannot change your own status.")
-		}
+	if err := validateOrgMemberPatch(actor, member, patch); err != nil {
+		return nil, err
 	}
 
 	txErr := app.RunInTransaction(func(txApp App) error {
@@ -314,12 +279,9 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 		}
 
 		if patch.Tags != nil {
-			tags, err := ResolveOrgTags(txApp, ctx, org, *patch.Tags)
-			if err != nil {
+			if err := setOrgMemberTags(txApp, ctx, actor, org, fresh, *patch.Tags); err != nil {
 				return err
 			}
-
-			fresh.Set("tags", tags)
 		}
 
 		if err := saveOrgRecord(txApp, ctx, fresh); err != nil {
@@ -346,7 +308,8 @@ func RemoveOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 		return orgErr(404, "Member not found.")
 	}
 
-	if actor.isSelf(member) && actor.Role != "" {
+	if actor.isSelf(member) && (actor.Role != "" || member.GetString("status") == OrgStatusSuspended) {
+		// a suspended member sees no org route but may still leave
 		return deleteOrgRecord(app, ctx, member)
 	}
 
