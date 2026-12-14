@@ -276,7 +276,6 @@ func TestUpgradePickupAuthRulesCore(t *testing.T) {
 	if n, err := core.UpgradePickupAuthRules(app); err != nil || n != 0 {
 		t.Fatalf("no collection: %d %v", n, err)
 	}
-
 }
 
 // A guardian of the household is released the child by the same passkey path,
