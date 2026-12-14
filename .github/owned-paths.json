@@ -230,6 +230,7 @@
     "core/sms_otp_proof.go",
     "core/sms_otp_takeover.go",
     "core/sso.go",
+    "core/takeover.go",
     "core/telemetry.go",
     "core/totp_model.go",
     "core/validators/db_postgres.go",

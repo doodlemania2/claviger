@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
@@ -335,5 +336,69 @@ func TestPasswordResetConfirmTakeoverDropsEverythingThePreRegistererSet(t *testi
 		map[string]any{"identity": "test@example.com", "password": "brandnewpass1"}, "")
 	if status != http.StatusOK || body["token"] == nil {
 		t.Fatalf("sign-in after the reset: %d %v", status, body)
+	}
+}
+
+// A membership or a live recovery code the pre-registerer got for the account
+// does not survive the owner proving the address (password reset path).
+func TestPasswordResetConfirmTakeoverDropsMembershipsAndRecoveryCodes(t *testing.T) {
+	t.Parallel()
+
+	env := newCeremonyEnv(t)
+
+	user, err := env.app.FindAuthRecordByEmail("users", "test@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	user.SetVerified(false)
+	if err := env.app.Save(user); err != nil {
+		t.Fatal(err)
+	}
+
+	orgs, _ := env.app.FindCollectionByNameOrId(core.CollectionNameOrgs)
+	org := core.NewRecord(orgs)
+	org.Set("name", "Squat Parish")
+	org.Set("slug", "squat-parish")
+	if err := env.app.Save(org); err != nil {
+		t.Fatal(err)
+	}
+
+	members, _ := env.app.FindCollectionByNameOrId(core.CollectionNameOrgMembers)
+	member := core.NewRecord(members)
+	member.Set("org", org.Id)
+	member.Set("user", user.Id)
+	member.Set("role", "member")
+	member.Set("status", "active")
+	if err := env.app.Save(member); err != nil {
+		t.Fatal(err)
+	}
+
+	codes, _ := env.app.FindCollectionByNameOrId(core.CollectionNameRecoveryCodes)
+	code := core.NewRecord(codes)
+	code.Set("user", user.Id)
+	code.Set("org", org.Id)
+	code.Set("channel", core.RecoveryChannelDisplay)
+	code.Set("verification", core.RecoveryVerificationOther)
+	code.Set("expires", time.Now().Add(time.Hour).UTC().Format("2006-01-02 15:04:05.000Z"))
+	code.Set("ref", "abcd1234")
+	code.Set("codeHash", strings.Repeat("a", 64))
+	if err := env.app.Save(code); err != nil {
+		t.Fatal(err)
+	}
+
+	token, _ := user.NewPasswordResetToken()
+	status, body := env.do(http.MethodPost, "/api/collections/users/confirm-password-reset", map[string]any{
+		"token": token, "password": "brandnewpass1", "passwordConfirm": "brandnewpass1",
+	}, "")
+	if status != http.StatusNoContent {
+		t.Fatalf("confirm: %d %v", status, body)
+	}
+
+	for _, c := range []string{core.CollectionNameOrgMembers, core.CollectionNameRecoveryCodes} {
+		rows, err := env.app.FindRecordsByFilter(c, "user = {:u}", "", 0, 0, map[string]any{"u": user.Id})
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("%s rows of the pre-registerer after the takeover: %d (%v)", c, len(rows), err)
+		}
 	}
 }

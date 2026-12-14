@@ -106,10 +106,15 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 
 // dropOTPTakeoverSecrets removes what a pre-registerer could have left on an
 // unverified account whose address was just proven with an emailed code: API
-// keys, passkeys and a TOTP enrollment. They are the pre-registerer's own
+// keys, passkeys, a TOTP enrollment, organization memberships and recovery codes. They are the pre-registerer's own
 // factors, so they go whether or not the collection asks for MFA.
 func dropOTPTakeoverSecrets(app core.App, record *core.Record, otpId string) {
-	if err := core.RemoveSquatterCredentials(app, record); err != nil {
+	err := core.RemoveSquatterCredentials(app, record)
+	if err == nil {
+		err = core.RemoveSquatterMemberships(app, record)
+	}
+
+	if err != nil {
 		app.Logger().Error("Failed to clear the credentials of an unverified account after OTP validation",
 			"error", err, "otpId", otpId, "recordId", record.Id)
 	}

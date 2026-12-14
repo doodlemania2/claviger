@@ -66,7 +66,11 @@ func recordConfirmPasswordReset(e *core.RequestEvent) error {
 				return err
 			}
 
-			return core.RemoveSquatterCredentials(actx, authRecord)
+			if err := core.RemoveSquatterCredentials(actx, authRecord); err != nil {
+				return err
+			}
+
+			return core.RemoveSquatterMemberships(actx, authRecord)
 		})
 		if err != nil {
 			return firstApiError(err, e.BadRequestError("Failed to set new password.", err))

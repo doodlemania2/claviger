@@ -6,14 +6,18 @@ import "github.com/doodlemania2/claviger/tools/hook"
 // an account whose number a text-message code proves for the first time.
 
 // RemoveCredentialsForSMSTakeover deletes the linked OAuth2 identities, the
-// passkeys, the API keys and the TOTP enrollment of record. Call it on a
+// passkeys, the API keys, the TOTP enrollment, the organization memberships and the live recovery codes of record. Call it on a
 // transaction app, in the same transaction as the save of the record itself.
 func RemoveCredentialsForSMSTakeover(txApp App, record *Record) error {
 	if err := txApp.DeleteAllExternalAuthsByRecord(record); err != nil {
 		return err
 	}
 
-	return RemoveSquatterCredentials(txApp, record)
+	if err := RemoveSquatterCredentials(txApp, record); err != nil {
+		return err
+	}
+
+	return RemoveSquatterMemberships(txApp, record)
 }
 
 // SMSOTPCollectionsWithoutVerifiedField names the auth collections that have
