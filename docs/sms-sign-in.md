@@ -87,7 +87,7 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
   and no text, so the endpoint does not tell who has an account.
 - **One live code per number.** A new request replaces the previous code.
 - **Limits.** Per number, whatever the client address: 3 codes per 15 minutes and 10 per day (`429` beyond). The
-  per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code.
+  per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code: a guess takes one of the five with one atomic database update before the code is compared, so guesses that arrive together cannot exceed the cap.
   The CAPTCHA action `otp_request` (Settings, CAPTCHA, #91) covers the request.
 - **Single use.** A used code is deleted before the sign-in completes. A code for a number that changed after it was
   sent is refused.

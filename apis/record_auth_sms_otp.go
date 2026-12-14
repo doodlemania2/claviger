@@ -249,15 +249,14 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 	want := row.GetString("codeHash")
 	got := smsOTPCodeHash(collection.Id, phone, strings.TrimSpace(form.Code))
 
+	// the attempt is claimed before the code is compared, with one atomic
+	// UPDATE, so guesses that arrive together cannot all see the same count
+	if !claimSMSOTPAttempt(e.App, row.Id) {
+		_ = e.App.Delete(row)
+		return invalid("too many wrong codes")
+	}
+
 	if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
-		attempts := row.GetInt("attempts") + 1
-		if attempts >= smsOTPMaxAttempts {
-			_ = e.App.Delete(row)
-		} else {
-			// a counter, not a model change worth hooks
-			_, _ = e.App.NonconcurrentDB().Update(core.CollectionNameSMSOTPs,
-				dbx.Params{"attempts": attempts}, dbx.HashExp{"id": row.Id}).Execute()
-		}
 		return invalid("incorrect code")
 	}
 
