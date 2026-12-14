@@ -226,50 +226,6 @@ func CheckinStaffRule(orgField string, tags ...string) string {
 		admin, strings.Join(parts, " || "), orgField, OrgRoleMember)
 }
 
-// pickupWriteRule is the write rule of the pickup list: an active guardian of
-// the household, or an owner or admin of adminOrgField. The current text judges
-// the admin against the household's own org ("household.org"); the row's own
-// org field is client-submitted when the rule runs, so it proves nothing
-// (security audit M1). The legacy text ("org") is kept only so the migration
-// can recognise it.
-func pickupWriteRule(adminOrgField string) string {
-	admins := OrgMemberRule(adminOrgField, OrgRoleOwner, OrgRoleAdmin)
-
-	return fmt.Sprintf(`@request.auth.id != "" && ((%s) || (%s))`, HouseholdGuardianRule("household"), admins)
-}
-
-// UpgradePickupAuthRules rewrites the create, update and delete rules of an
-// installed pickup collection that still carry the text generated before the
-// admin clause was judged against the household's org. A rule somebody edited
-// is left alone. It returns the number of rules changed.
-func UpgradePickupAuthRules(app App) (int, error) {
-	col, err := app.FindCollectionByNameOrId(PickupAuthCollection)
-	if err != nil {
-		return 0, nil
-	}
-
-	oldRule, newRule := pickupWriteRule("org"), pickupWriteRule("household.org")
-	changed := 0
-
-	for name, r := range map[string]**string{"createRule": &col.CreateRule, "updateRule": &col.UpdateRule, "deleteRule": &col.DeleteRule} {
-		switch {
-		case *r != nil && **r == oldRule:
-			*r = types.Pointer(newRule)
-			changed++
-		case *r != nil && **r != newRule:
-			// somebody edited it: not ours to rewrite, but the old hole may remain
-			app.Logger().Warn("pickup authorization rule is not the legacy text and was left alone; check that it judges the admin against household.org",
-				"collection", col.Name, "rule", name)
-		}
-	}
-
-	if changed == 0 {
-		return 0, nil
-	}
-
-	return changed, app.SaveNoValidate(col)
-}
-
 // CheckinRules are the rule presets of the five template collections, by name.
 // Sessions, the log and the do-not-release flags are written by the routes
 // only (null create, update and delete rules).

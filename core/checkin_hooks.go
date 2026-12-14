@@ -60,15 +60,7 @@ func (app *BaseApp) registerCheckinHooks() {
 				}
 			}
 
-			// a submitted org that is not the household's is refused, not rewritten:
-			// the create rule has already been judged on that value
-			if o := r.GetString("org"); o != "" && o != h.GetString("org") {
-				return validation.Errors{"org": validation.NewError("validation_invalid_org", "The org must be the household's org.")}
-			}
-
-			r.Set("org", h.GetString("org"))
-
-			return e.Next()
+			return pickupOrgThenNext(e, r, h)
 		},
 	})
 }

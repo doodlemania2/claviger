@@ -2,10 +2,7 @@ package core
 
 import (
 	"context"
-	"slices"
-	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/hook"
 )
 
@@ -108,75 +105,18 @@ func AuditSealedNoteReadsAs(app App, auth *Record, ip string, col *Collection, r
 		return nil
 	}
 
-	var (
-		ids, orgIds, grantIds []string
-		reader                string
-	)
+	var reader string
 
 	if auth != nil {
 		reader = auth.Id
 	}
 
-	now := time.Now().UTC()
-	perGrant := map[string]int{}
 	superuser := auth != nil && auth.IsSuperuser()
 
-	for _, r := range recs {
-		if r == nil || !r.GetBool("sealed") || (reader != "" && r.GetString("author") == reader) {
-			continue
-		}
-
-		if len(ids) < pastoralReadAuditCap {
-			ids = append(ids, r.Id)
-		}
-
-		if o := r.GetString("org"); o != "" && !slices.Contains(orgIds, o) {
-			orgIds = append(orgIds, o)
-		}
-
-		if reader != "" && !superuser {
-			if g := LiveBreakGlass(app, col.Name, r.Id, reader, now); g != nil {
-				perGrant[g.Id]++
-
-				if !slices.Contains(grantIds, g.Id) {
-					grantIds = append(grantIds, g.Id)
-				}
-			}
-		}
-	}
-
-	if len(ids) == 0 {
+	sr := scanSealedReads(app, col, recs, reader, superuser)
+	if len(sr.ids) == 0 {
 		return nil
 	}
 
-	meta := sealedReadMeta(col.Name, recs, ids, orgIds, grantIds, superuser)
-
-	ctx := WithAuditContext(context.Background(), NewAuditActorFromRecord(auth), ip)
-
-	entry := &AuditEntry{
-		Action:         AuditActionRead,
-		CollectionId:   col.Id,
-		CollectionName: col.Name,
-		RecordId:       ids[0],
-		Meta:           meta,
-	}
-
-	applyAuditContext(ctx, entry)
-
-	err := app.RunInTransaction(func(txApp App) error {
-		if err := WriteAuditEntry(txApp, ctx, entry, nil); err != nil {
-			return err
-		}
-
-		for id, n := range perGrant {
-			if _, err := txApp.DB().NewQuery("UPDATE {{" + CollectionNameBreakGlass + "}} SET {{readCount}} = COALESCE({{readCount}}, 0) + {:n} WHERE {{id}} = {:id}").
-				Bind(dbx.Params{"n": n, "id": id}).Execute(); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	})
-
-	return err
+	return writeSealedReadAudit(app, auth, ip, col, recs, sr, superuser)
 }
