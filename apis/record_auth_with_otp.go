@@ -88,15 +88,12 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 				e.Record.SetRandomPassword()
 			}
 
-			actx := e.App.WithContext(auditContextAs(e.RequestEvent, e.Record))
-			if err := actx.Save(e.Record); err != nil {
-				e.App.Logger().Error("Failed to update record verified state after successful OTP validation",
-					"error", err,
-					"otpId", otpId,
-					"recordId", e.Record.Id,
-				)
-			} else {
-				dropOTPTakeoverSecrets(actx, e.Record, otpId)
+			// the save and the clean-up of what the pre-registerer attached are
+			// one transaction: a failure fails the sign-in and changes nothing
+			if err := verifyOTPAccount(e, otpId); err != nil {
+				e.Record.SetVerified(false)
+
+				return e.InternalServerError("Failed to verify the account.", err)
 			}
 		}
 
@@ -104,20 +101,29 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 	})
 }
 
-// dropOTPTakeoverSecrets removes what a pre-registerer could have left on an
-// unverified account whose address was just proven with an emailed code: API
-// keys, passkeys, a TOTP enrollment, organization memberships and recovery codes. They are the pre-registerer's own
-// factors, so they go whether or not the collection asks for MFA.
-func dropOTPTakeoverSecrets(app core.App, record *core.Record, otpId string) {
-	err := core.RemoveSquatterCredentials(app, record)
-	if err == nil {
-		err = core.RemoveSquatterMemberships(app, record)
+// verifyOTPAccount saves the verified account and removes what a pre-registerer
+// could have left on it: API keys, passkeys, a TOTP enrollment, organization
+// memberships and recovery codes. They are the pre-registerer's own factors, so
+// they go whether or not the collection asks for MFA. One transaction.
+func verifyOTPAccount(e *core.RecordAuthWithOTPRequestEvent, otpId string) error {
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		actx := txApp.WithContext(auditContextAs(e.RequestEvent, e.Record))
+		if err := actx.Save(e.Record); err != nil {
+			return err
+		}
+
+		if err := core.RemoveSquatterCredentials(actx, e.Record); err != nil {
+			return err
+		}
+
+		return core.RemoveSquatterMemberships(actx, e.Record)
+	})
+	if err != nil {
+		e.App.Logger().Error("Failed to verify an account after OTP validation",
+			"error", err, "otpId", otpId, "recordId", e.Record.Id)
 	}
 
-	if err != nil {
-		app.Logger().Error("Failed to clear the credentials of an unverified account after OTP validation",
-			"error", err, "otpId", otpId, "recordId", record.Id)
-	}
+	return err
 }
 
 // -------------------------------------------------------------------

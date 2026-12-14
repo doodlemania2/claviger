@@ -402,3 +402,53 @@ func TestPasswordResetConfirmTakeoverDropsMembershipsAndRecoveryCodes(t *testing
 		}
 	}
 }
+
+// When the takeover clean-up fails, the account is not left half taken over:
+// the sign-in fails and the account stays unverified.
+func TestOTPTakeoverCleanupFailureFailsTheSignIn(t *testing.T) {
+	t.Parallel()
+
+	scenario := tests.ApiScenario{
+		Name:   "an API key that cannot be deleted fails the email OTP sign-in",
+		Method: http.MethodPost,
+		URL:    "/api/collections/users/auth-with-otp",
+		Body:   strings.NewReader(`{"otpId":"` + strings.Repeat("b", 15) + `","password":"123456"}`),
+		BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
+			user, _ := app.FindAuthRecordByEmail("users", "test@example.com")
+			user.SetVerified(false)
+			if err := app.Save(user); err != nil {
+				t.Fatal(err)
+			}
+
+			user.Collection().MFA.Enabled = false
+			if err := app.Save(user.Collection()); err != nil {
+				t.Fatal(err)
+			}
+
+			mintAPIKey(t, app, user)
+			tests.BlockWrites(t, app, "otp_block_keys", core.CollectionNameAPIKeys, "UPDATE", "")
+			tests.BlockWrites(t, app, "otp_block_keys_del", core.CollectionNameAPIKeys, "DELETE", "")
+
+			otp := core.NewOTP(app)
+			otp.Id = strings.Repeat("b", 15)
+			otp.SetCollectionRef(user.Collection().Id)
+			otp.SetRecordRef(user.Id)
+			otp.SetPassword("123456")
+			otp.SetSentTo(user.Email())
+			if err := app.Save(otp); err != nil {
+				t.Fatal(err)
+			}
+		},
+		ExpectedStatus:     500,
+		ExpectedContent:    []string{`"message"`},
+		NotExpectedContent: []string{`"token":`},
+		AfterTestFunc: func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+			user, _ := app.FindAuthRecordByEmail("users", "test@example.com")
+			if user.Verified() {
+				t.Fatal("the account was verified although the clean-up failed")
+			}
+		},
+	}
+
+	scenario.Test(t)
+}
