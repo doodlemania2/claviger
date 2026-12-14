@@ -239,6 +239,7 @@
     "core/webauthn_takeover.go",
     "core/webhooks.go",
     "core/webhooks_deliver.go",
+    "forms/record_upsert_sms.go",
     "mails/breakglass.go",
     "mails/checkin_notice.go",
     "mails/credential_reminder.go",
