@@ -149,7 +149,7 @@ All under the issuer `https://<host>/oidc`:
 | Token | `/oidc/oauth/token` (`authorization_code`, `refresh_token`, and `urn:ietf:params:oauth:grant-type:device_code` for clients with `allowDeviceFlow`) |
 | Device authorization | `/oidc/device_authorization` (RFC 8628) |
 | UserInfo | `/oidc/userinfo` |
-| Introspection | `/oidc/oauth/introspect` (RFC 7662; confidential clients) |
+| Introspection | `/oidc/oauth/introspect` (RFC 7662; confidential clients; a client sees only tokens issued to itself, anything else answers `{"active":false}`, and an active answer carries `aud` = the client id) |
 | Revocation | `/oidc/revoke` (RFC 7009) |
 | End session | `/oidc/end_session` (RP-initiated logout) |
 | Sign-in, consent, account chooser | `/oidc/login`, `/oidc/consent` (hosted pages; the chooser is the sign-in page when there is a choice to make) |
