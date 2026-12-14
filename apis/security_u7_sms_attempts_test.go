@@ -7,11 +7,14 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/apis"
+	"github.com/doodlemania2/claviger/tests"
 )
 
-// TDP-1047 U7: "five wrong codes end the code" must hold when the guesses
-// arrive at the same time, not only one after the other.
-func TestSMSOTPConcurrentWrongCodesStillEndTheCode(t *testing.T) {
+// TDP-1047 U7: guesses that arrive together are all counted. The route's own
+// limiter (5 per code per 180 s) lets 5 of them through; each of those must
+// have taken an attempt, so the code is spent when the burst is over. With a
+// read-then-write counter the row kept a count of 1 and lived on.
+func TestSMSOTPConcurrentWrongCodesSpendTheCode(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
@@ -21,11 +24,9 @@ func TestSMSOTPConcurrentWrongCodesStillEndTheCode(t *testing.T) {
 	otpId := body["otpId"].(string)
 	_, code := env.waitText(1)
 
-	const guesses = 40
-
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := 0; i < guesses; i++ {
+	for i := 0; i < 40; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -36,8 +37,41 @@ func TestSMSOTPConcurrentWrongCodesStillEndTheCode(t *testing.T) {
 	close(start)
 	wg.Wait()
 
+	if row, err := env.app.FindRecordById("_smsOtps", otpId); err == nil {
+		t.Fatalf("the code survived a burst of wrong guesses with attempts = %d", row.GetInt("attempts"))
+	}
+
 	if status, _ := env.verify(otpId, code); status == http.StatusOK {
-		t.Fatalf("the right code was accepted after %d concurrent wrong guesses", guesses)
+		t.Fatal("the right code was accepted after the burst")
+	}
+}
+
+// A database error while counting is not "too many guesses": the code is not
+// deleted, and the answer is the same generic refusal.
+func TestSMSOTPAttemptCountingErrorKeepsTheCode(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	env.addBidder("+12125550123")
+
+	_, body := env.request("+12125550123")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+
+	release := tests.BlockWrites(t, env.app, "u7_block_otps", "_smsOtps", "UPDATE", "")
+	status, _ := env.verify(otpId, code)
+	release()
+
+	if status != http.StatusBadRequest {
+		t.Fatalf("during the database error: %d, want 400", status)
+	}
+	if _, err := env.app.FindRecordById("_smsOtps", otpId); err != nil {
+		t.Fatal("a database error deleted the code")
+	}
+
+	// and the code still works once the database does
+	if status, _ := env.verify(otpId, code); status != http.StatusOK {
+		t.Fatalf("the code after the error: %d", status)
 	}
 }
 

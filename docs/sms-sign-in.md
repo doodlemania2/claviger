@@ -89,12 +89,13 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
 - **One live code per number.** A new request replaces the previous code.
 - **Limits.** Per number, whatever the client address: 3 codes per 15 minutes and 10 per day (`429` beyond). Every
   send costs money, so two more budgets always apply (not tied to the optional rate limit settings): per client
-  address, 200 code requests per hour, and per collection, 1000 per hour (`429` beyond; superusers are exempt).
+  address, 200 code requests per hour, and per collection, 1000 texts per hour (`429` beyond; superusers are exempt).
   Tune them with the collection options `maxSendsPerIpHour` and `maxSendsPerHour` (`0` or unset is the default, `-1`
   turns that cap off). A venue where many bidders share one wifi address needs a higher `maxSendsPerIpHour`; when
   the collection cap is hit, nobody gets a code until the hour moves on, so size it above your busiest hour. The
-  budgets count requests, so an unknown number (sign-up off) uses budget too and the answer never tells whether the
-  number has an account. The
+  per-address and per-number budgets count requests, so the answer never tells whether a number has an account. The
+  collection budget counts only texts that are queued (a request refused by another limit, or for a number that
+  gets no text, does not use it). The
   per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code: a guess takes one of the five with one atomic database update before the code is compared, so guesses that arrive together cannot exceed the cap.
   The CAPTCHA action `otp_request` (Settings, CAPTCHA, #91) covers the request.
 - **Pre-created accounts.** The first code that proves a number (the `verifiedField` was false) also refreshes the
@@ -147,22 +148,74 @@ Identify people by `sub` and `collection`, never by the number: a number can cha
 Texts to US numbers from an application need A2P 10DLC registration (or a toll-free or short code sender) with
 your provider. See [sms.md](sms.md#legal).
 
+## The phone number is read-only for its owner
+
+Once an account has a number, its owner cannot change or clear it through the records API or a batch: the save is
+refused with `data.<phoneField>.code == "validation_sms_phone_locked"`. Setting the number of an account that has none
+stays open. A manager (a superuser, or a request that passes the collection's manage rule) can change it, and the
+verified flag then goes false. Until a prove-the-new-number flow exists, changing a number needs a manager.
+
+This closes the "prove your own number, then swap it for the victim's" bypass of the account takeover below: the
+proof row of an account (see below) only means something because the number it proved cannot be swapped by the owner.
+
 ## Account pre-hijacking
 
 The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
 that lets a user set it), someone can create an account with a number that is not theirs before its owner signs in,
 with their own email and password. `verifiedField` cannot be set by clients. On the **first** code sign-in that
-proves a number (the `verifiedField` was false) the account is taken back:
+proves a number for an account that has **never** had a number proved (the `verifiedField` is false and the account
+has no row in the internal `_smsOtpProofs` table, written by the server at the first proof) the account is taken back:
 
 - a new random password is set (the old password stops working);
 - the token key is refreshed (every existing session ends);
-- the email is cleared and its verified flag cleared, so a password reset cannot go to the creator's address.
+- the email is cleared and its verified flag cleared, so a password reset cannot go to the creator's address;
+- every linked OAuth2 identity, passkey and API key of the account is deleted.
+
+All of it happens in one transaction with the save: if it fails, nothing changes and the sign-in fails.
 
 **Exception:** if the collection's email field is **required**, the email cannot be cleared, so it is kept (with its
 verified state). The password and the sessions are still reset, but a password reset by email would reach whoever set
 that email. On such a collection keep the phone field out of reach of clients (a superuser-only `createRule`, or a
 rule with `@request.body.phone:isset = false`).
 
-A returning user (the number was already proved) keeps password, email and sessions. An account an operator created
+A returning user (the number was already proved) keeps password, email and sessions. So does a verified owner who
+**changed** their number: the flag goes false on the change, but the account has its proof row, so the first code on the
+new number only sets the flag again (a stolen session cannot wipe the owner by signing in on its own number). A row is
+written at sign-up by code, at the first code sign-in of an already verified account, and when a verified number is
+changed. Accounts whose number an operator verified by hand, and whose owner never signed in by code before changing the
+number, are covered by the last of these. Accounts verified before this table existed have no row until one of those
+happens; an account that was proved before but has the flag false at deploy time is treated as never proved. An account an operator created
 with an email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
 numbers you have proved yourself.
+
+## Before you deploy this version: check the accounts it would take back
+
+From this version on, the first code sign-in of an account whose number was never proved (flag false, no proof row)
+deletes its email and password, linked identities, passkeys and API keys (see
+[Account pre-hijacking](#account-pre-hijacking)). Accounts that an operator or an import created with an email and a
+phone number, without ever proving the number, are in that group, and so are accounts that were proved on an older
+version and have the flag false today. Count them first (replace `bidders`, `phone`, `phoneVerified` with your
+collection and field names; the same SQL runs on SQLite and PostgreSQL):
+
+```sql
+-- accounts that lose email and password at their next code sign-in
+SELECT COUNT(*) FROM bidders
+WHERE phone <> '' AND COALESCE(phoneVerified, FALSE) = FALSE AND email <> '';
+
+-- the same, with who they are, to review them
+SELECT id, phone, email FROM bidders
+WHERE phone <> '' AND COALESCE(phoneVerified, FALSE) = FALSE AND email <> '';
+```
+
+For every number you know to be good (the owner signed up through a channel you trust, or you reached them on that
+number), set the flag before the deploy. Do it in the admin UI, with a script that updates the records through the API,
+or in SQL when you list the ids from the review above:
+
+```sql
+UPDATE bidders SET phoneVerified = TRUE
+WHERE id IN ('<id from the review>', '<another id>');
+```
+
+A flag set this way is treated as proved: that account keeps its email and password at its next code sign-in, and gets
+its proof row then. Numbers you cannot vouch for stay false, and their accounts lose email and password at the first
+code sign-in. An account with an email has other ways to sign in only until that happens.

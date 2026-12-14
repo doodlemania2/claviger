@@ -64,18 +64,18 @@ var auditExcludedCollections = []string{
 	CollectionNameMFAs,
 	CollectionNameOTPs,
 	CollectionNameAuthOrigins,
-	CollectionNameWebhookDeliveries, // #77: bookkeeping rows of the webhook outbox
-	CollectionNameOrgClosure,        // #84: derived table; a re-parent writes one org_reparent entry
-	CollectionNameDataRequests,      // #88: the gdpr_export* entries describe the requests
-	CollectionNameRecoveryCodes,     // #83: explicit recovery_* entries; no hash in the log
-	CollectionNameOrgTransfers,      // #84: explicit org_transfer_* entries
-	CollectionNameBreakGlass,        // #86: explicit breakglass_* entries (a read raises readCount)
-	CollectionNamePastoralHolds,     // #86: explicit pastoral_* entries
-	CollectionNameLegalHolds,        // #88: explicit gdpr_hold* entries (the reason stays out of the log)
-	CollectionNameErasureLog,        // #88: written by the erasure job; the gdpr_erase entry describes it
-	CollectionNameSSOFlows,          // #92: ephemeral sign-in state; the sso_login entries describe the outcome
-	CollectionNameSMSOTPs,           // #178: ephemeral text-message codes; the session and sms_signup entries describe the outcome
-	CheckinLogCollection,            // #82: the check-in log is its own append-only record; the session rows carry the audit entries
+	CollectionNameWebhookDeliveries,                   // #77: bookkeeping rows of the webhook outbox
+	CollectionNameOrgClosure,                          // #84: derived table; a re-parent writes one org_reparent entry
+	CollectionNameDataRequests,                        // #88: the gdpr_export* entries describe the requests
+	CollectionNameRecoveryCodes,                       // #83: explicit recovery_* entries; no hash in the log
+	CollectionNameOrgTransfers,                        // #84: explicit org_transfer_* entries
+	CollectionNameBreakGlass,                          // #86: explicit breakglass_* entries (a read raises readCount)
+	CollectionNamePastoralHolds,                       // #86: explicit pastoral_* entries
+	CollectionNameLegalHolds,                          // #88: explicit gdpr_hold* entries (the reason stays out of the log)
+	CollectionNameErasureLog,                          // #88: written by the erasure job; the gdpr_erase entry describes it
+	CollectionNameSSOFlows,                            // #92: ephemeral sign-in state; the sso_login entries describe the outcome
+	CollectionNameSMSOTPs, CollectionNameSMSOTPProofs, // #178, TDP-1047: ephemeral text-message codes and the proof marker; the session and sms_signup entries describe the outcome
+	CheckinLogCollection, // #82: the check-in log is its own append-only record; the session rows carry the audit entries
 }
 
 // auditNoiseFields are fields whose changes alone do not warrant an entry

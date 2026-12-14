@@ -140,6 +140,10 @@ func (form *RecordUpsert) validateFormFields() error {
 		form.record.Set(c.VerifiedField, keep)
 	}
 
+	if err := form.checkSMSPhoneLocked(); err != nil {
+		return err
+	}
+
 	validateData := map[string]any{
 		"email":           form.record.Email(),
 		"verified":        form.record.Verified(),
