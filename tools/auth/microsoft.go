@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/doodlemania2/claviger/tools/types"
 	"github.com/golang-jwt/jwt/v5"
@@ -114,15 +115,34 @@ func (p *Microsoft) FetchAuthUser(token *oauth2.Token) (*AuthUser, error) {
 	case "email":
 		user.Email = p.extractIdTokenEmail(token)
 	default:
-		// This is kept to avoid introducing breaking changes and generally
-		// it is considered safe because the provider was originally created
-		// for single-tenants apps. Furthermore the value is expected to be
+		if p.multiTenant() {
+			// Claviger: the Graph "mail" attribute is not proof of ownership
+			// and a multi-tenant endpoint accepts users of any Entra tenant,
+			// so only a verified-domain email is trusted (xms_edov).
+			user.Email = p.extractIdTokenVerifiedXmsEdovEmail(token)
+			break
+		}
+
+		// A pinned single tenant: kept to avoid introducing breaking changes
+		// and generally considered safe because the provider was originally
+		// created for single-tenants apps. Furthermore the value is expected to be
 		// synced with the id_token's `email` claim which since 2023
 		// by *default* would be empty if it is unverified.
 		user.Email = extracted.Mail
 	}
 
 	return user, nil
+}
+
+// multiTenant reports whether the auth endpoint accepts users of any Entra
+// tenant (common, organizations, consumers; the unset default is common).
+func (p *Microsoft) multiTenant() bool {
+	u := p.AuthURL()
+
+	return u == "" ||
+		strings.Contains(u, "/common/") ||
+		strings.Contains(u, "/organizations/") ||
+		strings.Contains(u, "/consumers/")
 }
 
 func (p *Microsoft) extractIdTokenClaims(trustedIdToken *oauth2.Token) (jwt.MapClaims, error) {

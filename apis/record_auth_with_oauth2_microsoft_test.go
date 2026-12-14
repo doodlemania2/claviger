@@ -43,10 +43,9 @@ func microsoftStub(t testing.TB, mail string, idTokenClaims jwt.MapClaims) *http
 // TestRecordAuthWithOAuth2MicrosoftEmailSource covers audit lead U4: which
 // Microsoft email source may link a sign-in to an existing account.
 //
-// The "default" row pins today's behaviour (upstream's, kept so existing
-// installations do not break): the Graph "mail" attribute is trusted. Whether
-// to change that default is an owner decision (TDP-1047 U4). The other rows
-// are the safe, opt-in modes and must never link.
+// With no explicit idTokenEmailClaim a multi-tenant auth URL trusts only a
+// verified-domain email (never the Graph "mail" attribute), while a pinned
+// tenant keeps "mail"; an explicit claim setting always wins (TDP-1047 U4).
 func TestRecordAuthWithOAuth2MicrosoftEmailSource(t *testing.T) {
 	t.Parallel()
 
@@ -65,13 +64,18 @@ func TestRecordAuthWithOAuth2MicrosoftEmailSource(t *testing.T) {
 	rows := []struct {
 		name       string
 		extra      map[string]any
+		authPath   string
 		claims     jwt.MapClaims
 		wantLinked bool
 	}{
-		{"default trusts the Graph mail attribute", nil, baseClaims(nil), true},
-		{"email_and_xms_edov without xms_edov", map[string]any{"idTokenEmailClaim": "email_and_xms_edov"}, baseClaims(jwt.MapClaims{"email": victimEmail}), false},
-		{"verified_primary_email without the claim", map[string]any{"idTokenEmailClaim": "verified_primary_email"}, baseClaims(jwt.MapClaims{"email": victimEmail}), false},
-		{"email_and_xms_edov with xms_edov", map[string]any{"idTokenEmailClaim": "email_and_xms_edov"}, baseClaims(jwt.MapClaims{"email": victimEmail, "xms_edov": true}), true},
+		{"default on a multi-tenant URL ignores the Graph mail attribute", nil, "/common/oauth2/authorize", baseClaims(nil), false},
+		{"default on the organizations URL ignores the Graph mail attribute", nil, "/organizations/oauth2/authorize", baseClaims(nil), false},
+		{"default on a multi-tenant URL trusts a verified-domain email", nil, "/common/oauth2/authorize", baseClaims(jwt.MapClaims{"email": victimEmail, "xms_edov": true}), true},
+		{"default on a pinned tenant still uses the Graph mail attribute", nil, "/0a1b2c3d-0000-0000-0000-000000000000/oauth2/authorize", baseClaims(nil), true},
+		{"explicit email claim is still honoured", map[string]any{"idTokenEmailClaim": "email"}, "/common/oauth2/authorize", baseClaims(jwt.MapClaims{"email": victimEmail}), true},
+		{"email_and_xms_edov without xms_edov", map[string]any{"idTokenEmailClaim": "email_and_xms_edov"}, "/common/oauth2/authorize", baseClaims(jwt.MapClaims{"email": victimEmail}), false},
+		{"verified_primary_email without the claim", map[string]any{"idTokenEmailClaim": "verified_primary_email"}, "/common/oauth2/authorize", baseClaims(jwt.MapClaims{"email": victimEmail}), false},
+		{"email_and_xms_edov with xms_edov", map[string]any{"idTokenEmailClaim": "email_and_xms_edov"}, "/common/oauth2/authorize", baseClaims(jwt.MapClaims{"email": victimEmail, "xms_edov": true}), true},
 	}
 
 	scenarios := make([]tests.ApiScenario, 0, len(rows))
@@ -101,7 +105,7 @@ func TestRecordAuthWithOAuth2MicrosoftEmailSource(t *testing.T) {
 					Name:         "microsoft",
 					ClientId:     "123",
 					ClientSecret: "456",
-					AuthURL:      srv.URL + "/authorize",
+					AuthURL:      srv.URL + r.authPath,
 					TokenURL:     srv.URL + "/token",
 					UserInfoURL:  srv.URL + "/me",
 					Extra:        r.extra,

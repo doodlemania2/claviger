@@ -48,6 +48,15 @@ An app that calls the API itself (a native app, say) does the same: after the pa
 
 Linking by email (no token) to an account that is **not verified** removes its passkeys and resets its password, which is upstream's guard against account pre-hijacking. Let people verify their address (the verification page above) before they use a provider whose email matches, or link with a token as above, which does not touch the password.
 
+### Microsoft: which email is trusted
+
+The built-in Microsoft provider takes the signing-in person's email from one of several sources, set by the provider's `extra.idTokenEmailClaim`: `email_and_xms_edov`, `verified_primary_email`, `any_verified`, or `email`. When it is not set, the source depends on the auth URL:
+
+- **Multi-tenant endpoint** (the default, or an `authURL` containing `/common/`, `/organizations/` or `/consumers/`): only a verified-domain email is used (the id_token `email` claim with `xms_edov` true). The Graph `mail` attribute is not, because a tenant administrator can set it to any address and Entra accepts users of any tenant on these endpoints. A person whose email is not verified this way is not matched to an existing account.
+- **Pinned tenant** (`authURL` and `tokenURL` carry one tenant id): the Graph `mail` attribute, as upstream, because every user belongs to your own directory.
+
+An explicit `idTokenEmailClaim` always wins. If you relied on the default `mail` with a multi-tenant URL, either pin the tenant or set `idTokenEmailClaim` to `email` (not recommended).
+
 ## Email changes made with an API key drop the links
 
 When an app changes an account's email with a `manage:<collection>` API key, the account is marked unverified, its token key is rotated and its OAuth2 links are removed (`apis/apikey_provision.go`), so the new address has to be proven and nobody keeps access through an old link. This also applies to an account that had no email before. So if a person connects Apple and the app then sets their email, they connect Apple again the next time: the hosted page shows the same "sign in once, then connect" step. Set the email first, then connect, to avoid that.
