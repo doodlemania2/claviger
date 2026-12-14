@@ -278,9 +278,19 @@ func (app *BaseApp) registerSMSOTPHooks() {
 				return e.Next()
 			}
 
-			clearSMSOTPVerifiedOnChange(e.App, e.Record, c)
+			emptied := clearSMSOTPVerifiedOnChange(e.App, e.Record, c)
 
-			return e.Next()
+			if err := e.Next(); err != nil {
+				return err
+			}
+
+			// an emptied number forgets the proof (the account is open to a
+			// first proof again), but only once the save went through
+			if emptied {
+				_ = DeleteSMSNumberProof(e.App, e.Record)
+			}
+
+			return nil
 		},
 		Priority: -99,
 	})
@@ -310,30 +320,28 @@ func SignInSMSSender(app App) (sms.Sender, error) {
 }
 
 // clearSMSOTPVerifiedOnChange clears the verified flag when the number changed
-// (unless the same save sets the flag on purpose). When a proved number is
-// replaced, the account's proof row is written first, so the first code on the
+// (unless the same save sets the flag on purpose) and reports whether the
+// number was emptied. When a proved number is replaced, the account's proof row is written first, so the first code on the
 // new number does not read as a pre-created account (best effort, it never
 // blocks the save).
-func clearSMSOTPVerifiedOnChange(app App, record *Record, c SMSOTPConfig) {
+func clearSMSOTPVerifiedOnChange(app App, record *Record, c SMSOTPConfig) (emptied bool) {
 	original := record.Original()
 
 	if original.GetString(c.PhoneField) == record.GetString(c.PhoneField) {
-		return
+		return false
 	}
 
-	// an emptied number forgets the proof: the account is open to a first
-	// proof again, as one that never had a number
-	if record.GetString(c.PhoneField) == "" {
-		_ = DeleteSMSNumberProof(app, record)
-	}
+	emptied = record.GetString(c.PhoneField) == ""
 
 	if original.GetBool(c.VerifiedField) != record.GetBool(c.VerifiedField) {
-		return
+		return emptied
 	}
 
 	record.Set(c.VerifiedField, false)
 
-	if original.GetBool(c.VerifiedField) && record.GetString(c.PhoneField) != "" {
+	if original.GetBool(c.VerifiedField) && !emptied {
 		_ = RecordSMSNumberProof(app, record)
 	}
+
+	return emptied
 }

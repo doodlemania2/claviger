@@ -257,3 +257,32 @@ func TestSMSOTPFirstProofDeletesAreAttributedInTheAuditLog(t *testing.T) {
 		}
 	}
 }
+
+// A save that fails (here: an invalid email) does not cost the account its
+// proof row, even when the save empties the number.
+func TestSMSOTPFailedSaveKeepsTheProofRow(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, true)
+
+	_, body := env.request("+12125550115")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+	status, body := env.verify(otpId, code)
+	if status != http.StatusOK {
+		t.Fatalf("sign-up: %d %v", status, body)
+	}
+	id := body["record"].(map[string]any)["id"].(string)
+
+	r, _ := env.app.FindRecordById(env.col, id)
+	r.Set("phone", "")
+	r.Set("email", "not-an-email")
+	if err := env.app.Save(r); err == nil {
+		t.Fatal("setup: the invalid save succeeded")
+	}
+
+	r, _ = env.app.FindRecordById(env.col, id)
+	if has, _ := core.HasSMSNumberProof(env.app, r); !has {
+		t.Fatal("a failed save deleted the proof row")
+	}
+}
