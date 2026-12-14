@@ -1,6 +1,8 @@
 package apis
 
 import (
+	"strconv"
+
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
 )
@@ -22,4 +24,31 @@ func claimSMSOTPAttempt(app core.App, id string) bool {
 	n, err := res.RowsAffected()
 
 	return err == nil && n == 1
+}
+
+// smsOTPSendAllowed spends one send from every budget of a code request: the
+// client address and the collection per hour (when not turned off, see
+// core.SMSOTPConfig.MaxSendsPerIPHour), and the destination number. Every send
+// costs money and may reach a stranger's phone, so no budget depends on an
+// optional setting. The budgets count requests, not texts, so the answer does
+// not tell a known number from an unknown one.
+func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone string) bool {
+	cfg := collection.SMSOTP
+
+	if n := cfg.SendsPerIPHour(); n > 0 &&
+		!allowKeyed(e, "@claviger_smsotp_ip_1h_"+strconv.Itoa(n), collection.Id+":"+e.RealIP(),
+			core.RateLimitRule{MaxRequests: n, Duration: 3600}) {
+		return false
+	}
+
+	if n := cfg.SendsPerHour(); n > 0 &&
+		!allowKeyed(e, "@claviger_smsotp_all_1h_"+strconv.Itoa(n), collection.Id,
+			core.RateLimitRule{MaxRequests: n, Duration: 3600}) {
+		return false
+	}
+
+	key := collection.Id + ":" + phone
+
+	return allowKeyed(e, "@claviger_smsotp_15m", key, smsOTPPerNumberShort) &&
+		allowKeyed(e, "@claviger_smsotp_day", key, smsOTPPerNumberDay)
 }

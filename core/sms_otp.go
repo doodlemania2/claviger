@@ -75,6 +75,12 @@ type SMSOTPConfig struct {
 	// the plain message.
 	DomainBound *bool `form:"domainBound" json:"domainBound,omitempty"`
 
+	// MaxSendsPerIPHour caps the codes one client address may have sent per hour
+	// (every send costs money), MaxSendsPerHour the codes of the whole
+	// collection. 0 uses the default (60 and 1000), -1 turns the cap off.
+	MaxSendsPerIPHour int `form:"maxSendsPerIpHour" json:"maxSendsPerIpHour,omitempty"`
+	MaxSendsPerHour   int `form:"maxSendsPerHour" json:"maxSendsPerHour,omitempty"`
+
 	// TermsURL and PrivacyURL are optional absolute https links (http only for
 	// localhost) shown after the consent line.
 	TermsURL   string `form:"termsUrl" json:"termsUrl,omitempty"`
@@ -169,6 +175,8 @@ func (c SMSOTPConfig) Validate() error {
 			}
 			return nil
 		}), validation.Length(0, 100)),
+		validation.Field(&c.MaxSendsPerIPHour, validation.Min(-1), validation.Max(1000000)),
+		validation.Field(&c.MaxSendsPerHour, validation.Min(-1), validation.Max(1000000)),
 		validation.Field(&c.TermsURL, validation.Length(0, 2000), validation.By(validSMSOTPLink)),
 		validation.Field(&c.PrivacyURL, validation.Length(0, 2000), validation.By(validSMSOTPLink)),
 		validation.Field(&c.Template, validation.Length(0, smsOTPMaxTemplate), validation.By(func(v any) error {

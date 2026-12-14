@@ -111,12 +111,8 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		return e.Error(http.StatusServiceUnavailable, "Text messages are not configured.", err)
 	}
 
-	if !e.HasSuperuserAuth() {
-		key := collection.Id + ":" + phone
-		if !allowKeyed(e, "@claviger_smsotp_15m", key, smsOTPPerNumberShort) ||
-			!allowKeyed(e, "@claviger_smsotp_day", key, smsOTPPerNumberDay) {
-			return e.TooManyRequestsError("Too many codes were sent to this number. Please try again later.", nil)
-		}
+	if !e.HasSuperuserAuth() && !smsOTPSendAllowed(e, collection, phone) {
+		return e.TooManyRequestsError("Too many codes were sent. Please try again later.", nil)
 	}
 
 	record, err := e.App.FindFirstRecordByData(collection, cfg.PhoneField, phone)
