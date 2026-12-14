@@ -39,7 +39,9 @@ var logRedactedParams = map[string]struct{}{
 // Prefixes are matched anywhere in the string so a full Referer URL and an
 // admin UI hash route (/_/#/auth/confirm-password-reset/<jwt>) are covered too.
 var logRedactedPathPrefixes = func() []string {
-	prefixes := []string{"/orgs/invite/"}
+	prefixes := make([]string, 0, 1+len(accountPageKinds))
+	prefixes = append(prefixes, "/orgs/invite/")
+
 	for kind := range accountPageKinds {
 		prefixes = append(prefixes, "/auth/"+kind+"/")
 	}
