@@ -2,7 +2,6 @@ package apis
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -10,14 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/routine"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/doodlemania2/claviger/tools/sms"
 	"github.com/doodlemania2/claviger/tools/store"
-	"github.com/doodlemania2/claviger/tools/types"
 )
 
 // Fork-local (Claviger #178): sign in with a one-time code sent by text
@@ -111,12 +108,8 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		return e.Error(http.StatusServiceUnavailable, "Text messages are not configured.", err)
 	}
 
-	if !e.HasSuperuserAuth() {
-		key := collection.Id + ":" + phone
-		if !allowKeyed(e, "@claviger_smsotp_15m", key, smsOTPPerNumberShort) ||
-			!allowKeyed(e, "@claviger_smsotp_day", key, smsOTPPerNumberDay) {
-			return e.TooManyRequestsError("Too many codes were sent to this number. Please try again later.", nil)
-		}
+	if !e.HasSuperuserAuth() && !smsOTPSendAllowed(e, collection, phone) {
+		return e.TooManyRequestsError("Too many codes were sent. Please try again later.", nil)
 	}
 
 	record, err := e.App.FindFirstRecordByData(collection, cfg.PhoneField, phone)
@@ -125,36 +118,17 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 	}
 
 	// the same answer for every number: no text for an unknown number when
-	// sign-up is off, nor for a banned account
-	if (record == nil && !cfg.SignUp) || (record != nil && core.IsBanned(e.App, record)) {
+	// sign-up is off, for a banned account, nor once the collection's hourly
+	// budget is spent (it pays for texts that are queued, not for requests, so
+	// it is spent only after the other two are ruled out; a 429 here would tell
+	// a known number from an unknown one)
+	if (record == nil && !cfg.SignUp) || (record != nil && core.IsBanned(e.App, record)) ||
+		!smsOTPCollectionBudgetAllowed(e, collection) {
 		return e.JSON(http.StatusOK, map[string]string{"otpId": core.GenerateDefaultRandomId()})
 	}
 
-	otpCol, err := e.App.FindCachedCollectionByNameOrId(core.CollectionNameSMSOTPs)
+	row, code, err := storeSMSOTP(e, collection, record, phone)
 	if err != nil {
-		return e.InternalServerError("", err)
-	}
-
-	// one live code per number: a new one replaces the old
-	db := e.App.NonconcurrentDB()
-	now := types.NowDateTime()
-	_, _ = db.Delete(core.CollectionNameSMSOTPs, dbx.Or(
-		dbx.NewExp("[[expires]] < {:now}", dbx.Params{"now": now.String()}),
-		dbx.HashExp{"collectionRef": collection.Id, "phone": phone},
-	)).Execute()
-
-	code := security.RandomStringWithAlphabet(cfg.CodeLength(), "0123456789")
-
-	row := core.NewRecord(otpCol)
-	row.Set("collectionRef", collection.Id)
-	if record != nil {
-		row.Set("recordRef", record.Id)
-	}
-	row.Set("phone", phone)
-	row.Set("codeHash", smsOTPCodeHash(collection.Id, phone, code))
-	row.Set("attempts", 0)
-	row.Set("expires", now.Add(time.Duration(cfg.CodeDuration())*time.Second))
-	if err := e.App.Save(row); err != nil {
 		return e.InternalServerError("", err)
 	}
 
@@ -231,34 +205,9 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many attempts, please ask for a new code.", nil)
 	}
 
-	row, err := e.App.FindRecordById(core.CollectionNameSMSOTPs, form.OTPId)
-	if err != nil {
-		return invalid("unknown code id")
-	}
-
-	if row.GetString("collectionRef") != collection.Id {
-		return invalid("the code is for another collection")
-	}
-
-	if !row.GetDateTime("expires").Time().After(time.Now()) {
-		_ = e.App.Delete(row)
-		return invalid("the code has expired")
-	}
-
-	phone := row.GetString("phone")
-	want := row.GetString("codeHash")
-	got := smsOTPCodeHash(collection.Id, phone, strings.TrimSpace(form.Code))
-
-	if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
-		attempts := row.GetInt("attempts") + 1
-		if attempts >= smsOTPMaxAttempts {
-			_ = e.App.Delete(row)
-		} else {
-			// a counter, not a model change worth hooks
-			_, _ = e.App.NonconcurrentDB().Update(core.CollectionNameSMSOTPs,
-				dbx.Params{"attempts": attempts}, dbx.HashExp{"id": row.Id}).Execute()
-		}
-		return invalid("incorrect code")
+	row, reason := checkSMSOTPCode(e, collection, form)
+	if reason != "" {
+		return invalid(reason)
 	}
 
 	// single use, whatever happens next
@@ -266,16 +215,13 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid("the code was already used")
 	}
 
-	record, err := smsOTPAccount(e, collection, row.GetString("recordRef"), phone)
+	record, err := smsOTPAccount(e, collection, row.GetString("recordRef"), row.GetString("phone"))
 	if err != nil {
 		return invalid(err.Error())
 	}
 
-	if cfg.VerifiedField != "" && !record.GetBool(cfg.VerifiedField) {
-		record.Set(cfg.VerifiedField, true)
-		if err := e.App.WithContext(auditContextAs(e, record)).Save(record); err != nil {
-			e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
-		}
+	if err := markSMSOTPPhoneVerified(e, cfg, record); err != nil {
+		return invalid("the number could not be marked verified")
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)

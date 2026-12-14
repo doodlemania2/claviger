@@ -357,7 +357,7 @@
   "js.sms.resend": "发送新验证码",
   "js.sms.change": "使用其他号码",
   "js.sms.sent": "我们已向 {phone} 发送验证码。",
-  "js.sms.tooMany": "向此号码发送的验证码过多。请稍后再试。",
+  "js.sms.tooMany": "请求的验证码过多。请稍后再试。",
   "js.sms.regionRefused": "无法向此号码发送验证码。",
   "js.sms.badNumber": "请输入有效的手机号码。",
   "js.sms.sendFailed": "验证码发送失败。请重试。",

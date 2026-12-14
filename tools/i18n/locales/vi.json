@@ -357,7 +357,7 @@
   "js.sms.resend": "Gửi mã mới",
   "js.sms.change": "Dùng số khác",
   "js.sms.sent": "Chúng tôi đã gửi mã đến {phone}.",
-  "js.sms.tooMany": "Đã gửi quá nhiều mã đến số này. Vui lòng thử lại sau.",
+  "js.sms.tooMany": "Đã yêu cầu quá nhiều mã. Vui lòng thử lại sau.",
   "js.sms.regionRefused": "Không thể gửi mã đến số này.",
   "js.sms.badNumber": "Hãy nhập số điện thoại di động hợp lệ.",
   "js.sms.sendFailed": "Không gửi được mã. Vui lòng thử lại.",

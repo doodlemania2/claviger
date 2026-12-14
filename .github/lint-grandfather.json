@@ -182,21 +182,9 @@
     },
     {
       "file": "apis/record_auth_sms_otp.go",
-      "func": "recordAuthWithSMSOTP",
-      "kind": "cyclo",
-      "value": 16
-    },
-    {
-      "file": "apis/record_auth_sms_otp.go",
       "func": "recordRequestSMSOTP",
       "kind": "cyclo",
-      "value": 21
-    },
-    {
-      "file": "apis/record_auth_sms_otp.go",
-      "func": "recordRequestSMSOTP",
-      "kind": "funlen",
-      "value": 99
+      "value": 19
     },
     {
       "file": "apis/record_auth_totp.go",
@@ -1870,7 +1858,7 @@
       "file": "core/sms_otp.go",
       "func": "collectionAuthOptions.validateSMSOTP",
       "kind": "cyclo",
-      "value": 13
+      "value": 12
     },
     {
       "file": "core/sso.go",
@@ -2164,7 +2152,7 @@
       "file": "oidc/store.go",
       "func": "",
       "kind": "filelen",
-      "value": 970
+      "value": 963
     },
     {
       "file": "oidc/store.go",
@@ -2242,13 +2230,13 @@
       "file": "sso/provision.go",
       "func": "ProvisionLogin",
       "kind": "cyclo",
-      "value": 29
+      "value": 28
     },
     {
       "file": "sso/provision.go",
       "func": "ProvisionLogin",
       "kind": "funlen",
-      "value": 124
+      "value": 118
     },
     {
       "file": "sso/provision.go",

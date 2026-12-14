@@ -1,6 +1,7 @@
 package apis
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
@@ -43,7 +44,12 @@ const (
 	CaptchaFailedCode = "captcha_failed"
 
 	captchaVerifierStoreKey = "__clvCaptchaVerifier__"
-	captchaCacheStoreKey    = "__clvCaptchaCache__"
+
+	// captchaMaxTokenLen bounds the token forwarded to the provider (Turnstile
+	// documents 2048 characters at most; reCAPTCHA and hCaptcha tokens are
+	// a few KB; 8 KiB leaves room and still stops a multi-megabyte value).
+	captchaMaxTokenLen   = 8192
+	captchaCacheStoreKey = "__clvCaptchaCache__"
 )
 
 // captchaAttemptCache remembers the captcha checks that passed during one
@@ -159,6 +165,20 @@ func captchaToken(e *core.RequestEvent) string {
 	return ""
 }
 
+// captchaTokenOutcome is the outcome label of a token that cannot be checked
+// at all, or "". The length is the client's choice: a token no provider issues
+// is a failed check, not something to forward (and not a provider outage).
+func captchaTokenOutcome(token string) string {
+	switch {
+	case token == "":
+		return captchaOutcomeMissing
+	case len(token) > captchaMaxTokenLen:
+		return captchaOutcomeFailed
+	}
+
+	return ""
+}
+
 // captchaVerifierFor builds the configured verifier. A verifier stored under
 // captchaVerifierStoreKey replaces it (tests).
 func captchaVerifierFor(app core.App, cfg core.CaptchaConfig) (captcha.Verifier, error) {
@@ -207,8 +227,8 @@ func checkCaptcha(e *core.RequestEvent, action string) error {
 	}
 
 	token := captchaToken(e)
-	if token == "" {
-		record(captchaOutcomeMissing)
+	if outcome := captchaTokenOutcome(token); outcome != "" {
+		record(outcome)
 		return captchaFailedError(e)
 	}
 
@@ -222,7 +242,10 @@ func checkCaptcha(e *core.RequestEvent, action string) error {
 	if err == nil {
 		var res captcha.Result
 
-		res, err = verifier.Verify(e.Request.Context(), captcha.Request{
+		// not the request context: Go cancels it when the client half-closes
+		// or drops the connection, which would turn into a fake outage (the
+		// verifier has its own timeout)
+		res, err = verifier.Verify(context.WithoutCancel(e.Request.Context()), captcha.Request{
 			Token:     token,
 			RemoteIP:  e.RealIP(),
 			Action:    action,

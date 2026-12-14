@@ -75,6 +75,12 @@ type SMSOTPConfig struct {
 	// the plain message.
 	DomainBound *bool `form:"domainBound" json:"domainBound,omitempty"`
 
+	// MaxSendsPerIPHour caps the codes one client address may have sent per hour
+	// (every send costs money), MaxSendsPerHour the codes of the whole
+	// collection. 0 uses the default (200 and 1000), -1 turns the cap off.
+	MaxSendsPerIPHour int `form:"maxSendsPerIpHour" json:"maxSendsPerIpHour,omitempty"`
+	MaxSendsPerHour   int `form:"maxSendsPerHour" json:"maxSendsPerHour,omitempty"`
+
 	// TermsURL and PrivacyURL are optional absolute https links (http only for
 	// localhost) shown after the consent line.
 	TermsURL   string `form:"termsUrl" json:"termsUrl,omitempty"`
@@ -169,6 +175,8 @@ func (c SMSOTPConfig) Validate() error {
 			}
 			return nil
 		}), validation.Length(0, 100)),
+		validation.Field(&c.MaxSendsPerIPHour, validation.Min(-1), validation.Max(1000000)),
+		validation.Field(&c.MaxSendsPerHour, validation.Min(-1), validation.Max(1000000)),
 		validation.Field(&c.TermsURL, validation.Length(0, 2000), validation.By(validSMSOTPLink)),
 		validation.Field(&c.PrivacyURL, validation.Length(0, 2000), validation.By(validSMSOTPLink)),
 		validation.Field(&c.Template, validation.Length(0, smsOTPMaxTemplate), validation.By(func(v any) error {
@@ -201,10 +209,10 @@ func (o *collectionAuthOptions) validateSMSOTP(cv *collectionValidator) error {
 			"The phone field needs a unique index (one account per number).")
 	}
 
-	if c.VerifiedField != "" {
-		if f, ok := cv.new.Fields.GetByName(c.VerifiedField).(*BoolField); !ok || f == nil {
-			return fail("verifiedField", "validation_sms_otp_verified_field", "Must be the name of a bool field of the collection.")
-		}
+	// required: the first code sign-in uses it to tell a never-proved account
+	// (possibly pre-created by someone else) from a proved one
+	if f, ok := cv.new.Fields.GetByName(c.VerifiedField).(*BoolField); !ok || f == nil {
+		return fail("verifiedField", "validation_sms_otp_verified_field", "Must be the name of a bool field of the collection.")
 	}
 
 	if c.SignUp {
@@ -270,13 +278,19 @@ func (app *BaseApp) registerSMSOTPHooks() {
 				return e.Next()
 			}
 
-			original := e.Record.Original()
-			if original.GetString(c.PhoneField) != e.Record.GetString(c.PhoneField) &&
-				original.GetBool(c.VerifiedField) == e.Record.GetBool(c.VerifiedField) {
-				e.Record.Set(c.VerifiedField, false)
+			emptied := clearSMSOTPVerifiedOnChange(e.App, e.Record, c)
+
+			if err := e.Next(); err != nil {
+				return err
 			}
 
-			return e.Next()
+			// an emptied number forgets the proof (the account is open to a
+			// first proof again), but only once the save went through
+			if emptied {
+				_ = DeleteSMSNumberProof(e.App, e.Record)
+			}
+
+			return nil
 		},
 		Priority: -99,
 	})
@@ -286,6 +300,9 @@ func (app *BaseApp) registerSMSOTPHooks() {
 		Func: func(e *RecordEvent) error {
 			if col := e.Record.Collection(); col != nil && col.IsAuth() && col.SMSOTP.PhoneField != "" {
 				_, _ = e.App.NonconcurrentDB().Delete(CollectionNameSMSOTPs, dbx.HashExp{
+					"collectionRef": col.Id, "recordRef": e.Record.Id,
+				}).Execute()
+				_, _ = e.App.NonconcurrentDB().Delete(CollectionNameSMSOTPProofs, dbx.HashExp{
 					"collectionRef": col.Id, "recordRef": e.Record.Id,
 				}).Execute()
 			}
@@ -300,4 +317,31 @@ func (app *BaseApp) registerSMSOTPHooks() {
 // or a test's fake from [SMSSenderStoreKey], like [RecoverySMSSender].
 func SignInSMSSender(app App) (sms.Sender, error) {
 	return RecoverySMSSender(app)
+}
+
+// clearSMSOTPVerifiedOnChange clears the verified flag when the number changed
+// (unless the same save sets the flag on purpose) and reports whether the
+// number was emptied. When a proved number is replaced, the account's proof row is written first, so the first code on the
+// new number does not read as a pre-created account (best effort, it never
+// blocks the save).
+func clearSMSOTPVerifiedOnChange(app App, record *Record, c SMSOTPConfig) (emptied bool) {
+	original := record.Original()
+
+	if original.GetString(c.PhoneField) == record.GetString(c.PhoneField) {
+		return false
+	}
+
+	emptied = record.GetString(c.PhoneField) == ""
+
+	if original.GetBool(c.VerifiedField) != record.GetBool(c.VerifiedField) {
+		return emptied
+	}
+
+	record.Set(c.VerifiedField, false)
+
+	if original.GetBool(c.VerifiedField) && !emptied {
+		_ = RecordSMSNumberProof(app, record)
+	}
+
+	return emptied
 }

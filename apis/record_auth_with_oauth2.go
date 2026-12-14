@@ -257,6 +257,14 @@ func oldCanAssignUsername(txApp core.App, collection *core.Collection, username 
 
 func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *core.ExternalAuth) error {
 	return e.App.RunInTransaction(func(txApp core.App) error {
+		// a link made while signed in is a credential insert: it must not land
+		// after a takeover of the account the request authenticated as
+		if e.Auth != nil && e.Record != nil && e.Auth.Id == e.Record.Id && e.Auth.Collection().Id == e.Record.Collection().Id {
+			if err := core.RequireUnchangedOwner(txApp, e.Auth); err != nil {
+				return err
+			}
+		}
+
 		if e.Record == nil {
 			// extra check to prevent creating a superuser record via
 			// OAuth2 in case the method is used by another action
@@ -365,6 +373,15 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 					}
 				}
 				optExternalAuth = nil // clear to allow recreate below
+			}
+
+			// prevent pre-hijacking with a passkey or an API key: one made on the
+			// unverified record belongs to whoever pre-registered it (the same
+			// reasoning as the password reset)
+			if !isLoggedAuthRecord && !e.Record.Verified() {
+				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
+					return err
+				}
 			}
 
 			// update the existing auth record empty email if the data.OAuth2User has one
@@ -513,4 +530,14 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 	}
 
 	return filesystem.NewFileFromBytes(buf.Bytes(), path.Base(url))
+}
+
+// dropPreRegisteredSecrets deletes the passkeys, API keys and TOTP of an unverified
+// account that someone else is taking over.
+func dropPreRegisteredSecrets(app core.App, record *core.Record) error {
+	if err := core.RemoveSquatterCredentials(app, record); err != nil {
+		return err
+	}
+
+	return core.RemoveSquatterMemberships(app, record)
 }

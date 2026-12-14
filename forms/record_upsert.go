@@ -140,6 +140,10 @@ func (form *RecordUpsert) validateFormFields() error {
 		form.record.Set(c.VerifiedField, keep)
 	}
 
+	if err := form.checkSMSPhoneLocked(); err != nil {
+		return err
+	}
+
 	validateData := map[string]any{
 		"email":           form.record.Email(),
 		"verified":        form.record.Verified(),
@@ -288,6 +292,11 @@ func (form *RecordUpsert) Submit() error {
 	err := form.validateFormFields()
 	if err != nil {
 		return err
+	}
+
+	// fork (TDP-1047 U6): no stale write over a text-message takeover
+	if form.needsStaleGuard() {
+		return form.saveUnlessStale()
 	}
 
 	// run record validations and persist in db

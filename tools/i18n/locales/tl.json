@@ -357,7 +357,7 @@
   "js.sms.resend": "Magpadala ng bagong code",
   "js.sms.change": "Gumamit ng ibang numero",
   "js.sms.sent": "Nagpadala kami ng code sa {phone}.",
-  "js.sms.tooMany": "Masyadong maraming code ang naipadala sa numerong ito. Pakisubukang muli mamaya.",
+  "js.sms.tooMany": "Masyadong maraming code ang hiniling. Pakisubukang muli mamaya.",
   "js.sms.regionRefused": "Hindi maaaring magpadala ng code sa numerong ito.",
   "js.sms.badNumber": "Maglagay ng wastong numero ng mobile.",
   "js.sms.sendFailed": "Hindi naipadala ang code. Pakisubukang muli.",

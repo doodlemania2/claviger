@@ -68,9 +68,32 @@ curl http://127.0.0.1:8090/api/health
 
 Behind an Ingress, Claviger sees the controller's address. Set the Ingress
 controller to pass `X-Forwarded-For`, then in the dashboard open Settings,
-Application, "User IP proxy headers" and add `X-Forwarded-For`. If there is more
-than one proxy in front (for example a cloud load balancer), also check "Use
-leftmost IP". Only trust the header if all traffic passes through your proxy.
+Application, "User IP proxy headers" and add `X-Forwarded-For`.
+
+Leave "Use leftmost IP" **off**. Claviger believes the header from whoever sends
+it, and every IP-keyed control (rate limits, the OIDC failed-login budgets, the
+superuser IP allow-list) uses the result. Proxies append to an `X-Forwarded-For`
+the client already sent, so the leftmost entry is whatever the client wrote: with
+"Use leftmost IP" on, an attacker picks a new address per request and never fills
+a budget, or sends an allowed address to pass the allow-list. With it off,
+Claviger uses the rightmost entry, the address the last proxy appended. That is
+the real client only when:
+
+1. Every request reaches Claviger through your Ingress. Nothing else may reach
+   the pod or Service (no NodePort, no LoadBalancer straight to the pod; add a
+   NetworkPolicy that admits only the Ingress controller's namespace).
+2. The Ingress controller appends the true client address. With a cloud load
+   balancer in front, the controller sees the balancer's address unless it is told
+   to trust it: for ingress-nginx set `use-forwarded-headers` or `use-proxy-protocol`
+   together with `proxy-real-ip-cidr` (the balancer's addresses), and keep
+   `externalTrafficPolicy: Local` on the controller Service so the source address
+   survives. Check the result in the next step.
+3. Verify it: as a superuser, from two networks, call `/api/health` (it reports
+   `realIP` to superusers), once with a forged `X-Forwarded-For: 198.51.100.7`
+   header. Each must report its own address, never the forged one.
+
+If the setting is left empty, every caller shares the Ingress address and one
+anonymous caller can exhaust the per-IP budgets for everyone.
 
 ## Back up
 

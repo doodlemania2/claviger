@@ -356,7 +356,7 @@
   "js.sms.resend": "Send a new code",
   "js.sms.change": "Use a different number",
   "js.sms.sent": "We sent a code to {phone}.",
-  "js.sms.tooMany": "Too many codes were sent to this number. Please try again later.",
+  "js.sms.tooMany": "Too many codes were requested. Please try again later.",
   "js.sms.regionRefused": "Codes cannot be sent to this number.",
   "js.sms.badNumber": "Enter a valid mobile number.",
   "js.sms.sendFailed": "The code could not be sent. Please try again.",

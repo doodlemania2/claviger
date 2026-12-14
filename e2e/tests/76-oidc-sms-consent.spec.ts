@@ -14,9 +14,9 @@ test.beforeAll(async () => {
     await api("POST", "/api/collections", {
         name: "e2e_sms_consent",
         type: "auth",
-        fields: [{ name: "phone", type: "text", max: 20 }],
+        fields: [{ name: "phone", type: "text", max: 20 }, { name: "phoneVerified", type: "bool" }],
         indexes: ["CREATE UNIQUE INDEX idx_e2e_sms_consent_phone ON e2e_sms_consent (phone) WHERE phone != ''"],
-        smsOtp: { enabled: true, phoneField: "phone", allowedRegions: ["US"] },
+        smsOtp: { enabled: true, phoneField: "phone", verifiedField: "phoneVerified", allowedRegions: ["US"] },
     });
     const client = await api("POST", "/api/oidc/clients", {
         name: "E2E SMS consent app",
@@ -63,7 +63,7 @@ test("OIDC login page: the consent line always shows, with the app name and no l
 test("OIDC login page: links only still show the sentence, with the app name", async ({ browser, problems }) => {
     const appName = (await api("GET", "/api/settings")).meta.appName;
     await api("PATCH", "/api/collections/e2e_sms_consent", {
-        smsOtp: { enabled: true, phoneField: "phone", allowedRegions: ["US"], termsUrl: TERMS },
+        smsOtp: { enabled: true, phoneField: "phone", verifiedField: "phoneVerified", allowedRegions: ["US"], termsUrl: TERMS },
     });
     const page = await open(browser, problems);
     const form = page.locator("#smsPhone");
@@ -74,7 +74,7 @@ test("OIDC login page: links only still show the sentence, with the app name", a
 
 test("OIDC login page: the consent line and both links sit with the phone field", async ({ browser, problems }) => {
     await api("PATCH", "/api/collections/e2e_sms_consent", {
-        smsOtp: { enabled: true, phoneField: "phone", allowedRegions: ["US"], senderName: "Example Co", termsUrl: TERMS, privacyUrl: PRIVACY },
+        smsOtp: { enabled: true, phoneField: "phone", verifiedField: "phoneVerified", allowedRegions: ["US"], senderName: "Example Co", termsUrl: TERMS, privacyUrl: PRIVACY },
     });
     const page = await open(browser, problems);
 

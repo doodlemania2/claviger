@@ -786,8 +786,8 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 		wcRecord.SetName(form.Name)
 	}
 
-	if err := e.App.WithContext(auditContext(e)).Save(wcRecord); err != nil {
-		return e.InternalServerError("Failed to save WebAuthn credential.", err)
+	if err := core.SaveForOwner(e.App, auditContext(e), record, wcRecord.Record); err != nil {
+		return firstApiError(err, e.InternalServerError("Failed to save WebAuthn credential.", err))
 	}
 
 	return webauthnRegisteredResponse(e, record, wcRecord)

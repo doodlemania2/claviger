@@ -191,11 +191,17 @@ func (s *Store) SetUserinfoFromToken(_ context.Context, ui *oidc.UserInfo, token
 }
 
 // SetIntrospectionFromToken implements op.Storage (RFC 7662). Unlike a JWT
-// checked offline, introspection also sees revocation and the session.
-func (s *Store) SetIntrospectionFromToken(ctx context.Context, in *oidc.IntrospectionResponse, tokenID, _, _ string) error {
+// checked offline, introspection also sees revocation and the session. Only
+// the client the token was issued to may introspect it (the library answers
+// {active:false} on an error), and the answer names that client as aud.
+func (s *Store) SetIntrospectionFromToken(ctx context.Context, in *oidc.IntrospectionResponse, tokenID, _, callerClientID string) error {
 	row, err := s.liveToken(tokenID)
 	if err != nil {
 		return err
+	}
+
+	if callerClientID != row.ClientId {
+		return errors.New("token was issued to another client")
 	}
 
 	rec, err := s.accountOf(row.CollectionRef, row.Subject)
@@ -212,6 +218,7 @@ func (s *Store) SetIntrospectionFromToken(ctx context.Context, in *oidc.Introspe
 
 	in.Scope = scopes
 	in.ClientID = row.ClientId
+	in.Audience = oidc.Audience{row.ClientId}
 	in.Expiration = oidc.FromTime(row.Expires.Time())
 	in.TokenType = oidc.BearerToken
 	in.Subject = row.Subject

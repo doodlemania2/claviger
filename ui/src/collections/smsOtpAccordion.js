@@ -105,7 +105,8 @@ export function smsOtpAccordion(collection) {
                         placeholder: "phone",
                         hint: "A text field with a unique index. Numbers are stored in E.164 (+14155550123).",
                     }),
-                    textField("verifiedField", "Verified field (optional)", {
+                    textField("verifiedField", "Verified field", {
+                        required: true,
                         placeholder: "phoneVerified",
                         hint: "A bool field, set after a code sign-in and cleared when the number changes.",
                     }),

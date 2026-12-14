@@ -168,7 +168,7 @@ func recordTOTPBegin(e *core.RequestEvent) error {
 	t.SetLastStep(0)
 	t.SetBackupCodeHashes(nil)
 
-	if err := e.App.WithContext(auditContext(e)).Save(t); err != nil {
+	if err := core.SaveForOwner(e.App, auditContext(e), e.Auth, t.Record); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to store the TOTP secret.", err))
 	}
 
@@ -232,7 +232,7 @@ func recordTOTPConfirm(e *core.RequestEvent) error {
 	}
 	t.SetEnabled(true)
 	t.SetBackupCodeHashes(hashes)
-	if err := e.App.WithContext(auditContext(e)).Save(t); err != nil {
+	if err := core.SaveForOwner(e.App, auditContext(e), e.Auth, t.Record); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to activate TOTP.", err))
 	}
 

@@ -1,0 +1,103 @@
+package core
+
+import (
+	"context"
+	"net/http"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/doodlemania2/claviger/tools/router"
+)
+
+// Fork-local (TDP-1047): what an account that someone else pre-registered may
+// carry when its address or number is proved by the real owner. The takeover
+// paths (email OTP, password reset, OAuth2, SSO, text message) call these in
+// the transaction that saves the account.
+
+// RemoveSquatterCredentials deletes the passkeys, API keys and TOTP enrollment
+// of record: second factors and machine credentials the pre-registerer made.
+func RemoveSquatterCredentials(app App, record *Record) error {
+	// take the account row first: a credential insert that authenticated with
+	// the old token key either committed before this (and is deleted below) or
+	// waits and then sees the new key (RequireUnchangedOwner)
+	if err := lockRecordRow(app, record); err != nil {
+		return err
+	}
+
+	if err := DeleteWebAuthnCredentialsByRecord(app, record); err != nil {
+		return err
+	}
+
+	if err := DeleteAPIKeysByRecord(app, record); err != nil {
+		return err
+	}
+
+	return DeleteTOTPByRecord(app, record)
+}
+
+// RemoveSquatterMemberships deletes the organization memberships and the live
+// recovery codes of record: access to organizations the pre-registerer got
+// (invited, added by a manager, or self-enrolled) for an account that is not
+// theirs after all. Not called by the SSO takeover, which is about to grant its
+// own membership.
+func RemoveSquatterMemberships(app App, record *Record) error {
+	for _, name := range []string{CollectionNameOrgMembers, CollectionNameRecoveryCodes} {
+		rows, err := app.FindAllRecords(name, dbx.HashExp{"user": record.Id})
+		if err != nil {
+			return err
+		}
+
+		for _, row := range rows {
+			if err := app.Delete(row); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// lockRecordRow takes the row lock of record with a write that changes nothing.
+// SELECT ... FOR UPDATE is not available on every engine; a write is.
+func lockRecordRow(app App, record *Record) error {
+	_, err := app.DB().NewQuery("UPDATE {{" + record.Collection().Name + "}} SET [[" + FieldNameTokenKey +
+		"]] = [[" + FieldNameTokenKey + "]] WHERE [[id]] = {:id}").Bind(dbx.Params{"id": record.Id}).Execute()
+
+	return err
+}
+
+// RequireUnchangedOwner locks the row of owner (the account a request
+// authenticated as) and fails with a 409 when its token key is no longer the
+// one the request carried. Every takeover refreshes the token key, so a
+// changed key means the account was taken over while the request ran. Call it
+// on a transaction app, in the transaction that writes the credential.
+func RequireUnchangedOwner(app App, owner *Record) error {
+	if err := lockRecordRow(app, owner); err != nil {
+		return err
+	}
+
+	var stored string
+	err := app.DB().NewQuery("SELECT [[" + FieldNameTokenKey + "]] FROM {{" + owner.Collection().Name + "}} WHERE [[id]] = {:id}").
+		Bind(dbx.Params{"id": owner.Id}).Row(&stored)
+	if err != nil {
+		return err
+	}
+
+	if stored != owner.TokenKey() {
+		return router.NewApiError(http.StatusConflict,
+			"The account changed while the request ran. Sign in again and retry.", nil)
+	}
+
+	return nil
+}
+
+// SaveForOwner saves a credential record (API key, passkey, TOTP) for owner in
+// a transaction that first runs RequireUnchangedOwner.
+func SaveForOwner(app App, ctx context.Context, owner, credential *Record) error {
+	return app.RunInTransaction(func(txApp App) error {
+		if err := RequireUnchangedOwner(txApp, owner); err != nil {
+			return err
+		}
+
+		return txApp.WithContext(ctx).Save(credential)
+	})
+}

@@ -149,11 +149,15 @@ All under the issuer `https://<host>/oidc`:
 | Token | `/oidc/oauth/token` (`authorization_code`, `refresh_token`, and `urn:ietf:params:oauth:grant-type:device_code` for clients with `allowDeviceFlow`) |
 | Device authorization | `/oidc/device_authorization` (RFC 8628) |
 | UserInfo | `/oidc/userinfo` |
-| Introspection | `/oidc/oauth/introspect` (RFC 7662; confidential clients) |
+| Introspection | `/oidc/oauth/introspect` (RFC 7662; confidential clients; a client sees only tokens issued to itself, anything else answers `{"active":false}`, and an active answer carries `aud` = the client id) |
 | Revocation | `/oidc/revoke` (RFC 7009) |
 | End session | `/oidc/end_session` (RP-initiated logout) |
 | Sign-in, consent, account chooser | `/oidc/login`, `/oidc/consent` (hosted pages; the chooser is the sign-in page when there is a choice to make) |
 | Device verification | `/oidc/device` (hosted page where a person enters the code) |
+
+Cross-origin (CORS) access to these endpoints is open to any origin but never credentialed: no
+`Access-Control-Allow-Credentials`, and the origin is not reflected. Browser clients call the token and userinfo
+endpoints with form posts and bearer tokens; the sign-in cookies are never readable cross-origin.
 
 Client authentication at the token endpoint: `client_secret_basic` and `client_secret_post` for confidential
 clients, `none` for public ones. The implicit and hybrid flows are **not offered** (discovery says so, and a
@@ -388,6 +392,17 @@ failing is a `Warn`).
 Access tokens are not revocable offline: a revoked session or ban stops refresh, userinfo and introspection at
 once, but a JWT already issued stays valid until its 5 minutes are up. Use an opaque token plus introspection
 for instant cut-off.
+
+**Who may introspect.** Only the client a token was issued to can introspect it; any other client gets
+`{"active":false}`. A resource server that validates opaque tokens by introspection must therefore introspect as
+the client the token was issued to (the same `client_id` and secret as the app that asked for it), and should
+still compare the `aud` (that client id) with its own. A resource server that is a different client from the app
+cannot use introspection: use JWT access tokens and verify the signature, `iss`, `exp` and `aud` offline.
+
+**Public clients.** A public PKCE client has no secret, and introspection needs client authentication, so the
+opaque tokens of a public client cannot be introspected by any other client (nor by the client itself, which has
+no secret to prove). Give public clients `accessTokenType: jwt` (the default). The cut-off then comes from the
+5-minute lifetime, and from refresh, which stops at once on a revoked session or ban.
 
 ## Notes for client authors
 

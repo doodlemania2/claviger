@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/doodlemania2/claviger/tools/types"
 	"github.com/golang-jwt/jwt/v5"
@@ -49,12 +50,15 @@ func NewMicrosoftProvider() *Microsoft {
 
 // SetExtra implements Provider.SetExtra() interface method.
 //
-// If the [extraIdTokenEmailClaim] data is set it will also add "openid"
+// If the [extraIdTokenEmailClaim] data is set, or the provider is multi-tenant
+// (whose default email source is the id_token), it will also add "openid"
 // to the list of default scopes in order to be able to get an id_token.
 func (p *Microsoft) SetExtra(data map[string]any) {
 	p.extra = data
 
-	if cast.ToString(p.extra[extraIdTokenEmailClaim]) != "" {
+	// (Claviger: also in the default multi-tenant case, where the verified
+	// email comes from the id_token; the URLs are already set at this point)
+	if cast.ToString(p.extra[extraIdTokenEmailClaim]) != "" || p.multiTenant() {
 		scopes := p.Scopes()
 		if !slices.Contains(scopes, "openid") {
 			scopes = append(scopes, "openid")
@@ -114,15 +118,41 @@ func (p *Microsoft) FetchAuthUser(token *oauth2.Token) (*AuthUser, error) {
 	case "email":
 		user.Email = p.extractIdTokenEmail(token)
 	default:
-		// This is kept to avoid introducing breaking changes and generally
-		// it is considered safe because the provider was originally created
-		// for single-tenants apps. Furthermore the value is expected to be
+		if p.multiTenant() {
+			// Claviger: the Graph "mail" attribute is not proof of ownership
+			// and a multi-tenant endpoint accepts users of any Entra tenant,
+			// so only a verified-domain email is trusted (xms_edov).
+			user.Email = p.extractIdTokenVerifiedXmsEdovEmail(token)
+			break
+		}
+
+		// A pinned single tenant: kept to avoid introducing breaking changes
+		// and generally considered safe because the provider was originally
+		// created for single-tenants apps. Furthermore the value is expected to be
 		// synced with the id_token's `email` claim which since 2023
 		// by *default* would be empty if it is unverified.
 		user.Email = extracted.Mail
 	}
 
 	return user, nil
+}
+
+// multiTenant reports whether the provider can redeem a code for a user of any
+// Entra tenant: the auth URL picks the tenant that signs the person in and the
+// token URL picks the tenant whose code is redeemed, so either one being
+// common, organizations, consumers or unset (the default is common) makes it
+// multi-tenant. Only both pinned to a tenant id count as single-tenant.
+func (p *Microsoft) multiTenant() bool {
+	return multiTenantURL(p.AuthURL()) || multiTenantURL(p.TokenURL())
+}
+
+func multiTenantURL(raw string) bool {
+	u := strings.ToLower(raw)
+
+	return u == "" ||
+		strings.Contains(u, "/common/") ||
+		strings.Contains(u, "/organizations/") ||
+		strings.Contains(u, "/consumers/")
 }
 
 func (p *Microsoft) extractIdTokenClaims(trustedIdToken *oauth2.Token) (jwt.MapClaims, error) {

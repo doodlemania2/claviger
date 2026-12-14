@@ -79,10 +79,25 @@ func TestRecordUpsertSMSVerifiedFlag(t *testing.T) {
 		}
 	})
 
-	t.Run("a number change drops the flag", func(t *testing.T) {
+	t.Run("the owner cannot change the number", func(t *testing.T) {
 		r := reload(t)
 		form := forms.NewRecordUpsert(app, r)
-		form.Load(map[string]any{"phone": "+12125550124", "phoneVerified": true})
+		form.Load(map[string]any{"phone": "+12125550124"})
+
+		if err := form.Submit(); err == nil {
+			t.Fatal("an owner changed a number that was set")
+		}
+
+		if !reload(t).GetBool("phoneVerified") {
+			t.Fatal("a refused change dropped the flag")
+		}
+	})
+
+	t.Run("a manager's number change drops the flag", func(t *testing.T) {
+		r := reload(t)
+		form := forms.NewRecordUpsert(app, r)
+		form.GrantManagerAccess()
+		form.Load(map[string]any{"phone": "+12125550124"})
 
 		if err := form.Submit(); err != nil {
 			t.Fatal(err)

@@ -29,6 +29,7 @@ import (
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/hook"
+	"github.com/rs/cors"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
@@ -110,6 +111,22 @@ func loopbackURL(raw string) bool {
 	return h == "localhost" || h == "127.0.0.1" || h == "::1"
 }
 
+// providerCORS is the provider's CORS policy: any origin, never credentials.
+// The library default reflects every Origin with Allow-Credentials: true, which
+// would let a same-site page read cookie-authenticated responses (the callback
+// body carries the authorization code). Browser clients call the token and
+// userinfo endpoints with form posts and bearer tokens, none of which need
+// cookies, so this matches the server-wide credential-less '*' policy.
+func providerCORS() *cors.Options {
+	return &cors.Options{
+		AllowedOrigins:   []string{"*"},
+		AllowCredentials: false,
+		AllowedHeaders:   []string{"Origin", "Accept", "Accept-Language", "Authorization", "Content-Type", "X-Requested-With"},
+		AllowedMethods:   []string{http.MethodGet, http.MethodHead, http.MethodPost},
+		ExposedHeaders:   []string{"Location", "Content-Length"},
+	}
+}
+
 // ready builds the provider on first use and reports why it cannot run.
 func (m *module) ready() (http.Handler, string) {
 	if ok, why := enabled(m.app); !ok {
@@ -129,7 +146,7 @@ func (m *module) ready() (http.Handler, string) {
 	}
 
 	// an http issuer got past the check above: loopback or dev mode
-	opts := []op.Option{}
+	opts := []op.Option{op.WithCORSOptions(providerCORS())}
 	if strings.HasPrefix(appURL, "http://") {
 		opts = append(opts, op.WithAllowInsecure())
 	}
