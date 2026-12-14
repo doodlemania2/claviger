@@ -54,9 +54,6 @@ func TestPastoralScimGroupNeverGrantsAPastoralTag(t *testing.T) {
 	org, err := env.app.FindRecordById(core.CollectionNameOrgs, orgP1)
 	orgMust(t, err)
 
-	bob, err := core.FindOrgMember(env.app, orgP1, orgUserID("bob"))
-	orgMust(t, err)
-
 	for _, name := range core.PastoralTags {
 		name := name
 		members := []string{orgUserID("bob")}
@@ -66,7 +63,7 @@ func TestPastoralScimGroupNeverGrantsAPastoralTag(t *testing.T) {
 		}
 	}
 
-	bob, err = core.FindOrgMember(env.app, orgP1, orgUserID("bob"))
+	bob, err := core.FindOrgMember(env.app, orgP1, orgUserID("bob"))
 	orgMust(t, err)
 
 	for _, tag := range core.OrgTagNames(env.app, bob) {
