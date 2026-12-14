@@ -46,7 +46,7 @@ If the account needs a second factor (collection MFA or an enrolled authenticato
 
 An app that calls the API itself (a native app, say) does the same: after the password sign-in, call `auth-with-oauth2` with `Authorization: <the account's token>`, and the provider identity is linked to that account.
 
-Linking by email (no token) to an account that is **not verified** resets its password, which is upstream's guard against account pre-hijacking. Let people verify their address (the verification page above) before they use a provider whose email matches, or link with a token as above, which does not touch the password.
+Linking by email (no token) to an account that is **not verified** removes its passkeys and resets its password, which is upstream's guard against account pre-hijacking. Let people verify their address (the verification page above) before they use a provider whose email matches, or link with a token as above, which does not touch the password.
 
 ## Email changes made with an API key drop the links
 

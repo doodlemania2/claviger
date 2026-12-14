@@ -367,6 +367,14 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 				optExternalAuth = nil // clear to allow recreate below
 			}
 
+			// prevent pre-hijacking with a passkey: one enrolled on the unverified
+			// record belongs to whoever pre-registered it (the same reasoning as the password reset)
+			if !isLoggedAuthRecord && !e.Record.Verified() {
+				if err := core.DeleteWebAuthnCredentialsByRecord(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
+					return err
+				}
+			}
+
 			// update the existing auth record empty email if the data.OAuth2User has one
 			// (this is in case previously the auth record was created
 			// with an OAuth2 provider that didn't return an email address)
