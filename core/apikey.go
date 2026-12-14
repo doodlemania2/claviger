@@ -116,7 +116,8 @@ var APIKeyForbiddenCollections = []string{
 	CollectionNameSSOConnections, // #92: identity provider settings and secrets
 	CollectionNameSSODomains,
 	CollectionNameSSOFlows,
-	CollectionNameSMSOTPs, // #178: text-message sign-in codes
+	CollectionNameSMSOTPs,      // #178: text-message sign-in codes
+	CollectionNameSMSOTPProofs, // TDP-1047: accounts whose number a code proved
 }
 
 // APIKeyInfo describes the key that authenticated a request.

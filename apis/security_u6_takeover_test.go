@@ -83,3 +83,58 @@ func TestSMSOTPFirstProofRemovesLinkedCredentials(t *testing.T) {
 		t.Fatal("the pre-creator's API key still works")
 	}
 }
+
+// An owner who proved a number once and later changes it is not a pre-creator:
+// signing in on the new number keeps the password and the email.
+func TestSMSOTPOwnerWhoChangedTheNumberIsNotWiped(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, true)
+	own := "id = @request.auth.id"
+	env.col.PasswordAuth.Enabled = true
+	env.col.UpdateRule = &own
+	env.col.ViewRule = &own
+	if err := env.app.Save(env.col); err != nil {
+		t.Fatal(err)
+	}
+
+	// signs up by code: the number is proved
+	_, body := env.request("+12125550104")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+	status, body := env.verify(otpId, code)
+	if status != http.StatusOK {
+		t.Fatalf("sign-up: %d %v", status, body)
+	}
+	token := body["token"].(string)
+	id := body["record"].(map[string]any)["id"].(string)
+
+	r, _ := env.app.FindRecordById(env.col, id)
+	r.SetEmail("owner@example.test")
+	r.SetPassword("1234567890")
+	if err := env.app.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	token, _ = r.NewAuthToken()
+
+	// the owner changes the number (the verified flag goes false)
+	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+id, map[string]any{"phone": "+12125550105"}, token); s != http.StatusOK {
+		t.Fatalf("number change: %d %v", s, b)
+	}
+	if r, _ = env.app.FindRecordById(env.col, id); r.GetBool("phoneVerified") {
+		t.Fatal("setup: the flag survived the number change")
+	}
+
+	// signs in with a code on the new number
+	_, body = env.request("+12125550105")
+	otpId = body["otpId"].(string)
+	_, code = env.waitText(2)
+	if s, b := env.verify(otpId, code); s != http.StatusOK {
+		t.Fatalf("sign-in on the new number: %d %v", s, b)
+	}
+
+	r, _ = env.app.FindRecordById(env.col, id)
+	if r.Email() != "owner@example.test" || !r.ValidatePassword("1234567890") || !r.GetBool("phoneVerified") {
+		t.Fatalf("the owner lost something: email %q, flag %v", r.Email(), r.GetBool("phoneVerified"))
+	}
+}

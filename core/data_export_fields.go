@@ -102,7 +102,9 @@ var builtinDataExport = map[string]dataExportSpec{
 	CollectionNameSSOFlows: {Fields: []string{"id", "phase", "expires", "created"}},
 	// #178: outstanding text-message codes; the number and dates, never the code hash.
 	CollectionNameSMSOTPs: {Fields: []string{"id", "phone", "expires", "created"}},
-	CollectionNameKiosks:  {Fields: []string{"id", "org", "name", "status", "registeredBy", "revokedBy", "revokedAt", "created"}},
+	// TDP-1047: that a number was proved, and when.
+	CollectionNameSMSOTPProofs: {Fields: []string{"id", "created"}},
+	CollectionNameKiosks:       {Fields: []string{"id", "org", "name", "status", "registeredBy", "revokedBy", "revokedAt", "created"}},
 	// #88 88-2: the whole evidence trail of the person, including the text
 	// they were shown; no secrets. Purposes are not about a person (none).
 	CollectionNameConsents: {Fields: []string{

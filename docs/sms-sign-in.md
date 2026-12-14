@@ -152,17 +152,27 @@ your provider. See [sms.md](sms.md#legal).
 The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
 that lets a user set it), someone can create an account with a number that is not theirs before its owner signs in,
 with their own email and password. `verifiedField` cannot be set by clients. On the **first** code sign-in that
-proves a number (the `verifiedField` was false) the account is taken back:
+proves a number for an account that has **never** had a number proved (the `verifiedField` is false and the account
+has no row in the internal `_smsOtpProofs` table, written by the server at the first proof) the account is taken back:
 
 - a new random password is set (the old password stops working);
 - the token key is refreshed (every existing session ends);
-- the email is cleared and its verified flag cleared, so a password reset cannot go to the creator's address.
+- the email is cleared and its verified flag cleared, so a password reset cannot go to the creator's address;
+- every linked OAuth2 identity, passkey and API key of the account is deleted.
+
+All of it happens in one transaction with the save: if it fails, nothing changes and the sign-in fails.
 
 **Exception:** if the collection's email field is **required**, the email cannot be cleared, so it is kept (with its
 verified state). The password and the sessions are still reset, but a password reset by email would reach whoever set
 that email. On such a collection keep the phone field out of reach of clients (a superuser-only `createRule`, or a
 rule with `@request.body.phone:isset = false`).
 
-A returning user (the number was already proved) keeps password, email and sessions. An account an operator created
+A returning user (the number was already proved) keeps password, email and sessions. So does a verified owner who
+**changed** their number: the flag goes false on the change, but the account has its proof row, so the first code on the
+new number only sets the flag again (a stolen session cannot wipe the owner by signing in on its own number). A row is
+written at sign-up by code, at the first code sign-in of an already verified account, and when a verified number is
+changed. Accounts whose number an operator verified by hand, and whose owner never signed in by code before changing the
+number, are covered by the last of these. Accounts verified before this table existed have no row until one of those
+happens; an account that was proved before but has the flag false at deploy time is treated as never proved. An account an operator created
 with an email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
 numbers you have proved yourself.

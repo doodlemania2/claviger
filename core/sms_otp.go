@@ -278,11 +278,7 @@ func (app *BaseApp) registerSMSOTPHooks() {
 				return e.Next()
 			}
 
-			original := e.Record.Original()
-			if original.GetString(c.PhoneField) != e.Record.GetString(c.PhoneField) &&
-				original.GetBool(c.VerifiedField) == e.Record.GetBool(c.VerifiedField) {
-				e.Record.Set(c.VerifiedField, false)
-			}
+			clearSMSOTPVerifiedOnChange(e.App, e.Record, c)
 
 			return e.Next()
 		},
@@ -294,6 +290,9 @@ func (app *BaseApp) registerSMSOTPHooks() {
 		Func: func(e *RecordEvent) error {
 			if col := e.Record.Collection(); col != nil && col.IsAuth() && col.SMSOTP.PhoneField != "" {
 				_, _ = e.App.NonconcurrentDB().Delete(CollectionNameSMSOTPs, dbx.HashExp{
+					"collectionRef": col.Id, "recordRef": e.Record.Id,
+				}).Execute()
+				_, _ = e.App.NonconcurrentDB().Delete(CollectionNameSMSOTPProofs, dbx.HashExp{
 					"collectionRef": col.Id, "recordRef": e.Record.Id,
 				}).Execute()
 			}
@@ -308,4 +307,24 @@ func (app *BaseApp) registerSMSOTPHooks() {
 // or a test's fake from [SMSSenderStoreKey], like [RecoverySMSSender].
 func SignInSMSSender(app App) (sms.Sender, error) {
 	return RecoverySMSSender(app)
+}
+
+// clearSMSOTPVerifiedOnChange clears the verified flag when the number changed
+// (unless the same save sets the flag on purpose). When a proved number is
+// replaced, the account's proof row is written first, so the first code on the
+// new number does not read as a pre-created account (best effort, it never
+// blocks the save).
+func clearSMSOTPVerifiedOnChange(app App, record *Record, c SMSOTPConfig) {
+	original := record.Original()
+
+	if original.GetString(c.PhoneField) == record.GetString(c.PhoneField) ||
+		original.GetBool(c.VerifiedField) != record.GetBool(c.VerifiedField) {
+		return
+	}
+
+	record.Set(c.VerifiedField, false)
+
+	if original.GetBool(c.VerifiedField) {
+		_ = RecordSMSNumberProof(app, record)
+	}
 }
