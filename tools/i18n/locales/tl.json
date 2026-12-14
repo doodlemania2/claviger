@@ -384,7 +384,7 @@
   "js.account.passkey.lead": "Magrehistro ng bagong passkey para sa",
   "js.account.passkey.warning": "Aalisin ang mga lumang passkey ng account na ito.",
   "js.account.passkey.name": "Pangalan ng passkey (opsyonal)",
-  "js.account.passkey.code": "Code ng authenticator app o backup code (kung authenticator app lang ang gamit ng account)",
+  "js.account.passkey.code": "Code ng authenticator app o backup code (para lang sa account na gumagamit ng authenticator app)",
   "js.account.passkey.button": "Iparehistro ang bagong passkey",
   "js.account.passkey.signIn": "Pumunta sa pahina ng pag-sign in",
   "js.account.passkey.done": "Nairehistro na ang bagong passkey mo. Inalis ang mga luma. Maaari ka nang mag-sign in gamit ang bago.",

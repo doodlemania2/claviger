@@ -10,7 +10,7 @@ The design is in `docs/specs/80-88-congregations.md`, section 6. It builds on or
 2. Staff open the recovery page of the org: `/orgs/recovery/<org slug>`. They choose the person and say how they checked.
 3. The page shows a code, for example `K7M2Q 9XWTD`. It is valid for 15 minutes and works once.
 4. The person opens `/recovery` on their own phone or computer and types the code.
-5. The person creates a passkey. This is the normal passkey reset (the hosted page `/auth/confirm-passkey-reset/{token}`, `docs/account-pages.md`): the old passkeys are removed and old sessions stop working. If the person has an authenticator app (TOTP) on the account, the page also asks for a current code from it, or one of their backup codes. Without it the passkey is not created. A person who has lost both the authenticator and the backup codes cannot finish here: a superuser removes the TOTP enrolment first, then the person redeems the code.
+5. The person creates a passkey. This is the normal passkey reset (the page `/recovery` does it with the token held in memory): the old passkeys are removed and old sessions stop working. If the person has an authenticator app (TOTP) on the account, the page also asks for a current code from it, or one of their backup codes. Without it the passkey is not created. A person who has lost both the authenticator and the backup codes cannot finish here: a superuser removes the TOTP enrolment first, then the person redeems the code.
 
 Staff never see or set a password. The code is never sent by message.
 
