@@ -53,7 +53,7 @@ func TestSMSVerifiedFieldIsNotClientWritable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, b := env.do(http.MethodPatch, "/api/collections/m7bidders/records/"+id, map[string]any{"phone": "+12125550124", "phoneVerified": true}, token); s != http.StatusOK {
+	if s, b := env.do(http.MethodPatch, "/api/collections/m7bidders/records/"+id, map[string]any{"phoneVerified": true}, token); s != http.StatusOK {
 		t.Fatalf("update: %d %v", s, b)
 	}
 	if rec, _ = env.app.FindRecordById("m7bidders", id); rec.GetBool("phoneVerified") {
@@ -65,8 +65,21 @@ func TestSMSVerifiedFieldIsNotClientWritable(t *testing.T) {
 	if err := env.app.Save(rec); err != nil {
 		t.Fatal(err)
 	}
-	if s, b := env.do(http.MethodPatch, "/api/collections/m7bidders/records/"+id, map[string]any{"phone": "+12125550125"}, token); s != http.StatusOK {
-		t.Fatalf("number change: %d %v", s, b)
+	if s, b := env.do(http.MethodPatch, "/api/collections/m7bidders/records/"+id, map[string]any{"phoneVerified": false}, token); s != http.StatusOK {
+		t.Fatalf("unrelated edit: %d %v", s, b)
+	}
+	if rec, _ = env.app.FindRecordById("m7bidders", id); !rec.GetBool("phoneVerified") {
+		t.Fatal("an edit that kept the number lost the server-proven flag")
+	}
+
+	// the owner cannot change the number at all (TDP-1047 U6), so the flag is
+	// never at stake through the API; a change by the server drops it
+	if s, _ := env.do(http.MethodPatch, "/api/collections/m7bidders/records/"+id, map[string]any{"phone": "+12125550125"}, token); s != http.StatusBadRequest {
+		t.Fatalf("owner number change: %d, want 400", s)
+	}
+	rec.Set("phone", "+12125550125")
+	if err := env.app.Save(rec); err != nil {
+		t.Fatal(err)
 	}
 	if rec, _ = env.app.FindRecordById("m7bidders", id); rec.GetBool("phoneVerified") {
 		t.Fatal("a new number kept the verified flag")

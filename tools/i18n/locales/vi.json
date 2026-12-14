@@ -359,6 +359,7 @@
   "js.sms.sent": "Chúng tôi đã gửi mã đến {phone}.",
   "js.sms.tooMany": "Đã gửi quá nhiều mã đến số này. Vui lòng thử lại sau.",
   "js.sms.regionRefused": "Không thể gửi mã đến số này.",
+  "js.sms.phoneLocked": "Không thể đổi số ở đây. Hãy nhờ quản trị viên.",
   "js.sms.badNumber": "Hãy nhập số điện thoại di động hợp lệ.",
   "js.sms.sendFailed": "Không gửi được mã. Vui lòng thử lại.",
   "js.sms.consent": "Khi nhập số của bạn và nhấn {button}, bạn đồng ý nhận mã đăng nhập dùng một lần qua tin nhắn từ {sender}. Mỗi yêu cầu một tin nhắn. Có thể áp dụng cước tin nhắn và dữ liệu. Trả lời STOP để hủy nhận, HELP để được trợ giúp.",

@@ -358,6 +358,7 @@
   "js.sms.sent": "We sent a code to {phone}.",
   "js.sms.tooMany": "Too many codes were sent to this number. Please try again later.",
   "js.sms.regionRefused": "Codes cannot be sent to this number.",
+  "js.sms.phoneLocked": "The number cannot be changed here. Ask an administrator.",
   "js.sms.badNumber": "Enter a valid mobile number.",
   "js.sms.sendFailed": "The code could not be sent. Please try again.",
   "js.sms.consent": "By entering your number and tapping {button}, you agree to get a one-time sign-in code by text from {sender}. One text per request. Msg & data rates may apply. Reply STOP to opt out, HELP for help.",

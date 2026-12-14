@@ -107,7 +107,6 @@ func TestSMSOTPOwnerWhoChangedTheNumberIsNotWiped(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("sign-up: %d %v", status, body)
 	}
-	token := body["token"].(string)
 	id := body["record"].(map[string]any)["id"].(string)
 
 	r, _ := env.app.FindRecordById(env.col, id)
@@ -116,11 +115,13 @@ func TestSMSOTPOwnerWhoChangedTheNumberIsNotWiped(t *testing.T) {
 	if err := env.app.Save(r); err != nil {
 		t.Fatal(err)
 	}
-	token, _ = r.NewAuthToken()
 
-	// the owner changes the number (the verified flag goes false)
-	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+id, map[string]any{"phone": "+12125550105"}, token); s != http.StatusOK {
-		t.Fatalf("number change: %d %v", s, b)
+	// the number changes on the server (the owner cannot do it through the API,
+	// see TestSMSOTPPhoneIsLockedForTheOwner); the verified flag goes false
+	r, _ = env.app.FindRecordById(env.col, id)
+	r.Set("phone", "+12125550105")
+	if err := env.app.Save(r); err != nil {
+		t.Fatal(err)
 	}
 	if r, _ = env.app.FindRecordById(env.col, id); r.GetBool("phoneVerified") {
 		t.Fatal("setup: the flag survived the number change")

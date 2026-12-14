@@ -148,6 +148,16 @@ Identify people by `sub` and `collection`, never by the number: a number can cha
 Texts to US numbers from an application need A2P 10DLC registration (or a toll-free or short code sender) with
 your provider. See [sms.md](sms.md#legal).
 
+## The phone number is read-only for its owner
+
+Once an account has a number, its owner cannot change or clear it through the records API or a batch: the save is
+refused with `data.<phoneField>.code == "validation_sms_phone_locked"`. Setting the number of an account that has none
+stays open. A manager (a superuser, or a request that passes the collection's manage rule) can change it, and the
+verified flag then goes false. Until a prove-the-new-number flow exists, changing a number needs a manager.
+
+This closes the "prove your own number, then swap it for the victim's" bypass of the account takeover below: the
+proof row of an account (see below) only means something because the number it proved cannot be swapped by the owner.
+
 ## Account pre-hijacking
 
 The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
