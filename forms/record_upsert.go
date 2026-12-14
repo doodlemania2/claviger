@@ -294,6 +294,11 @@ func (form *RecordUpsert) Submit() error {
 		return err
 	}
 
+	// fork (TDP-1047 U6): no stale write over a text-message takeover
+	if form.needsStaleGuard() {
+		return form.saveUnlessStale()
+	}
+
 	// run record validations and persist in db
 	return form.app.Save(form.record)
 }

@@ -182,7 +182,9 @@ verified state). The password and the sessions are still reset, but a password r
 that email. On such a collection keep the phone field out of reach of clients (a superuser-only `createRule`, or a
 rule with `@request.body.phone:isset = false`).
 
-A returning user (the number was already proved) keeps password, email and sessions. So does a verified owner who
+An update by the account's own owner that loaded the account before the takeover committed is refused with a `409`
+(the stored token key is re-read in a transaction, with `FOR UPDATE` on PostgreSQL), so it cannot write the old password
+hash, token key and email back. A returning user (the number was already proved) keeps password, email and sessions. So does a verified owner who
 **changed** their number: the flag goes false on the change, but the account has its proof row, so the first code on the
 new number only sets the flag again (a stolen session cannot wipe the owner by signing in on its own number). The row is deleted when a manager empties the account's number (the account is then open to a first proof again). A row is
 written at sign-up by code, at the first code sign-in of an already verified account, and when a verified number is
