@@ -4,7 +4,7 @@ package core
 // venue full of bidders shares one wifi address, so the per-address default is
 // generous; it still stops a script from cycling through numbers.
 const (
-	DefaultSMSOTPSendsPerIPHour = 60
+	DefaultSMSOTPSendsPerIPHour = 200
 	DefaultSMSOTPSendsPerHour   = 1000
 )
 

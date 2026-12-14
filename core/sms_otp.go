@@ -77,7 +77,7 @@ type SMSOTPConfig struct {
 
 	// MaxSendsPerIPHour caps the codes one client address may have sent per hour
 	// (every send costs money), MaxSendsPerHour the codes of the whole
-	// collection. 0 uses the default (60 and 1000), -1 turns the cap off.
+	// collection. 0 uses the default (200 and 1000), -1 turns the cap off.
 	MaxSendsPerIPHour int `form:"maxSendsPerIpHour" json:"maxSendsPerIpHour,omitempty"`
 	MaxSendsPerHour   int `form:"maxSendsPerHour" json:"maxSendsPerHour,omitempty"`
 

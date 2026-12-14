@@ -77,13 +77,13 @@ func TestSMSOTPSendCapDefaults(t *testing.T) {
 
 	env := newSMSEnv(t, true)
 
-	for i := 0; i < 60; i++ {
+	for i := 0; i < 200; i++ {
 		if status := env.requestFrom("198.51.100.7", u8Number(i)); status != http.StatusOK {
 			t.Fatalf("send %d of the default hour budget: %d", i, status)
 		}
 	}
 
-	if status := env.requestFrom("198.51.100.7", u8Number(60)); status != http.StatusTooManyRequests {
+	if status := env.requestFrom("198.51.100.7", u8Number(200)); status != http.StatusTooManyRequests {
 		t.Fatalf("61st send from one address: %d, want 429", status)
 	}
 }
