@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/replica"
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
@@ -64,3 +65,20 @@ const WebAuthnSessionMaxEntriesForTest = webauthnSessionMaxEntries
 func HasWebAuthnSessionForTest(app core.App, token string) bool {
 	return app.Store().Has(webauthnSessionPrefix + token)
 }
+
+// RateLimiterForTest drives one rate limiter, optionally shared through a bus.
+type RateLimiterForTest struct{ rt *rateLimiter }
+
+func NewRateLimiterForTest(app core.App, bus *replica.Bus, name string, max int, interval int64) *RateLimiterForTest {
+	rt := newRateLimiter(max, interval, 1800)
+	rt.name = name
+
+	if bus != nil {
+		rt.shared = &sharedRateLimits{app: app, bus: bus}
+	}
+
+	return &RateLimiterForTest{rt}
+}
+
+func (r *RateLimiterForTest) Allow(key string) bool { return r.rt.isAllowed(key) }
+func (r *RateLimiterForTest) Refund(key string)     { r.rt.refund(key) }
