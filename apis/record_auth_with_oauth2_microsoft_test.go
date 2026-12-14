@@ -1,0 +1,132 @@
+package apis_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// microsoftStub answers the token and Graph /me calls of the built-in
+// Microsoft provider, as a foreign (attacker-run) Entra tenant would: the user
+// id is a foreign object id and "mail" is the victim's address.
+func microsoftStub(t testing.TB, mail string, idTokenClaims jwt.MapClaims) *httptest.Server {
+	t.Helper()
+
+	idToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, idTokenClaims).SignedString([]byte("stub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"abc","token_type":"Bearer","expires_in":3600,"id_token":"` + idToken + `"}`))
+	})
+	mux.HandleFunc("/me", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"foreign-oid","displayName":"Mallory","mail":"` + mail + `"}`))
+	})
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	return srv
+}
+
+// TestRecordAuthWithOAuth2MicrosoftEmailSource covers audit lead U4: which
+// Microsoft email source may link a sign-in to an existing account.
+//
+// The "default" row pins today's behaviour (upstream's, kept so existing
+// installations do not break): the Graph "mail" attribute is trusted. Whether
+// to change that default is an owner decision (TDP-1047 U4). The other rows
+// are the safe, opt-in modes and must never link.
+func TestRecordAuthWithOAuth2MicrosoftEmailSource(t *testing.T) {
+	t.Parallel()
+
+	const victimEmail = "test2@example.com"
+
+	now := time.Now().Unix()
+	baseClaims := func(extra jwt.MapClaims) jwt.MapClaims {
+		c := jwt.MapClaims{"iat": now - 5, "exp": now + 300}
+		for k, v := range extra {
+			c[k] = v
+		}
+
+		return c
+	}
+
+	rows := []struct {
+		name       string
+		extra      map[string]any
+		claims     jwt.MapClaims
+		wantLinked bool
+	}{
+		{"default trusts the Graph mail attribute", nil, baseClaims(nil), true},
+		{"email_and_xms_edov without xms_edov", map[string]any{"idTokenEmailClaim": "email_and_xms_edov"}, baseClaims(jwt.MapClaims{"email": victimEmail}), false},
+		{"verified_primary_email without the claim", map[string]any{"idTokenEmailClaim": "verified_primary_email"}, baseClaims(jwt.MapClaims{"email": victimEmail}), false},
+		{"email_and_xms_edov with xms_edov", map[string]any{"idTokenEmailClaim": "email_and_xms_edov"}, baseClaims(jwt.MapClaims{"email": victimEmail, "xms_edov": true}), true},
+	}
+
+	scenarios := make([]tests.ApiScenario, 0, len(rows))
+
+	for _, r := range rows {
+		var victimId string
+
+		scenarios = append(scenarios, tests.ApiScenario{
+			Name:   r.name,
+			Method: http.MethodPost,
+			URL:    "/api/collections/users/auth-with-oauth2",
+			Body:   strings.NewReader(`{"provider":"microsoft","code":"123","redirectURL":"https://example.com"}`),
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
+				srv := microsoftStub(t, victimEmail, r.claims)
+
+				victim, err := app.FindAuthRecordByEmail("users", victimEmail)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				victimId = victim.Id
+
+				col := victim.Collection()
+				col.MFA.Enabled = false
+				col.OAuth2.Enabled = true
+				col.OAuth2.Providers = []core.OAuth2ProviderConfig{{
+					Name:         "microsoft",
+					ClientId:     "123",
+					ClientSecret: "456",
+					AuthURL:      srv.URL + "/authorize",
+					TokenURL:     srv.URL + "/token",
+					UserInfoURL:  srv.URL + "/me",
+					Extra:        r.extra,
+				}}
+
+				if err := app.Save(col); err != nil {
+					t.Fatal(err)
+				}
+			},
+			ExpectedStatus: 200,
+			ExpectedContent: []string{
+				`"token":`,
+			},
+			AfterTestFunc: func(t testing.TB, app *tests.TestApp, _ *http.Response) {
+				ea, err := app.FindFirstExternalAuthByExpr(dbx.HashExp{"provider": "microsoft", "providerId": "foreign-oid"})
+
+				linkedToVictim := err == nil && ea.RecordRef() == victimId
+				if linkedToVictim != r.wantLinked {
+					t.Fatalf("linked to the existing account = %v, want %v", linkedToVictim, r.wantLinked)
+				}
+			},
+		})
+	}
+
+	for _, s := range scenarios {
+		s.Test(t)
+	}
+}
