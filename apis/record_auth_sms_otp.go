@@ -2,7 +2,6 @@ package apis
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -227,33 +226,9 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many attempts, please ask for a new code.", nil)
 	}
 
-	row, err := e.App.FindRecordById(core.CollectionNameSMSOTPs, form.OTPId)
-	if err != nil {
-		return invalid("unknown code id")
-	}
-
-	if row.GetString("collectionRef") != collection.Id {
-		return invalid("the code is for another collection")
-	}
-
-	if !row.GetDateTime("expires").Time().After(time.Now()) {
-		_ = e.App.Delete(row)
-		return invalid("the code has expired")
-	}
-
-	phone := row.GetString("phone")
-	want := row.GetString("codeHash")
-	got := smsOTPCodeHash(collection.Id, phone, strings.TrimSpace(form.Code))
-
-	// the attempt is claimed before the code is compared, with one atomic
-	// UPDATE, so guesses that arrive together cannot all see the same count
-	if !claimSMSOTPAttempt(e.App, row.Id) {
-		_ = e.App.Delete(row)
-		return invalid("too many wrong codes")
-	}
-
-	if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
-		return invalid("incorrect code")
+	row, reason := checkSMSOTPCode(e, collection, form)
+	if reason != "" {
+		return invalid(reason)
 	}
 
 	// single use, whatever happens next
@@ -261,12 +236,14 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid("the code was already used")
 	}
 
-	record, err := smsOTPAccount(e, collection, row.GetString("recordRef"), phone)
+	record, err := smsOTPAccount(e, collection, row.GetString("recordRef"), row.GetString("phone"))
 	if err != nil {
 		return invalid(err.Error())
 	}
 
-	markSMSOTPPhoneVerified(e, cfg, record)
+	if err := markSMSOTPPhoneVerified(e, cfg, record); err != nil {
+		return invalid("the number could not be marked verified")
+	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)
 

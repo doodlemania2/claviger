@@ -1,7 +1,10 @@
 package apis
 
 import (
+	"crypto/subtle"
 	"strconv"
+	"strings"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
@@ -64,15 +67,15 @@ func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone 
 // that was proved before (a verified owner who changed the number) only gets
 // the flag back, so a stolen session cannot use a code on its own number to
 // wipe the owner's email and password.
-func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record *core.Record) {
+func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record *core.Record) error {
 	if cfg.VerifiedField == "" {
-		return
+		return nil
 	}
 
 	proved, err := core.HasSMSNumberProof(e.App, record)
 	if err != nil {
 		e.App.Logger().Error("Failed to read the number proof", "error", err, "recordId", record.Id)
-		return
+		return err
 	}
 
 	if record.GetBool(cfg.VerifiedField) {
@@ -83,7 +86,7 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 			}
 		}
 
-		return
+		return nil
 	}
 
 	err = e.App.RunInTransaction(func(txApp core.App) error {
@@ -102,8 +105,12 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 		return txApp.WithContext(auditContextAs(e, record)).Save(record)
 	})
 	if err != nil {
+		// nothing was stored (the transaction rolled back), and the record in
+		// memory carries a token key that never was: no session may come of it
 		e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
 	}
+
+	return err
 }
 
 func smsOTPEmailRequired(col *core.Collection) bool {
@@ -123,4 +130,39 @@ func smsOTPTakeOver(txApp core.App, record *core.Record) error {
 	}
 
 	return core.RemoveCredentialsForSMSTakeover(txApp, record)
+}
+
+// checkSMSOTPCode finds the code row of the form and checks the submitted code
+// against it, spending one of its attempts. It returns the row, or the reason
+// (for the log; the client always gets the same answer) the code is refused.
+func checkSMSOTPCode(e *core.RequestEvent, collection *core.Collection, form *authWithSMSOTPForm) (*core.Record, string) {
+	row, err := e.App.FindRecordById(core.CollectionNameSMSOTPs, form.OTPId)
+	if err != nil {
+		return nil, "unknown code id"
+	}
+
+	if row.GetString("collectionRef") != collection.Id {
+		return nil, "the code is for another collection"
+	}
+
+	if !row.GetDateTime("expires").Time().After(time.Now()) {
+		_ = e.App.Delete(row)
+		return nil, "the code has expired"
+	}
+
+	want := row.GetString("codeHash")
+	got := smsOTPCodeHash(collection.Id, row.GetString("phone"), strings.TrimSpace(form.Code))
+
+	// the attempt is claimed before the code is compared, with one atomic
+	// UPDATE, so guesses that arrive together cannot all see the same count
+	if !claimSMSOTPAttempt(e.App, row.Id) {
+		_ = e.App.Delete(row)
+		return nil, "too many wrong codes"
+	}
+
+	if subtle.ConstantTimeCompare([]byte(want), []byte(got)) != 1 {
+		return nil, "incorrect code"
+	}
+
+	return row, ""
 }

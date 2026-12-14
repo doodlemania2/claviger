@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
 )
 
 func (env *smsEnv) countRows(collection, recordId string) int {
@@ -136,5 +137,31 @@ func TestSMSOTPOwnerWhoChangedTheNumberIsNotWiped(t *testing.T) {
 	r, _ = env.app.FindRecordById(env.col, id)
 	if r.Email() != "owner@example.test" || !r.ValidatePassword("1234567890") || !r.GetBool("phoneVerified") {
 		t.Fatalf("the owner lost something: email %q, flag %v", r.Email(), r.GetBool("phoneVerified"))
+	}
+}
+
+// When the takeover cannot be stored the sign-in fails: a 200 with a token
+// whose key was refreshed in memory only would be a dead session.
+func TestSMSOTPFirstProofThatCannotBeStoredFailsTheSignIn(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	r := env.addBidderWithEmail("+12125550106", "attacker@example.test")
+
+	_, body := env.request("+12125550106")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+
+	release := tests.BlockWrites(t, env.app, "u6_block_bidders", "bidders", "UPDATE", "")
+	status, body := env.verify(otpId, code)
+	release()
+
+	if status != http.StatusBadRequest || body["token"] != nil {
+		t.Fatalf("expected a failed sign-in, got %d %v", status, body)
+	}
+
+	fresh, _ := env.app.FindRecordById(env.col, r.Id)
+	if fresh.Email() != "attacker@example.test" || fresh.GetBool("phoneVerified") {
+		t.Fatal("a failed takeover left a partial change")
 	}
 }

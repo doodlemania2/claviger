@@ -182,12 +182,6 @@
     },
     {
       "file": "apis/record_auth_sms_otp.go",
-      "func": "recordAuthWithSMSOTP",
-      "kind": "cyclo",
-      "value": 13
-    },
-    {
-      "file": "apis/record_auth_sms_otp.go",
       "func": "recordRequestSMSOTP",
       "kind": "cyclo",
       "value": 20
