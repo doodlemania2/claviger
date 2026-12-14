@@ -6,7 +6,6 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
-	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/router"
 )
 
@@ -47,16 +46,23 @@ func (form *RecordUpsert) needsStaleGuard() bool {
 }
 
 // saveUnlessStale saves the record in a transaction that first re-reads the
-// stored token key (locking the row on PostgreSQL; SQLite writes are already
-// serialized) and refuses with a 409 when it is not the one the form loaded.
+// stored token key (after locking the row with a no-op write, which works on
+// every engine) and refuses with a 409 when it is not the one the form loaded.
 // Every takeover refreshes the token key, so a changed key means the account
 // changed under the form.
 func (form *RecordUpsert) saveUnlessStale() error {
 	return form.app.RunInTransaction(func(txApp core.App) error {
-		query := "SELECT [[" + core.FieldNameTokenKey + "]] FROM {{" + form.record.Collection().Name + "}} WHERE [[id]] = {:id}"
-		if dialect.IsPostgres(dialect.Of(txApp.DB())) {
-			query += " FOR UPDATE"
+		// a write that changes nothing takes the row lock on every engine
+		// (SELECT ... FOR UPDATE is PostgreSQL and MySQL only), so the read
+		// below sees the committed state of a takeover that held the row
+		table := form.record.Collection().Name
+		if _, err := txApp.DB().NewQuery("UPDATE {{" + table + "}} SET [[" + core.FieldNameTokenKey +
+			"]] = [[" + core.FieldNameTokenKey + "]] WHERE [[id]] = {:id}").
+			Bind(dbx.Params{"id": form.record.Id}).Execute(); err != nil {
+			return err
 		}
+
+		query := "SELECT [[" + core.FieldNameTokenKey + "]] FROM {{" + table + "}} WHERE [[id]] = {:id}"
 
 		var stored string
 		if err := txApp.DB().NewQuery(query).Bind(dbx.Params{"id": form.record.Id}).Row(&stored); err != nil {
