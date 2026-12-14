@@ -176,3 +176,35 @@ number, are covered by the last of these. Accounts verified before this table ex
 happens; an account that was proved before but has the flag false at deploy time is treated as never proved. An account an operator created
 with an email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
 numbers you have proved yourself.
+
+## Before you deploy this version: check the accounts it would take back
+
+From this version on, the first code sign-in of an account whose number was never proved (flag false, no proof row)
+deletes its email and password, linked identities, passkeys and API keys (see
+[Account pre-hijacking](#account-pre-hijacking)). Accounts that an operator or an import created with an email and a
+phone number, without ever proving the number, are in that group, and so are accounts that were proved on an older
+version and have the flag false today. Count them first (replace `bidders`, `phone`, `phoneVerified` with your
+collection and field names; the same SQL runs on SQLite and PostgreSQL):
+
+```sql
+-- accounts that lose email and password at their next code sign-in
+SELECT COUNT(*) FROM bidders
+WHERE phone <> '' AND COALESCE(phoneVerified, FALSE) = FALSE AND email <> '';
+
+-- the same, with who they are, to review them
+SELECT id, phone, email FROM bidders
+WHERE phone <> '' AND COALESCE(phoneVerified, FALSE) = FALSE AND email <> '';
+```
+
+For every number you know to be good (the owner signed up through a channel you trust, or you reached them on that
+number), set the flag before the deploy. Do it in the admin UI, with a script that updates the records through the API,
+or in SQL when you list the ids from the review above:
+
+```sql
+UPDATE bidders SET phoneVerified = TRUE
+WHERE id IN ('<id from the review>', '<another id>');
+```
+
+A flag set this way is treated as proved: that account keeps its email and password at its next code sign-in, and gets
+its proof row then. Numbers you cannot vouch for stay false, and their accounts lose email and password at the first
+code sign-in. An account with an email has other ways to sign in only until that happens.
