@@ -293,10 +293,8 @@ func scimGroupLeave(app App, ctx context.Context, org, group *Record, groupName,
 	patch := OrgMemberPatch{}
 
 	tags := OrgTagNames(app, member)
-	// a group never granted a pastoral tag, so leaving it never takes one back
-	if i := slices.Index(tags, groupName); i >= 0 && !slices.Contains(PastoralTags, groupName) {
-		tags = slices.Delete(tags, i, i+1)
-		patch.Tags = &tags
+	if rest, ok := scimGroupTagsWithout(tags, groupName); ok {
+		patch.Tags = &rest
 	}
 
 	settings := GetSCIMSettings(org)

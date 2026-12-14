@@ -1370,12 +1370,6 @@
     },
     {
       "file": "core/invitation.go",
-      "func": "CreateInvitation",
-      "kind": "funlen",
-      "value": 91
-    },
-    {
-      "file": "core/invitation.go",
       "func": "ResendInvitation",
       "kind": "cyclo",
       "value": 12
@@ -1415,18 +1409,6 @@
       "func": "BaseApp.initReplicaBus",
       "kind": "cyclo",
       "value": 14
-    },
-    {
-      "file": "core/org.go",
-      "func": "BaseApp.registerOrgHooks",
-      "kind": "cyclo",
-      "value": 11
-    },
-    {
-      "file": "core/org.go",
-      "func": "BaseApp.registerOrgHooks",
-      "kind": "funlen",
-      "value": 85
     },
     {
       "file": "core/org_closure.go",
@@ -1619,12 +1601,6 @@
       "func": "BaseApp.registerPastoralHooks",
       "kind": "cyclo",
       "value": 11
-    },
-    {
-      "file": "core/pastoral_hooks.go",
-      "func": "auditSealedNoteReads",
-      "kind": "cyclo",
-      "value": 22
     },
     {
       "file": "core/phone_region.go",

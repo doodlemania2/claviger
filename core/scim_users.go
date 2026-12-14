@@ -228,23 +228,10 @@ func SCIMCreateUser(app App, ctx context.Context, org *Record, a SCIMUserAttrs) 
 				}
 			}
 		} else {
-			user = NewRecord(col)
-			user.SetEmail(email)
-			user.SetRandomPassword()
-			user.SetVerified(true)
+			var cErr error
 
-			if scimNameField(col) {
-				if n := a.name(); n != "" {
-					user.Set("name", n)
-				}
-			}
-
-			if err := txApp.WithContext(ctx).Save(user); err != nil {
-				if existsAfterConflict(txApp, col, email) {
-					return scimErr(409, "uniqueness", "An account with that email already exists.")
-				}
-
-				return scimErr(400, "invalidValue", err.Error())
+			if user, cErr = scimCreateAccount(txApp, ctx, col, email, a); cErr != nil {
+				return cErr
 			}
 		}
 
