@@ -2248,7 +2248,7 @@
       "file": "sso/provision.go",
       "func": "ProvisionLogin",
       "kind": "funlen",
-      "value": 124
+      "value": 118
     },
     {
       "file": "sso/provision.go",

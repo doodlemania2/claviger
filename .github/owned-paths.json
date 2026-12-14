@@ -233,6 +233,7 @@
     "core/validators/db_postgres_stub.go",
     "core/view_dialect.go",
     "core/webauthn_credential_model.go",
+    "core/webauthn_takeover.go",
     "core/webhooks.go",
     "core/webhooks_deliver.go",
     "mails/breakglass.go",
