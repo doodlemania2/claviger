@@ -257,6 +257,14 @@ func oldCanAssignUsername(txApp core.App, collection *core.Collection, username 
 
 func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *core.ExternalAuth) error {
 	return e.App.RunInTransaction(func(txApp core.App) error {
+		// a link made while signed in is a credential insert: it must not land
+		// after a takeover of the account the request authenticated as
+		if e.Auth != nil && e.Record != nil && e.Auth.Id == e.Record.Id && e.Auth.Collection().Id == e.Record.Collection().Id {
+			if err := core.RequireUnchangedOwner(txApp, e.Auth); err != nil {
+				return err
+			}
+		}
+
 		if e.Record == nil {
 			// extra check to prevent creating a superuser record via
 			// OAuth2 in case the method is used by another action

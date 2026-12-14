@@ -191,8 +191,8 @@ func apiKeyCreate(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to generate the API key.", nil)
 	}
 
-	if err := e.App.WithContext(auditContext(e)).Save(record); err != nil {
-		return e.InternalServerError("Failed to save the API key.", err)
+	if err := core.SaveForOwner(e.App, auditContext(e), e.Auth, record); err != nil {
+		return firstApiError(err, e.InternalServerError("Failed to save the API key.", err))
 	}
 
 	view := apiKeyView(record, false)

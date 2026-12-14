@@ -173,7 +173,8 @@ has no row in the internal `_smsOtpProofs` table, written by the server at the f
 - a new random password is set (the old password stops working);
 - the token key is refreshed (every existing session ends);
 - the email is cleared and its verified flag cleared, so a password reset cannot go to the creator's address;
-- every linked OAuth2 identity, passkey and API key of the account is deleted.
+- every linked OAuth2 identity, passkey, API key and TOTP enrollment of the account is deleted, and so are its
+  organization memberships and live recovery codes.
 
 All of it happens in one transaction with the save: if it fails, nothing changes and the sign-in fails.
 
@@ -194,10 +195,20 @@ happens; an account that was proved before but has the flag false at deploy time
 with an email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
 numbers you have proved yourself.
 
+The same clean-up runs when the real owner proves the address on the other squatter paths (email code, password reset
+confirmation, OAuth2 sign-in to an unverified account); the single sign-on path drops the credentials but keeps the
+membership it is about to grant.
+
+**Credential inserts racing a takeover.** An API key, passkey, TOTP enrollment or OAuth2 link made while signed in
+runs in a transaction that locks the account row and compares its token key with the one the request authenticated
+with; after a takeover they differ, and the request fails with `409`. The takeover takes the same lock before it deletes
+credentials, so a credential cannot slip in between. Residual risk: a passkey or TOTP *begin* step (which only stores a
+disabled draft) is not guarded; the draft does nothing until the confirm step, which is.
+
 ## Before you deploy this version: check the accounts it would take back
 
 From this version on, the first code sign-in of an account whose number was never proved (flag false, no proof row)
-deletes its email and password, linked identities, passkeys and API keys (see
+deletes its email and password, linked identities, passkeys, API keys, TOTP, organization memberships and recovery codes (see
 [Account pre-hijacking](#account-pre-hijacking)). Accounts that an operator or an import created with an email and a
 phone number, without ever proving the number, are in that group, and so are accounts that were proved on an older
 version and have the flag false today. Count them first (replace `bidders`, `phone`, `phoneVerified` with your
