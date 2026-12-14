@@ -139,6 +139,9 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 	}
 
 	err = e.App.RunInTransaction(func(txApp core.App) error {
+		// every write of the takeover carries the audit actor
+		txApp = txApp.WithContext(auditContextAs(e, record))
+
 		record.Set(cfg.VerifiedField, true)
 
 		if !proved {
@@ -151,7 +154,7 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 			return err
 		}
 
-		return txApp.WithContext(auditContextAs(e, record)).Save(record)
+		return txApp.Save(record)
 	})
 	if err != nil {
 		// nothing was stored (the transaction rolled back), and the record in

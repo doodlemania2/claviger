@@ -229,3 +229,31 @@ func TestSMSOTPFirstProofWithoutAWritableProofRowFailsTheSignIn(t *testing.T) {
 		t.Fatal("a failed first proof left a partial change")
 	}
 }
+
+// The deletes of the takeover carry the audit actor like its save does.
+func TestSMSOTPFirstProofDeletesAreAttributedInTheAuditLog(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	r := env.addBidderWithEmail("+12125550113", "attacker@example.test")
+	seedPasskey(t, env.app, r, "attacker-credential-audit")
+
+	_, body := env.request("+12125550113")
+	otpId := body["otpId"].(string)
+	_, code := env.waitText(1)
+	if status, b := env.verify(otpId, code); status != http.StatusOK {
+		t.Fatalf("sign-in: %d %v", status, b)
+	}
+
+	entries, err := env.app.FindRecordsByFilter(core.CollectionNameAuditLog,
+		"targetCollection = '_webauthnCredentials' && action = 'delete'", "", 0, 0)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no audit entry for the deleted passkey: %v", err)
+	}
+
+	for _, e := range entries {
+		if e.GetString("actorId") != r.Id {
+			t.Fatalf("the delete is attributed to %q %q, want the account %s", e.GetString("actorType"), e.GetString("actorId"), r.Id)
+		}
+	}
+}
