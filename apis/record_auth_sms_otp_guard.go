@@ -52,3 +52,20 @@ func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone 
 	return allowKeyed(e, "@claviger_smsotp_15m", key, smsOTPPerNumberShort) &&
 		allowKeyed(e, "@claviger_smsotp_day", key, smsOTPPerNumberDay)
 }
+
+// markSMSOTPPhoneVerified sets the verified flag of a number a code just
+// proved. An account whose number nobody had proved may have been pre-created
+// by someone else with this number (TDP-1047 U6), so the first proof also ends
+// every session that account already has: its token key is refreshed.
+func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record *core.Record) {
+	if cfg.VerifiedField == "" || record.GetBool(cfg.VerifiedField) {
+		return
+	}
+
+	record.Set(cfg.VerifiedField, true)
+	record.RefreshTokenKey()
+
+	if err := e.App.WithContext(auditContextAs(e, record)).Save(record); err != nil {
+		e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
+	}
+}

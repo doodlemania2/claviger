@@ -97,6 +97,9 @@ POST /api/collections/{collection}/auth-with-sms-otp {"otpId": "...", "code": "1
   number has an account. The
   per-address `requestOTP` / `authWithOTP` rate limit rules apply as for email OTP. Five wrong codes end a code: a guess takes one of the five with one atomic database update before the code is compared, so guesses that arrive together cannot exceed the cap.
   The CAPTCHA action `otp_request` (Settings, CAPTCHA, #91) covers the request.
+- **Pre-created accounts.** The first code that proves a number (the `verifiedField` was false) also refreshes the
+  account's token key, so sessions of whoever created the account with that number before its owner did end. It does
+  not touch the password or the email of the account: see the note on account pre-hijacking below.
 - **Single use.** A used code is deleted before the sign-in completes. A code for a number that changed after it was
   sent is refused.
 - **No sender configured** is `503`.
@@ -143,3 +146,12 @@ Identify people by `sub` and `collection`, never by the number: a number can cha
 
 Texts to US numbers from an application need A2P 10DLC registration (or a toll-free or short code sender) with
 your provider. See [sms.md](sms.md#legal).
+
+## Account pre-hijacking
+
+The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
+that lets a user set it), someone can create an account with a number that is not theirs before its owner signs in,
+with their own email and password. The `verifiedField` cannot be set by clients, and the first code sign-in ends the
+sessions the account already has. The creator's **password** (and a reset to the creator's **email**) still work. Close
+that by keeping the phone field out of reach of clients (superuser-only `createRule`, or a rule that checks
+`@request.body.phone:isset = false`), or by turning password auth off for a collection that signs in by text only.

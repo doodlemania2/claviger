@@ -266,12 +266,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid(err.Error())
 	}
 
-	if cfg.VerifiedField != "" && !record.GetBool(cfg.VerifiedField) {
-		record.Set(cfg.VerifiedField, true)
-		if err := e.App.WithContext(auditContextAs(e, record)).Save(record); err != nil {
-			e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
-		}
-	}
+	markSMSOTPPhoneVerified(e, cfg, record)
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)
 
