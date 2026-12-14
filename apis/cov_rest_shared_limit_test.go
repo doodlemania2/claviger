@@ -101,7 +101,8 @@ func TestSharedRateLimitRefund(t *testing.T) {
 			t.Fatalf("the refund was not attempted: %v", d.execs)
 		}
 
-		if !l.Allow("k") || !l.Allow("k") {
+		first, second := l.Allow("k"), l.Allow("k")
+		if !first || !second {
 			t.Fatal("the local counter must have been refunded")
 		}
 
@@ -121,7 +122,8 @@ func TestSharedRateLimitRefund(t *testing.T) {
 			t.Fatalf("a local limiter must not touch the database: %v", d.execs)
 		}
 
-		if !l.Allow("k") || !l.Allow("k") || l.Allow("k") {
+		first, second, third := l.Allow("k"), l.Allow("k"), l.Allow("k")
+		if !first || !second || third {
 			t.Fatal("the refund must have restored one request (budget 2: 1 refunded + 2 allowed, then refused)")
 		}
 	})
