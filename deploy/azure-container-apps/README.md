@@ -82,8 +82,10 @@ az containerapp hostname bind -g claviger-rg -n claviger --hostname auth.example
 ## Real client IPs
 
 The Container Apps ingress sets `X-Forwarded-For`. In the dashboard open Settings,
-Application, "User IP proxy headers" and add `X-Forwarded-For`. Otherwise rate
-limits see the ingress address.
+Application, "User IP proxy headers" and add `X-Forwarded-For`, and leave "Use
+leftmost IP" off (the leftmost entry is client-controlled). Otherwise rate limits
+see the ingress address. See "Real client IPs" in `../kubernetes/README.md` for
+what must hold.
 
 ## Back up
 

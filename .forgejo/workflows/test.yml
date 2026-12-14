@@ -8,6 +8,18 @@
 # Forgejo has no free hosted runners, so there is no ubuntu-latest fallback for fork PRs: every job runs on our
 # own runners.
 #
+# That approval setting is the ONLY control, and it cannot be replaced from this file (U10, TDP-1047): on a
+# pull_request event the workflow comes from the PR's head commit, so an `if: head.repo == repository` added to a
+# job is deleted by the fork's own copy of the file. Do not add one and call it a gate. What must hold on the
+# Forgejo side (owner: K3s/Derek; verify, do not assume):
+#   1. Settings > Actions: fork PR runs need approval from a user with write access (also for first-time and
+#      outside contributors), or the repo is private / forking is off.
+#   2. The tdp-fast runner is registered with a throwaway-safe account (it is a host runner shared at owner scope)
+#      and tdp-linux does not mount the host Docker socket into jobs of this repo, or fork PRs are not allowed to
+#      reach those labels. Approving a fork PR means approving root-equivalent code on those hosts: read the diff
+#      of .forgejo/, scripts/ and the Dockerfile first, and prefer pushing the branch to this repo instead.
+#   3. CI_FAST_RUNNER, RUNNER_HEAVY and RUNNER_LIGHT (repo variables) point at those same labels.
+#
 # Runners: the SQLite test shards on vars.CI_FAST_RUNNER (default tdp-fast, the m1 macOS host runner); heavy Linux
 # work (the Postgres shards, e2e, docker-build) on vars.RUNNER_HEAVY (default tdp-linux); the gates, scans and coverage on vars.RUNNER_LIGHT (default tdp-k3s-claviger). The light pool has 4 slots
 # for the whole fleet, so long test shards there starve every other repo (K3s, 2026-12-07). Both labels support
