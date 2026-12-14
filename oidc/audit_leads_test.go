@@ -71,3 +71,50 @@ func TestIntrospectionBindsToTheCallingClient(t *testing.T) {
 		})
 	}
 }
+
+// TestProviderCORSIsNeverCredentialed is the regression test for audit lead
+// U3: the library's default policy echoed any Origin with
+// Access-Control-Allow-Credentials: true, so a same-site page could read
+// cookie-authenticated provider responses. Nothing on /oidc needs a
+// credentialed cross-origin read (browser clients send bearer tokens and form
+// posts), so the provider must never allow credentials.
+func TestProviderCORSIsNeverCredentialed(t *testing.T) {
+	e := newEnv(t)
+	clientID, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+	tok := e.mustExchange(clientID, "", e.browser().login(clientID, authOpts{}))
+
+	const evil = "https://evil.example.test"
+
+	scenarios := []struct {
+		name   string
+		method string
+		path   string
+		header map[string]string
+	}{
+		{"userinfo", "GET", "/oidc/userinfo", map[string]string{"Authorization": "Bearer " + tok["access_token"].(string)}},
+		{"userinfo preflight", "OPTIONS", "/oidc/userinfo", map[string]string{"Access-Control-Request-Method": "GET"}},
+		{"token preflight", "OPTIONS", "/oidc/oauth/token", map[string]string{"Access-Control-Request-Method": "POST"}},
+		{"callback", "GET", "/oidc/authorize/callback?id=nope", nil},
+		{"callback preflight", "OPTIONS", "/oidc/authorize/callback?id=nope", map[string]string{"Access-Control-Request-Method": "GET"}},
+		{"discovery", "GET", "/oidc/.well-known/openid-configuration", nil},
+	}
+
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			h := map[string]string{"Origin": evil}
+			for k, v := range s.header {
+				h[k] = v
+			}
+
+			rec := e.browser().do(s.method, s.path, h, nil)
+
+			if got := rec.Header().Get("Access-Control-Allow-Credentials"); got == "true" {
+				t.Fatalf("%s %s allows credentials (status %d)", s.method, s.path, rec.Code)
+			}
+
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" && got != "*" {
+				t.Fatalf("%s %s echoes the origin: %q", s.method, s.path, got)
+			}
+		})
+	}
+}

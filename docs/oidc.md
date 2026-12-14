@@ -155,6 +155,10 @@ All under the issuer `https://<host>/oidc`:
 | Sign-in, consent, account chooser | `/oidc/login`, `/oidc/consent` (hosted pages; the chooser is the sign-in page when there is a choice to make) |
 | Device verification | `/oidc/device` (hosted page where a person enters the code) |
 
+Cross-origin (CORS) access to these endpoints is open to any origin but never credentialed: no
+`Access-Control-Allow-Credentials`, and the origin is not reflected. Browser clients call the token and userinfo
+endpoints with form posts and bearer tokens; the sign-in cookies are never readable cross-origin.
+
 Client authentication at the token endpoint: `client_secret_basic` and `client_secret_post` for confidential
 clients, `none` for public ones. The implicit and hybrid flows are **not offered** (discovery says so, and a
 client asking for `id_token` or `code id_token` is refused). The `password` and `client_credentials` grants are
