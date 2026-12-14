@@ -20,6 +20,8 @@ func TestRedactURLForLog(t *testing.T) {
 		{"/auth/confirm-password-reset/eyJ.a.b", "/auth/confirm-password-reset/REDACTED"},
 		{"/auth/confirm-verification/tok?x=1", "/auth/confirm-verification/REDACTED?x=1"},
 		{"/auth/confirm-email-change/tok/", "/auth/confirm-email-change/REDACTED/"},
+		{"/auth/confirm-passkey-reset/eyJ.a.b", "/auth/confirm-passkey-reset/REDACTED"},
+		{"https://h.example/_/#/auth/confirm-passkey-reset/eyJ.a.b", "https://h.example/_/#/auth/confirm-passkey-reset/REDACTED"},
 		{"/orgs/invite/abc123", "/orgs/invite/REDACTED"},
 		{"/orgs/invite/", "/orgs/invite/"},
 		{"/orgs/settings", "/orgs/settings"},
@@ -27,6 +29,11 @@ func TestRedactURLForLog(t *testing.T) {
 		{"https://h.example/auth/confirm-password-reset/eyJ.a.b", "https://h.example/auth/confirm-password-reset/REDACTED"},
 		{"https://h.example/_/#/auth/confirm-password-reset/eyJ.a.b", "https://h.example/_/#/auth/confirm-password-reset/REDACTED"},
 		{"/cb?sso_code=c&user_code=ABCD-EFGH&code_verifier=v&device_code=d&keep=1", "/cb?sso_code=REDACTED&user_code=REDACTED&code_verifier=REDACTED&device_code=REDACTED&keep=1"},
+	}
+
+	// every hosted account page kind must be covered, so a new kind cannot leak its token
+	for kind := range accountPageKinds {
+		scenarios = append(scenarios, struct{ in, want string }{"/auth/" + kind + "/sekret?x=1", "/auth/" + kind + "/REDACTED?x=1"})
 	}
 
 	for _, s := range scenarios {
