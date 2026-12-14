@@ -55,17 +55,31 @@ func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone 
 
 // markSMSOTPPhoneVerified sets the verified flag of a number a code just
 // proved. An account whose number nobody had proved may have been pre-created
-// by someone else with this number (TDP-1047 U6), so the first proof also ends
-// every session that account already has: its token key is refreshed.
+// by someone else with this number (TDP-1047 U6), so that first proof also
+// takes the account back: a new random password (which refreshes the token
+// key and ends every session), no email and the email not verified. The email
+// is kept when the collection requires one. A returning user (number already
+// proved) is untouched.
 func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record *core.Record) {
 	if cfg.VerifiedField == "" || record.GetBool(cfg.VerifiedField) {
 		return
 	}
 
 	record.Set(cfg.VerifiedField, true)
-	record.RefreshTokenKey()
+	record.SetRandomPassword()
+
+	if !smsOTPEmailRequired(record.Collection()) {
+		record.SetEmail("")
+		record.SetVerified(false)
+	}
 
 	if err := e.App.WithContext(auditContextAs(e, record)).Save(record); err != nil {
 		e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
 	}
+}
+
+func smsOTPEmailRequired(col *core.Collection) bool {
+	f, ok := col.Fields.GetByName(core.FieldNameEmail).(*core.EmailField)
+
+	return ok && f != nil && f.Required
 }
