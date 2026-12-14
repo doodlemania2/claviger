@@ -2,7 +2,9 @@ package apis_test
 
 import (
 	"encoding/base64"
+	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -142,12 +144,31 @@ func TestAccountPagePasskeyResetScript(t *testing.T) {
 		BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
 			fixPasskeyResetSecret(t, app)
 		},
-		URL: "/auth/confirm-passkey-reset/" + token,
-		// no inline script or handler, no em dash in the copy
-		ExpectedContent:    []string{`<script type="module" src="/api/account-pages.js`},
-		NotExpectedContent: []string{"<script>", "<script type=\"module\">", " onclick=", " onsubmit=", " onload=", "\u2014", "&mdash;"},
-		ExpectedStatus:     200,
-		ExpectedEvents:     map[string]int{"*": 0},
+		URL:             "/auth/confirm-passkey-reset/" + token,
+		ExpectedContent: []string{`<script type="module" src="/api/account-pages.js`},
+		AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+			b, _ := io.ReadAll(res.Body)
+			html := string(b)
+
+			// every script tag is the page script (src) or the JSON data block, never inline code
+			tags := regexp.MustCompile(`<script\b[^>]*>`).FindAllString(html, -1)
+			if len(tags) != 2 {
+				t.Fatalf("expected the data block and the page script, got %q", tags)
+			}
+			for _, tag := range tags {
+				if !strings.Contains(tag, ` src="/api/account-pages.js`) && !strings.Contains(tag, `type="application/json"`) {
+					t.Fatalf("inline script: %s", tag)
+				}
+			}
+			if regexp.MustCompile(`(?i)\son[a-z]+\s*=|javascript:|<style`).MatchString(html) {
+				t.Fatal("inline handler, javascript: URL or inline style")
+			}
+			if strings.ContainsAny(html, "\u2014\u2013") || strings.Contains(html, "&mdash;") {
+				t.Fatal("dash character in the copy")
+			}
+		},
+		ExpectedStatus: 200,
+		ExpectedEvents: map[string]int{"*": 0},
 	}).Test(t)
 
 	(&tests.ApiScenario{
