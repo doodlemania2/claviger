@@ -88,17 +88,37 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 				e.Record.SetRandomPassword()
 			}
 
-			if err := e.App.WithContext(auditContextAs(e.RequestEvent, e.Record)).Save(e.Record); err != nil {
+			actx := e.App.WithContext(auditContextAs(e.RequestEvent, e.Record))
+			if err := actx.Save(e.Record); err != nil {
 				e.App.Logger().Error("Failed to update record verified state after successful OTP validation",
 					"error", err,
 					"otpId", otpId,
 					"recordId", e.Record.Id,
 				)
+			} else {
+				dropOTPTakeoverSecrets(actx, e.Record, otpId)
 			}
 		}
 
 		return RecordAuthResponse(e.RequestEvent, e.Record, core.MFAMethodOTP, nil)
 	})
+}
+
+// dropOTPTakeoverSecrets removes what a pre-registerer could have left on an
+// unverified account whose address was just proven with an emailed code: API
+// keys always, passkeys when the password was reset too (no MFA, where a
+// passkey alone is a full sign-in).
+func dropOTPTakeoverSecrets(app core.App, record *core.Record, otpId string) {
+	err := core.DeleteAPIKeysByRecord(app, record)
+
+	if err == nil && !record.Collection().MFA.Enabled {
+		err = core.DeleteWebAuthnCredentialsByRecord(app, record)
+	}
+
+	if err != nil {
+		app.Logger().Error("Failed to clear the credentials of an unverified account after OTP validation",
+			"error", err, "otpId", otpId, "recordId", record.Id)
+	}
 }
 
 // -------------------------------------------------------------------

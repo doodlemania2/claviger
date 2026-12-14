@@ -367,10 +367,11 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 				optExternalAuth = nil // clear to allow recreate below
 			}
 
-			// prevent pre-hijacking with a passkey: one enrolled on the unverified
-			// record belongs to whoever pre-registered it (the same reasoning as the password reset)
+			// prevent pre-hijacking with a passkey or an API key: one made on the
+			// unverified record belongs to whoever pre-registered it (the same
+			// reasoning as the password reset)
 			if !isLoggedAuthRecord && !e.Record.Verified() {
-				if err := core.DeleteWebAuthnCredentialsByRecord(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
+				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
 					return err
 				}
 			}
@@ -521,4 +522,14 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 	}
 
 	return filesystem.NewFileFromBytes(buf.Bytes(), path.Base(url))
+}
+
+// dropPreRegisteredSecrets deletes the passkeys and API keys of an unverified
+// account that someone else is taking over.
+func dropPreRegisteredSecrets(app core.App, record *core.Record) error {
+	if err := core.DeleteWebAuthnCredentialsByRecord(app, record); err != nil {
+		return err
+	}
+
+	return core.DeleteAPIKeysByRecord(app, record)
 }
