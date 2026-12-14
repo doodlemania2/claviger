@@ -56,8 +56,9 @@ func smsOTPSendAllowed(e *core.RequestEvent, collection *core.Collection, phone 
 // markSMSOTPPhoneVerified sets the verified flag of a number a code just
 // proved. An account whose number nobody had proved may have been pre-created
 // by someone else with this number (TDP-1047 U6), so that first proof also
-// takes the account back: a new random password (which refreshes the token
-// key and ends every session), no email and the email not verified. The email
+// takes the account back, in one transaction: a new random password (which
+// refreshes the token key and ends every session), no email and the email not
+// verified, and no linked OAuth2 identity, passkey or API key. The email
 // is kept when the collection requires one. A returning user (number already
 // proved) is untouched.
 func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record *core.Record) {
@@ -65,15 +66,22 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 		return
 	}
 
-	record.Set(cfg.VerifiedField, true)
-	record.SetRandomPassword()
+	err := e.App.RunInTransaction(func(txApp core.App) error {
+		record.Set(cfg.VerifiedField, true)
+		record.SetRandomPassword()
 
-	if !smsOTPEmailRequired(record.Collection()) {
-		record.SetEmail("")
-		record.SetVerified(false)
-	}
+		if !smsOTPEmailRequired(record.Collection()) {
+			record.SetEmail("")
+			record.SetVerified(false)
+		}
 
-	if err := e.App.WithContext(auditContextAs(e, record)).Save(record); err != nil {
+		if err := core.RemoveCredentialsForSMSTakeover(txApp, record); err != nil {
+			return err
+		}
+
+		return txApp.WithContext(auditContextAs(e, record)).Save(record)
+	})
+	if err != nil {
 		e.App.Logger().Error("Failed to mark the phone number verified", "error", err, "recordId", record.Id)
 	}
 }
