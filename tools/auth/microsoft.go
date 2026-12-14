@@ -134,10 +134,17 @@ func (p *Microsoft) FetchAuthUser(token *oauth2.Token) (*AuthUser, error) {
 	return user, nil
 }
 
-// multiTenant reports whether the auth endpoint accepts users of any Entra
-// tenant (common, organizations, consumers; the unset default is common).
+// multiTenant reports whether the provider can redeem a code for a user of any
+// Entra tenant: the auth URL picks the tenant that signs the person in and the
+// token URL picks the tenant whose code is redeemed, so either one being
+// common, organizations, consumers or unset (the default is common) makes it
+// multi-tenant. Only both pinned to a tenant id count as single-tenant.
 func (p *Microsoft) multiTenant() bool {
-	u := p.AuthURL()
+	return multiTenantURL(p.AuthURL()) || multiTenantURL(p.TokenURL())
+}
+
+func multiTenantURL(raw string) bool {
+	u := strings.ToLower(raw)
 
 	return u == "" ||
 		strings.Contains(u, "/common/") ||
