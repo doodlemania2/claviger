@@ -51,5 +51,10 @@ func TestOrgSuspendedMemberLeave(t *testing.T) {
 		})
 	}
 
+	out = append(out, orgCase{
+		name: "an unknown org stays a 404", who: "sam", method: http.MethodDelete, status: http.StatusNotFound,
+		url: "/api/orgs/orgnotexist00001/members/" + "mem" + "00000000000s", factory: orgsFactory,
+	})
+
 	runOrgCasesResolved(t, out)
 }
