@@ -1,6 +1,7 @@
 package apis_test
 
 import (
+	"encoding/base64"
 	"net/http"
 	"strings"
 	"testing"
@@ -16,6 +17,8 @@ func TestAccountPages(t *testing.T) {
 	app, _ := tests.NewTestApp()
 	defer app.Cleanup()
 
+	fixPasskeyResetSecret(t, app)
+
 	user, err := app.FindAuthRecordByEmail("users", "test@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +28,9 @@ func TestAccountPages(t *testing.T) {
 	verify, _ := user.NewVerificationToken()
 	change, _ := user.NewEmailChangeToken("new@example.com")
 	passkeyReset, _ := user.NewPasskeyResetToken()
+	b64 := base64.RawURLEncoding.EncodeToString
+	forged := b64([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." +
+		b64([]byte(`{"type":"passkeyReset","collectionId":"`+user.Collection().Id+`","id":"`+user.Id+`","email":"evil@example.com","exp":4102444800}`)) + ".c2ln"
 
 	type want struct {
 		status int
@@ -37,9 +43,11 @@ func TestAccountPages(t *testing.T) {
 		"/auth/confirm-verification/" + verify:  {200, []string{`data-kind="confirm-verification"`, `data-collection="users"`}, nil},
 		"/auth/confirm-email-change/" + change:  {200, []string{`data-kind="confirm-email-change"`, `name="password"`}, nil},
 		"/auth/confirm-passkey-reset/" + passkeyReset: {200, []string{
-			`data-kind="confirm-passkey-reset"`, `data-collection="users"`, `data-email="test@example.com"`,
+			`data-kind="confirm-passkey-reset"`, `data-collection="users"`, `<strong>test@example.com</strong>`,
 			`name="credentialName"`, `name="totpCode"`, `id="totpField" hidden`, `href="/passkeys"`, `/api/account-pages.js`,
 		}, []string{"/_/", "<script>"}},
+		// a token with a forged signature is not accepted, whatever it claims
+		"/auth/confirm-passkey-reset/" + forged: {400, []string{"invalid or has expired"}, []string{"account-pages.js", "evil@example.com"}},
 		// a token of another kind is not accepted, nor is garbage
 		"/auth/confirm-passkey-reset/" + reset:   {400, []string{"invalid or has expired"}, []string{"account-pages.js", `name="credentialName"`}},
 		"/auth/confirm-passkey-reset/not-a-jwt":  {400, []string{"invalid or has expired"}, []string{"account-pages.js"}},
@@ -49,9 +57,12 @@ func TestAccountPages(t *testing.T) {
 
 	for path, w := range cases {
 		s := tests.ApiScenario{
-			Name:               path[:30],
-			Method:             http.MethodGet,
-			URL:                path,
+			Name:   path[:30],
+			Method: http.MethodGet,
+			URL:    path,
+			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
+				fixPasskeyResetSecret(t, app)
+			},
 			ExpectedStatus:     w.status,
 			ExpectedContent:    w.parts,
 			NotExpectedContent: w.not,
@@ -60,6 +71,9 @@ func TestAccountPages(t *testing.T) {
 				csp := res.Header.Get("Content-Security-Policy")
 				if !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe-inline") {
 					t.Fatalf("csp: %q", csp)
+				}
+				if res.Header.Get("Cache-Control") != "no-store" {
+					t.Fatalf("cache-control: %q", res.Header.Get("Cache-Control"))
 				}
 				if res.Header.Get("Referrer-Policy") != "no-referrer" {
 					t.Fatal("the token would leak in the Referer")
@@ -117,13 +131,18 @@ func TestAccountPagePasskeyResetScript(t *testing.T) {
 	app, _ := tests.NewTestApp()
 	defer app.Cleanup()
 
+	fixPasskeyResetSecret(t, app)
+
 	user, _ := app.FindAuthRecordByEmail("users", "test@example.com")
 	token, _ := user.NewPasskeyResetToken()
 
 	(&tests.ApiScenario{
 		Name:   "page",
 		Method: http.MethodGet,
-		URL:    "/auth/confirm-passkey-reset/" + token,
+		BeforeTestFunc: func(t testing.TB, app *tests.TestApp, _ *core.ServeEvent) {
+			fixPasskeyResetSecret(t, app)
+		},
+		URL: "/auth/confirm-passkey-reset/" + token,
 		// no inline script or handler, no em dash in the copy
 		ExpectedContent:    []string{`<script type="module" src="/api/account-pages.js`},
 		NotExpectedContent: []string{"<script>", "<script type=\"module\">", " onclick=", " onsubmit=", " onload=", "\u2014", "&mdash;"},
@@ -137,4 +156,21 @@ func TestAccountPagePasskeyResetScript(t *testing.T) {
 		ExpectedContent: []string{"/confirm-passkey-reset/", `base + "begin"`, `base + "finish"`, "navigator.credentials.create", "totpCode"},
 		ExpectedEvents:  map[string]int{"*": 0},
 	}).Test(t)
+}
+
+// fixPasskeyResetSecret gives users a known passkey reset secret, so a token
+// minted on one test app verifies on the fresh app a scenario runs against
+// (the fixture generates the secret at random each time).
+func fixPasskeyResetSecret(t testing.TB, app core.App) {
+	t.Helper()
+
+	col, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	col.PasskeyResetToken.Secret = "fixed-passkey-reset-secret-for-tests-0123456789"
+	if err := app.Save(col); err != nil {
+		t.Fatal(err)
+	}
 }

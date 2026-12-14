@@ -95,18 +95,22 @@ func accountTokenCollection(app core.App, token, tokenType string) *core.Collect
 	return col
 }
 
-// accountTokenEmail is the email claim of a token, shown on the passkey reset
-// page so the person sees which account the passkey is for. Display only; the
-// confirm endpoints verify the token.
-func accountTokenEmail(token string) string {
-	claims, err := security.ParseUnverifiedJWT(token)
-	if err != nil {
-		return ""
+// accountPageSubject finds the collection a page's token belongs to. The
+// passkey reset page also shows the account's email, so its token is fully
+// verified (signature, expiry, token key) and the email is the record's own; a
+// forged or expired link gets the invalid-link page. The other kinds read the
+// unverified claims, which only choose the endpoint the page posts to.
+func accountPageSubject(app core.App, kind, token, tokenType string) (*core.Collection, string) {
+	if kind != "confirm-passkey-reset" {
+		return accountTokenCollection(app, token, tokenType), ""
 	}
 
-	email, _ := claims["email"].(string)
+	record, err := app.FindAuthRecordByToken(token, tokenType)
+	if err != nil || record == nil {
+		return nil, ""
+	}
 
-	return email
+	return record.Collection(), record.Email()
 }
 
 func accountPage(kind string) func(e *core.RequestEvent) error {
@@ -119,10 +123,10 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 		d := accountPageData{Text: text, Kind: kind, Title: text.T(k.title)}
 
 		status := http.StatusOK
-		if col := accountTokenCollection(e.App, token, k.tokenType); col != nil {
+		if col, email := accountPageSubject(e.App, kind, token, k.tokenType); col != nil {
 			d.Collection = col.Name
 			d.Token = token
-			d.Email = accountTokenEmail(token)
+			d.Email = email
 		} else {
 			status = http.StatusBadRequest
 			d.Invalid = true
@@ -164,7 +168,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <link rel="stylesheet" href="/api/account-pages.css?v={{accountCSSHash}}">
 {{.Text.DataBlock}}</head>
 <body>
-<main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}" data-email="{{.Email}}">
+<main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}">
 <h1>{{.Title}}</h1>
 {{if .Invalid}}<p class="msg err" role="alert">{{.Text.T "js.account.invalidLink"}}</p>
 {{else if eq .Kind "confirm-password-reset"}}<form id="form">
