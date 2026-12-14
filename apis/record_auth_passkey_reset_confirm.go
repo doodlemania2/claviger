@@ -1,9 +1,7 @@
 package apis
 
 import (
-	"database/sql"
 	"encoding/base64"
-	"errors"
 	"net/http"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -108,7 +106,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	}
 	defer deleteWebAuthnSession(e.App, form.SessionToken)
 
-	if entry.Decoy || entry.Purpose != webauthnPurposePasskeyReset || entry.RecordId != record.Id {
+	if passkeyResetSessionMismatch(entry, record) {
 		return e.BadRequestError("Session does not match the token owner.", nil)
 	}
 
@@ -185,47 +183,6 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		"name":         wcRecord.Name(),
 		"credentialId": base64.RawURLEncoding.EncodeToString(cred.ID),
 	})
-}
-
-// requireResetSecondFactor demands a valid TOTP or backup code when the
-// account has an active TOTP enrollment. Accounts without one are untouched.
-func requireResetSecondFactor(e *core.RequestEvent, record *core.Record, code string) error {
-	t, err := core.FindTOTPByRecord(e.App, record)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return e.InternalServerError("Failed to load the TOTP state.", err)
-	}
-	if !t.Enabled() {
-		return nil
-	}
-
-	if code == "" {
-		return e.BadRequestError("An error occurred while validating the submitted data.", validation.Errors{
-			"totpCode": validation.NewError("validation_required", "A TOTP or backup code is required for this account."),
-		})
-	}
-
-	// the wrong-guess budget is per account, not per address (review 4)
-	attempt, err := reserveProofAttempt(e, "pkreset", record)
-	if err != nil {
-		return err
-	}
-
-	ok, err := verifySecondFactor(auditContextAs(e, record), e.App, t, code, true)
-	if err != nil {
-		attempt.right() // no verdict on the code: do not charge it
-		return e.InternalServerError("Failed to verify the code.", err)
-	}
-	if !ok {
-		return e.BadRequestError("Invalid code.", validation.Errors{
-			"totpCode": validation.NewError("validation_invalid_totp", "Invalid or expired code."),
-		})
-	}
-	attempt.right()
-
-	return nil
 }
 
 // -------------------------------------------------------------------

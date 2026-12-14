@@ -22,8 +22,6 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
-	"github.com/doodlemania2/claviger/mails"
-	"github.com/doodlemania2/claviger/tools/routine"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -68,10 +66,6 @@ const (
 	webauthnPurposeDefault      = ""
 	webauthnPurposeDiscoverable = "discoverable"
 	webauthnPurposeStepUp       = "stepup"
-
-	// webauthnPurposePasskeyReset marks a registration session opened through
-	// the emailed passkey-reset token (after its TOTP check).
-	webauthnPurposePasskeyReset = "passkeyreset"
 
 	// webauthnDiscoverableMaxEntries caps unauthenticated discoverable-login
 	// sessions separately from the shared cap, so a flood of anonymous
@@ -447,30 +441,6 @@ func storeWebAuthnSession(app core.App, session *webauthn.SessionData, recordId 
 	return storeWebAuthnSessionFor(app, session, recordId, decoy, webauthnPurposeDefault)
 }
 
-// storeWebAuthnSessionFor is storeWebAuthnSession for a specific ceremony purpose.
-func storeWebAuthnSessionFor(app core.App, session *webauthn.SessionData, recordId string, decoy bool, purpose string) string {
-	ensureWebAuthnGC(app)
-
-	entry := &webauthnSessionEntry{
-		Session:   session,
-		ExpiresAt: time.Now().Add(webauthnSessionTTL),
-		RecordId:  recordId,
-		Decoy:     decoy,
-		Purpose:   purpose,
-	}
-
-	// opportunistic prune so we don't immediately evict a non-expired entry
-	evictExpiredWebAuthnSessions(app)
-	if countWebAuthnSessions(app) >= webauthnSessionMaxEntries {
-		evictOldestWebAuthnSession(app)
-	}
-
-	token := security.RandomString(32)
-	app.Store().Set(webauthnSessionPrefix+token, entry)
-	putSharedWebAuthnSession(app, token, entry) // several replicas (#106 M7)
-	return token
-}
-
 // retrieveWebAuthnSession retrieves and validates a session from the app store.
 func retrieveWebAuthnSession(app core.App, token string) (*webauthnSessionEntry, error) {
 	// several replicas (#106 M7): the database decides, so a ceremony begun on
@@ -820,19 +790,7 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to save WebAuthn credential.", err)
 	}
 
-	// tell the owner (a passkey skips TOTP, so an unexpected one must be noticed);
-	// a mail failure never fails the registration
-	app, name := e.App, wcRecord.Name()
-	routine.FireAndForget(func() {
-		if err := mails.SendPasskeyAddedNotice(app, record, name); err != nil {
-			app.Logger().Warn("Failed to send the new passkey notice", "error", err)
-		}
-	})
-
-	return e.JSON(http.StatusCreated, map[string]any{
-		"id":   wcRecord.Id,
-		"name": wcRecord.Name(),
-	})
+	return webauthnRegisteredResponse(e, record, wcRecord)
 }
 
 // -------------------------------------------------------------------
