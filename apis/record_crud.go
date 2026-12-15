@@ -484,6 +484,8 @@ func recordUpdate(responseWriteAfterTx bool, optFinalizer func(data any) error) 
 			form.GrantManagerAccess()
 		}
 
+		grantKeyPhoneChange(e, form, collection) // fork: phone:<collection> API key
+
 		var isOptFinalizerCalled bool
 
 		event := new(core.RecordRequestEvent)

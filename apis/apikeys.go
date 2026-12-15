@@ -25,6 +25,7 @@ var apiKeyCreateRateRule = core.RateLimitRule{MaxRequests: 10, Duration: 3600}
 
 func bindAPIKeysApi(app core.App, rg *router.RouterGroup[*core.RequestEvent]) {
 	bindKeyEmailChange(app)
+	bindKeyPhoneChange(app)
 
 	sub := rg.Group("/apikeys")
 	sub.GET("", apiKeysList).Bind(RequireAuth())

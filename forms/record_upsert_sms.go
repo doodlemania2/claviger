@@ -9,6 +9,40 @@ import (
 	"github.com/doodlemania2/claviger/tools/router"
 )
 
+// GrantPhoneChange lets this form change the phone number of an account that
+// has one, without manage access: the request was made with an API key that
+// holds the "phone:<collection>" scope, and the route already checked that its
+// body is the phone field alone. The verified flag is still not writable, and
+// still goes false (see lockSMSVerifiedField).
+func (form *RecordUpsert) GrantPhoneChange() {
+	form.phoneChangeGranted = true
+}
+
+// lockSMSVerifiedField (M7): the text-message verified flag is proof the
+// server collected (a code sent to that number), so without manage access a
+// save can neither set it nor keep it across a number change. A phone-key
+// change is the exception to "keep it false": the flag keeps its stored value
+// here and the model hook (clearSMSOTPVerifiedOnChange) clears it, because
+// that hook only records the account's proof row when it is the one clearing
+// a verified flag, and the proof row is what makes the first code on the new
+// number a normal sign-in instead of a pre-created-account takeover.
+func (form *RecordUpsert) lockSMSVerifiedField() {
+	c := form.record.Collection().SMSOTP
+	if c.VerifiedField == "" || form.HasManageAccess() {
+		return
+	}
+
+	original := form.record.Original()
+	changed := c.PhoneField != "" && original.GetString(c.PhoneField) != form.record.GetString(c.PhoneField)
+
+	keep := !form.record.IsNew() && original.GetBool(c.VerifiedField)
+	if keep && changed && !form.phoneChangeGranted {
+		keep = false
+	}
+
+	form.record.Set(c.VerifiedField, keep)
+}
+
 // Fork-local (TDP-1047 U6): once the phone number of an account is set, its
 // owner cannot change or clear it. A number they proved by code could
 // otherwise be swapped for the number of someone else (who then signs in on
@@ -18,7 +52,7 @@ import (
 func (form *RecordUpsert) checkSMSPhoneLocked() error {
 	c := form.record.Collection().SMSOTP
 
-	if !c.Enabled || c.PhoneField == "" || form.record.IsNew() || form.HasManageAccess() {
+	if !c.Enabled || c.PhoneField == "" || form.record.IsNew() || form.HasManageAccess() || form.phoneChangeGranted {
 		return nil
 	}
 
