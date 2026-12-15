@@ -46,7 +46,7 @@ func bindAccountPages(app core.App) {
 				se.Router.GET("/auth/"+kind+"/{token}", accountPage(kind))
 			}
 
-			se.Router.GET("/api/account-pages.js", accountAsset("application/javascript; charset=utf-8", accountPagesJS))
+			se.Router.GET("/api/account-pages.js", accountAsset("application/javascript; charset=utf-8", accountPagesJSVersioned))
 			se.Router.GET("/api/account-pages.css", accountAsset("text/css; charset=utf-8", accountPagesCSS))
 
 			return se.Next()
@@ -155,7 +155,7 @@ type accountPageData struct {
 
 var accountPageTemplate = template.Must(template.New("account").Funcs(template.FuncMap{
 	"accountCSSHash": func() string { return AssetHash(accountPagesCSS) },
-	"accountJSHash":  func() string { return AssetHash(accountPagesJS) },
+	"accountJSHash":  func() string { return AssetHash(accountPagesJSVersioned) },
 }).Parse(WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
@@ -202,6 +202,11 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 {{if not .Invalid}}<script type="module" src="/api/account-pages.js?v={{accountJSHash}}"></script>{{end}}
 </body>
 </html>`)))
+
+// accountPagesJSVersioned is the script as served: its import of the passkeys
+// client names the client's versioned URL, so a cached older client (which may
+// lack an export the page needs) is never paired with this script.
+var accountPagesJSVersioned = rewritePasskeysClientImport(accountPagesJS)
 
 const accountPagesJS = `// posts the token of the email link to the confirm endpoint of its collection
 import { classifyCeremonyError } from "/api/passkeys-client.js";
