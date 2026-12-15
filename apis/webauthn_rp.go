@@ -138,13 +138,8 @@ func parseWebAuthnRPOrigin(raw string) (string, error) {
 		return "", fmt.Errorf("invalid WebAuthn RP origin %q: missing hostname", raw)
 	}
 
-	if u.Scheme != "https" {
-		if !isLocalWebAuthnHost(host) {
-			return "", fmt.Errorf("WebAuthn RP origin must use https (got %q)", u.Scheme)
-		}
-		if u.Scheme != "http" {
-			return "", fmt.Errorf("WebAuthn RP origin scheme %q is not supported", u.Scheme)
-		}
+	if err := checkWebAuthnRPOriginScheme(u, host); err != nil {
+		return "", err
 	}
 
 	if u.Path != "" && u.Path != "/" {
@@ -158,6 +153,21 @@ func parseWebAuthnRPOrigin(raw string) (string, error) {
 	}
 
 	return u.Scheme + "://" + u.Host, nil
+}
+
+// checkWebAuthnRPOriginScheme allows https, and plain http only on loopback.
+func checkWebAuthnRPOriginScheme(u *url.URL, host string) error {
+	if u.Scheme == "https" {
+		return nil
+	}
+	if !isLocalWebAuthnHost(host) {
+		return fmt.Errorf("WebAuthn RP origin must use https (got %q)", u.Scheme)
+	}
+	if u.Scheme != "http" {
+		return fmt.Errorf("WebAuthn RP origin scheme %q is not supported", u.Scheme)
+	}
+
+	return nil
 }
 
 // webauthnRPOrigins returns the origins the server accepts: the AppURL origin
