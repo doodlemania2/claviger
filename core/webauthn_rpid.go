@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+	"github.com/go-webauthn/webauthn/protocol"
 )
 
 // ValidateWebAuthnRPID checks a collection's WebAuthn RP ID. Empty is valid
 // (the instance default). Otherwise it must be a lowercase DNS hostname made of
-// at least two labels (a-z, 0-9, hyphen; no scheme, port, path, IP address,
+// at least two labels, the last not numeric (a-z, 0-9, hyphen; no scheme, port, path, IP address,
 // underscore or trailing dot), 253 characters at most.
 //
 // Uppercase is rejected rather than normalised: the RP ID is hashed into every
@@ -43,6 +44,13 @@ func ValidateWebAuthnRPID(rpID string) error {
 		if !validRPIDLabel(label) {
 			return invalid("The RP ID must be a bare hostname: lowercase letters, digits and hyphens in labels separated by single dots (no scheme, port, path, underscore or trailing dot).")
 		}
+	}
+
+	// the library the ceremonies run on refuses more than the checks above (a
+	// numeric last label such as 1.2 or 127.1, which a browser reads as an
+	// IPv4 address); an ID it refuses would break every sign-in
+	if err := protocol.ValidateRPID(rpID); err != nil {
+		return invalid("The RP ID must be a domain name the passkey library accepts: its last label cannot be a number.")
 	}
 
 	return nil
