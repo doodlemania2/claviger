@@ -33,6 +33,7 @@ func TestPasskeysPageAndClientCoverNewFlows(t *testing.T) {
 		"requestReset", // recovery for passkey-only collections
 		"passkeyOnly",
 		"lastUsed",
+		"js.passkeys.unsupportedDomain", // the refused-domain message, with the other ways in revealed
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("passkeys page is missing %q", want)
@@ -44,6 +45,10 @@ func TestPasskeysPageAndClientCoverNewFlows(t *testing.T) {
 		"login-begin-discoverable",
 		"login-finish-discoverable",
 		`mediation: "conditional"`,
+		// a passkey domain the browser refuses (related origins unsupported) is told apart
+		"export function classifyCeremonyError",
+		"export async function withCeremony",
+		`kind: "unsupported-domain"`,
 		"step-up-begin",
 		"step-up-finish",
 		"passkey_step_up_required",
@@ -168,5 +173,22 @@ func TestAdminUICSPCaptcha(t *testing.T) {
 	}
 	if strings.Contains(got, "hcaptcha") || strings.Contains(got, "google") {
 		t.Errorf("only the chosen provider may be allowed: %q", got)
+	}
+}
+
+// every ceremony the client runs goes through withCeremony, so a refused passkey domain is
+// classified the same way on every hosted page
+func TestPasskeysClientWrapsEveryCeremony(t *testing.T) {
+	t.Parallel()
+
+	env := newCeremonyEnv(t)
+	rec := httptest.NewRecorder()
+	env.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/passkeys-client.js", nil))
+
+	client := rec.Body.String()
+	calls := strings.Count(client, "navigator.credentials.get(") + strings.Count(client, "navigator.credentials.create(")
+	wrapped := strings.Count(client, "withCeremony(publicKey, () => navigator.credentials.")
+	if calls == 0 || calls != wrapped {
+		t.Fatalf("%d ceremony calls, %d wrapped in withCeremony", calls, wrapped)
 	}
 }

@@ -186,6 +186,11 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <div id="totpField" hidden><label>{{.Text.T "js.account.passkey.code"}}<input name="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="status"></label></div>
 <button type="submit">{{.Text.T "js.account.passkey.button"}}</button>
 </form>
+<div id="otherBrowser" hidden>
+<p class="sub">{{.Text.T "js.passkeys.otherBrowser"}}</p>
+<button type="button" id="copyLink">{{.Text.T "js.passkeys.copyLink"}}</button>
+<p id="copied" class="sub" role="status"></p>
+</div>
 <p id="done" class="sub" hidden><a href="/passkeys">{{.Text.T "js.account.passkey.signIn"}}</a></p>
 {{else}}<form id="form">
 <p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
@@ -199,9 +204,14 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 </html>`)))
 
 const accountPagesJS = `// posts the token of the email link to the confirm endpoint of its collection
+import { classifyCeremonyError } from "/api/passkeys-client.js";
+
 let MESSAGES = {};
 try { MESSAGES = JSON.parse(document.getElementById("i18n").textContent); } catch (e) { /* English keys show */ }
-const t = (key) => (Object.prototype.hasOwnProperty.call(MESSAGES, key) ? MESSAGES[key] : key);
+const t = (key, args) => {
+  const msg = Object.prototype.hasOwnProperty.call(MESSAGES, key) ? MESSAGES[key] : key;
+  return msg.replace(/\{(\w+)\}/g, (m, k) => (args && k in args ? args[k] : m));
+};
 
 const root = document.getElementById("app");
 const form = root.querySelector("#form");
@@ -280,6 +290,30 @@ async function beginReset(base, field) {
   return body;
 }
 
+// tells the person this browser cannot make the passkey and offers the link for another one
+function showOtherBrowser(domain) {
+  show(t("js.passkeys.unsupportedDomain", { domain }), false);
+  const box = document.getElementById("otherBrowser");
+  if (!box) return;
+  box.hidden = false;
+  const copy = document.getElementById("copyLink");
+  if (!navigator.clipboard || !navigator.clipboard.writeText) {
+    copy.hidden = true;
+    return;
+  }
+  if (!copy.dataset.bound) {
+    copy.dataset.bound = "1";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        document.getElementById("copied").textContent = t("js.passkeys.linkCopied");
+      } catch (e) {
+        document.getElementById("copied").textContent = "";
+      }
+    });
+  }
+}
+
 // registers a new passkey with the emailed token (begin, the browser, finish)
 async function passkeyReset() {
   if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) {
@@ -294,10 +328,18 @@ async function passkeyReset() {
       if (!begun) return;
     }
     let cred;
+    // a fresh copy each time: decodeOptions changes what it is given
+    const publicKey = decodeOptions(structuredClone(begun.options || begun.publicKey || begun));
     try {
-      // a fresh copy each time: decodeOptions changes what it is given
-      cred = await navigator.credentials.create({ publicKey: decodeOptions(structuredClone(begun.options || begun.publicKey || begun)) });
+      cred = await navigator.credentials.create({ publicKey });
     } catch (e) {
+      const c = classifyCeremonyError(e, publicKey);
+      if (c.kind === "unsupported-domain") {
+        // this browser cannot use the passkey domain: the same link opens in another one
+        // (the begin is kept: it is not spent by a refusal that happens before any prompt)
+        showOtherBrowser(c.domain);
+        return;
+      }
       return show(t("js.account.passkey.cancelled"), false);
     }
     const fres = await fetch(base + "finish", {

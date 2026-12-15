@@ -2026,7 +2026,7 @@
       "file": "oidc/assets.go",
       "func": "",
       "kind": "filelen",
-      "value": 689
+      "value": 687
     },
     {
       "file": "oidc/claims.go",

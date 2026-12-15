@@ -3,7 +3,7 @@
 // Both need a fresh passkey assertion; the page asks for it when the server
 // says so. The code is shown here once and kept nowhere.
 import { session, el, api, when, createCaptcha, initSignIn, t } from "/orgs/assets/auth.js";
-import { PasskeysClient } from "/api/passkeys-client.js";
+import { PasskeysClient, ceremonyKind, ceremonyDomain } from "/api/passkeys-client.js";
 
 const root = document.getElementById("app");
 const slug = root.dataset.slug;
@@ -48,6 +48,10 @@ async function stepped(run) {
     const client = new PasskeysClient({ baseUrl: window.location.origin, collection, authToken: session.get(), onToken: (tok) => session.set(tok) });
     await client.stepUp();
   } catch (err) {
+    if (ceremonyKind(err) === "unsupported-domain") {
+      // this browser cannot use the passkey domain: say so, with the way out
+      return { ok: false, status: 0, body: { message: t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }) + " " + t("js.passkeys.otherBrowser") } };
+    }
     return { ok: false, status: 0, body: { message: t("js.recovery.stepUpFailed") } };
   }
   r = await run();

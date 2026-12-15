@@ -6,7 +6,7 @@
 // the vault key lives in memory only while the vault is unlocked.
 import { session, el, api, t, createCaptcha, initSignIn, when } from "/orgs/assets/auth.js";
 import * as vc from "/orgs/assets/vaultcrypto.js";
-import { PasskeysClient, helpers } from "/api/passkeys-client.js";
+import { PasskeysClient, helpers, ceremonyKind, ceremonyDomain } from "/api/passkeys-client.js";
 
 const root = document.getElementById("app");
 const collection = root.dataset.collection;
@@ -109,7 +109,8 @@ async function authed(run) {
   try {
     await passkeyClient().stepUp();
   } catch (e) {
-    say(t("js.vault.stepUpFailed"));
+    if (ceremonyKind(e) === "unsupported-domain") say(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.otherBrowser"));
+    else say(t("js.vault.stepUpFailed"));
     return r;
   }
   return run(session.get());
@@ -138,6 +139,7 @@ async function detectPrf() {
 function prfProblem(e) {
   if (e && e.code === "noprf") say(t("js.vault.prfNoSupport"));
   else if (e && e.code === "foreign") say(t("js.vault.prfForeign"));
+  else if (ceremonyKind(e) === "unsupported-domain") say(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.otherBrowser"));
   else if (e && e.name === "NotAllowedError") say(t("js.vault.prfDeclined"));
   else say(t("js.vault.prfFailed", { error: (e && e.message) || "" }));
 }
@@ -226,7 +228,7 @@ async function registerPrfPasskey() {
   if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;
   publicKey = helpers.decodePublicKeyOptions(publicKey);
   publicKey.extensions = Object.assign({}, publicKey.extensions, { prf: {} });
-  const cred = await navigator.credentials.create({ publicKey });
+  const cred = await helpers.withCeremony(publicKey, () => navigator.credentials.create({ publicKey }));
   const att = helpers.encodeAttestation(cred);
   // the server needs only prf.enabled; a PRF output is key material and never
   // leaves the page (none is asked for here, this guards a later "eval")
