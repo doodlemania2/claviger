@@ -108,6 +108,13 @@ func (form *RecordUpsert) saveUnlessStale() error {
 				"The account was changed while you were editing it. Reload it and try again.", nil)
 		}
 
+		// a retried attempt starts from what the previous one left in memory:
+		// the flag the model hook cleared. Put the stored value back so every
+		// attempt lets the hook clear it and write the account's proof row.
+		if c := form.record.Collection().SMSOTP; form.phoneChangeGranted && c.VerifiedField != "" {
+			form.record.Set(c.VerifiedField, form.record.Original().GetBool(c.VerifiedField))
+		}
+
 		return txApp.Save(form.record)
 	})
 }

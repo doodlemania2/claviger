@@ -333,18 +333,15 @@ func clearSMSOTPVerifiedOnChange(app App, record *Record, c SMSOTPConfig) (empti
 
 	emptied = record.GetString(c.PhoneField) == ""
 
-	// the proof of a number that was proved is written whenever it is replaced,
-	// before the early return below: a retried transaction runs this again with
-	// the flag already cleared in memory and its first proof row rolled back
-	if original.GetBool(c.VerifiedField) && !emptied {
-		_ = RecordSMSNumberProof(app, record)
-	}
-
 	if original.GetBool(c.VerifiedField) != record.GetBool(c.VerifiedField) {
 		return emptied
 	}
 
 	record.Set(c.VerifiedField, false)
+
+	if original.GetBool(c.VerifiedField) && !emptied {
+		_ = RecordSMSNumberProof(app, record)
+	}
 
 	return emptied
 }
