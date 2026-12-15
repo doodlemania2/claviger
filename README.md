@@ -258,6 +258,10 @@ token key, so they revoke nothing. A key whose owner collection is recorded by n
 not authenticate. A daily job also removes the key rows of owners deleted before this rule existed;
 those keys could never authenticate.
 
+Never run `claviger superuser upsert` or `claviger superuser update` against a service superuser that
+owns keys: saving a password, even the same one, produces a new hash, rotates the token key and revokes
+every key of that account. Rotating the password of such an account means minting its keys again.
+
 So that a password change of a person does not take a backend down:
 
 - Mint the backend's keys on a dedicated service superuser that nobody signs in as, one per backend.
