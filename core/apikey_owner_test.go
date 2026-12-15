@@ -79,15 +79,18 @@ func TestAPIKeysAreRevokedWhenTheTokenKeyChanges(t *testing.T) {
 		id         string
 		change     func(r *core.Record)
 		revoked    bool
+		verified   bool // start from a verified account (the fixture user is unverified)
 	}{
-		{"password", "users", ownerTestUserId, func(r *core.Record) { r.SetPassword("0987654321") }, true},
-		{"email", "users", ownerTestUserId, func(r *core.Record) { r.SetEmail("moved@example.com") }, true},
-		{"explicit refresh", "users", ownerTestUserId, func(r *core.Record) { r.RefreshTokenKey() }, true},
-		{"superuser password", "_superusers", ownerTestSuperuserId, func(r *core.Record) { r.SetPassword("0987654321") }, true},
-		{"unverify", "users", ownerTestUserId, func(r *core.Record) { r.SetVerified(false) }, false},
+		{"password", "users", ownerTestUserId, func(r *core.Record) { r.SetPassword("0987654321") }, true, false},
+		{"email", "users", ownerTestUserId, func(r *core.Record) { r.SetEmail("moved@example.com") }, true, false},
+		{"explicit refresh", "users", ownerTestUserId, func(r *core.Record) { r.RefreshTokenKey() }, true, false},
+		{"superuser password", "_superusers", ownerTestSuperuserId, func(r *core.Record) { r.SetPassword("0987654321") }, true, false},
+		// the fixture user is unverified, so this case starts from a verified one: unverifying
+		// really changes the field and leaves the token key, and so the keys, alone
+		{"unverify", "users", ownerTestUserId, func(r *core.Record) { r.SetVerified(false) }, false, true},
 		// the fixture account has OAuth2 links: verifying an unverified account drops them and rotates the key
-		{"verify with OAuth2 links", "users", ownerTestUserId, func(r *core.Record) { r.SetVerified(true) }, true},
-		{"unrelated field", "users", ownerTestUserId, func(r *core.Record) { r.Set("name", "renamed") }, false},
+		{"verify with OAuth2 links", "users", ownerTestUserId, func(r *core.Record) { r.SetVerified(true) }, true, false},
+		{"unrelated field", "users", ownerTestUserId, func(r *core.Record) { r.Set("name", "renamed") }, false, false},
 	}
 
 	for _, c := range changes {
@@ -102,6 +105,16 @@ func TestAPIKeysAreRevokedWhenTheTokenKeyChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := otherUser(t, app)
+
+			if c.verified {
+				owner.SetVerified(true)
+				if err := app.Save(owner); err != nil {
+					t.Fatal(err)
+				}
+				if owner, err = app.FindRecordById(c.collection, c.id); err != nil || !owner.Verified() {
+					t.Fatalf("the owner must start verified: %v", err)
+				}
+			}
 
 			key, row := mintOwnerKey(t, app, owner, core.APIKeyScopeAll)
 			_, otherRow := mintOwnerKey(t, app, other, core.APIKeyScopeAll)
