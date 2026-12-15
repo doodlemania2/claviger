@@ -86,6 +86,13 @@ func (app *BaseApp) registerBanHooks() {
 				return nil
 			}
 
+			// revoke the keys here, not only through the owner hook of the rotation
+			// save: a failed rotation must not leave keys that work again when the
+			// ban expires or is lifted
+			if err := RevokeAPIKeysByRecord(e.App.WithContext(e.App.Context()), target); err != nil {
+				e.App.Logger().Error("Failed to revoke the API keys of a banned account", "error", err, "recordId", recordId)
+			}
+
 			target.RefreshTokenKey()
 			if err := e.App.WithContext(e.App.Context()).SaveNoValidate(target); err != nil {
 				e.App.Logger().Error("Failed to rotate the token key of a banned account", "error", err, "recordId", recordId)

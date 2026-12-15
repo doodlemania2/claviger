@@ -1,6 +1,7 @@
 package apis_test
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
@@ -126,6 +127,43 @@ func TestBanRevokesTheKeysOfTheAccountForGood(t *testing.T) {
 	}
 	if !env.keyRevoked(key) {
 		t.Error("lifting the ban restored the key")
+	}
+	if s := env.keyStatus(keyToken); s != http.StatusUnauthorized {
+		t.Errorf("the key works again after the unban: %d", s)
+	}
+}
+
+// the keys of a banned account are revoked even when the token key rotation fails,
+// so they do not work again once the ban expires or is lifted
+func TestBanRevokesTheKeysEvenWhenTheRotationFails(t *testing.T) {
+	t.Parallel()
+	env := newSessionEnv(t)
+
+	keyToken, key := env.mint("users", sessUserId, "*")
+	_, otherKey := env.mint("clients", env.firstId("clients"), "*")
+	su := env.mustLogin("_superusers", "test@example.com", "1234567890")
+
+	env.app.OnRecordUpdate("users").BindFunc(func(e *core.RecordEvent) error {
+		return errors.New("forced rotation failure")
+	})
+
+	status, body := env.do("POST", "/api/bans", `{"collection":"users","record":"`+sessUserId+`"}`, su)
+	if status != http.StatusOK {
+		t.Fatalf("ban: %d %s", status, body)
+	}
+	if !env.keyRevoked(key) {
+		t.Fatal("a failed rotation left the key of the banned account alive")
+	}
+	if env.keyRevoked(otherKey) {
+		t.Error("the key of another account was revoked")
+	}
+
+	bans, err := env.app.FindAllRecords(core.CollectionNameBans)
+	if err != nil || len(bans) != 1 {
+		t.Fatalf("expected one ban: %v %d", err, len(bans))
+	}
+	if s := env.status("DELETE", "/api/bans/"+bans[0].Id, "", su); s != http.StatusNoContent {
+		t.Fatalf("unban: %d", s)
 	}
 	if s := env.keyStatus(keyToken); s != http.StatusUnauthorized {
 		t.Errorf("the key works again after the unban: %d", s)
