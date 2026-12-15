@@ -162,6 +162,55 @@ verified flag then goes false. Until a prove-the-new-number flow exists, changin
 This closes the "prove your own number, then swap it for the victim's" bypass of the account takeover below: the
 proof row of an account (see below) only means something because the number it proved cannot be swapped by the owner.
 
+## Changing a number from your backend
+
+A person who loses their phone number has to be able to move their account to a new one, and the owner cannot do it
+themselves (the number is read-only for them, see above). For a backend that knows who the person is (for example after
+a support check), an API key can do exactly this and nothing else: the scope `phone:<auth collection>`.
+
+- It is the narrowest of the key scopes, next to `provision:` and `manage:`. `*` does not grant it, and it grants none of
+  the others. Create the key for an account that is allowed to update the records (the collection's `updateRule` still
+  runs as the key's owner); the owner needs no manage access.
+- The collection must have `smsOtp` enabled with a `phoneField`. Without them the scope opens nothing.
+
+The one request it allows:
+
+```
+PATCH /api/collections/<collection>/records/<id>
+Authorization: clv_<prefix>_<secret>
+Content-Type: application/json
+
+{"phone": "+12125550199"}
+```
+
+The body holds the collection's phone field and nothing else, as a non-empty JSON string. Any other field (email,
+password, the verified flag, the token key), an empty value, a create, a delete, a multipart body or another collection
+is `403`. The number must be written the way sign-in reads it: strict E.164 in one of the collection's
+`allowedRegions`, else the answer is `400` (`validation_invalid_phone`) and nothing changes. A number that another
+account already uses answers `400` with `validation_not_unique`, as an update by a superuser does.
+
+What happens when it succeeds:
+
+1. The account has the new number, and the old number finds nobody.
+2. The verified flag goes false. The new number is not trusted until a code sent to it proves it.
+3. The account's token key is rotated, so every token it holds (including the ones of a person who just lost their
+   phone) stops working. Passwords, email and OAuth2 links are untouched.
+4. The update is audited like any other write, and the entry's `meta.apiKeyId` names the key.
+
+Recovery flow: the backend changes the number, then tells the person to sign in with a code on the new number. That
+sign-in is a normal one for the same account (the account keeps its password and email), sets the verified flag again
+and issues the new session.
+
+Claviger does not accept the backend's word that the new number is proved, and the key cannot write the verified flag.
+A backend (or a stolen key) that could mark a number as proved could point an account at a number it controls and sign
+in as the person without any code. With the scope the worst a stolen key can do is move accounts to numbers that then
+need a code from someone who holds that number, and every such change ends the account's sessions and shows in the
+audit log.
+
+A caveat for accounts whose number was never proved (the flag is false): the first code on the new number is the first
+proof of the account, and the pre-hijacking rules below apply to it as to any account. An account marked verified by an
+operator keeps its standing: the change records its proof, so the first code on the new number is a normal sign-in.
+
 ## Account pre-hijacking
 
 The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
