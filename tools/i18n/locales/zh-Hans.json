@@ -350,7 +350,7 @@
   "js.passkeys.unsupported": "此浏览器不支持 WebAuthn / 通行密钥。",
   "js.passkeys.unsupportedDomain": "此浏览器暂时无法为 {domain} 使用通行密钥。请使用 Chrome、Edge 或 Safari，或改用其他方式登录。",
   "js.passkeys.otherBrowser": "请在 Chrome、Edge 或 Safari 中打开此链接来创建通行密钥。",
-  "js.passkeys.otherBrowserSignIn": "请在 Chrome、Edge 或 Safari 中打开此页面来使用通行密钥。 使用密码或邮件验证码登录在此浏览器中仍然可用。",
+  "js.passkeys.otherBrowserSignIn": "请在 Chrome、Edge 或 Safari 中打开此页面来使用通行密钥。使用密码或邮件验证码登录在此浏览器中仍然可用。",
   "js.passkeys.signInKeepsWorking": "使用密码或邮件验证码登录在此浏览器中仍然可用。",
   "js.passkeys.unsupportedDomainHint": "如果在 Chrome、Edge 或 Safari 中仍然出现这种情况，网站所有者需要检查通行密钥域名的设置。",
   "js.passkeys.copyLink": "复制链接",
