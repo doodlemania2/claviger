@@ -362,3 +362,124 @@ func TestWebAuthnRPIDTwoCollectionsKeepTheirOwnPasskeys(t *testing.T) {
 		t.Fatalf("both credentials stay listed, got %d", len(items))
 	}
 }
+
+// The credential row's stamp alone, not the RP ID hash, refuses a passkey that
+// belongs to another RP ID: here the authenticator really is bound to this
+// collection's RP ID (its assertion would verify), but the row is stamped as
+// another property's, so the usable-scope rule must keep it out.
+func TestWebAuthnRPIDStampAloneRefusesAnOtherwiseValidAssertion(t *testing.T) {
+	t.Parallel()
+
+	env := newCeremonyEnv(t)
+	setCollectionRPID(t, env, propertyRPID)
+	auth := newSoftAuthenticator(t, propertyRPID)
+	registerPasskey(t, env, auth, "phone")
+
+	row := credentialRowByAuth(t, env, auth)
+	row.Set("rpId", otherRPID)
+	if err := env.app.SaveNoValidate(row); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body := loginWithPasskey(t, env, auth); status == http.StatusOK {
+		t.Fatalf("a credential stamped for another RP ID signed in: %v", body)
+	}
+
+	if status, body := env.do(http.MethodPost, stepUpBeginURL, map[string]any{}, ceremonyUserToken); status != http.StatusBadRequest {
+		t.Fatalf("step-up begin with only a credential stamped for another RP ID: %d (%v)", status, body)
+	}
+
+	// control: with the stamp restored the very same assertion signs in
+	row.Set("rpId", propertyRPID)
+	if err := env.app.SaveNoValidate(row); err != nil {
+		t.Fatal(err)
+	}
+
+	if status, body := loginWithPasskey(t, env, auth); status != http.StatusOK {
+		t.Fatalf("control: the credential must sign in once the stamp matches: %d (%v)", status, body)
+	}
+}
+
+// Two collections of one process, each with its own RP ID: each person signs in
+// with their own passkey and with neither of the other collection's.
+func TestWebAuthnRPIDTwoCollectionsAtOnce(t *testing.T) {
+	t.Parallel()
+
+	const (
+		membersPassword = "members-pass-12345"
+		membersEmail    = "member@example.com"
+	)
+
+	env := newCeremonyEnv(t)
+	setCollectionRPID(t, env, propertyRPID)
+
+	members := core.NewAuthCollection("members")
+	members.WebAuthn.Enabled = true
+	members.WebAuthn.RPID = otherRPID
+	if err := env.app.Save(members); err != nil {
+		t.Fatal(err)
+	}
+
+	member := core.NewRecord(members)
+	member.SetEmail(membersEmail)
+	member.SetPassword(membersPassword)
+	member.SetVerified(true)
+	if err := env.app.Save(member); err != nil {
+		t.Fatal(err)
+	}
+	memberToken, err := member.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	usersAuth := newSoftAuthenticator(t, propertyRPID)
+	membersAuth := newSoftAuthenticator(t, otherRPID)
+	registerPasskey(t, env, usersAuth, "users phone")
+
+	membersBase := "/api/collections/members/auth-with-webauthn/"
+	status, begin := env.do(http.MethodPost, membersBase+"register-begin", map[string]any{"password": membersPassword}, memberToken)
+	if status != http.StatusOK {
+		t.Fatalf("members register-begin: %d (%v)", status, begin)
+	}
+	if got := nested(t, begin, "options", "publicKey", "rp", "id"); got != otherRPID {
+		t.Fatalf("members rp.id = %v, want %s", got, otherRPID)
+	}
+	payload := membersAuth.attestation(t, challengeFrom(t, begin), ceremonyAppURL)
+	payload["sessionToken"] = sessionTokenFrom(t, begin)
+	payload["name"] = "members phone"
+	if status, body := env.do(http.MethodPost, membersBase+"register-finish", payload, memberToken); status != http.StatusCreated {
+		t.Fatalf("members register-finish: %d (%v)", status, body)
+	}
+
+	membersLogin := func(auth *softAuthenticator) int {
+		t.Helper()
+
+		status, lb := env.do(http.MethodPost, membersBase+"login-begin", map[string]any{"identity": membersEmail}, "")
+		if status != http.StatusOK {
+			t.Fatalf("members login-begin: %d (%v)", status, lb)
+		}
+		if got := nested(t, lb, "options", "publicKey", "rpId"); got != otherRPID {
+			t.Fatalf("members login rpId = %v, want %s", got, otherRPID)
+		}
+		p := auth.assertion(t, challengeFrom(t, lb), ceremonyAppURL, member.Id)
+		p["sessionToken"] = sessionTokenFrom(t, lb)
+		p["identity"] = membersEmail
+		status, _ = env.do(http.MethodPost, membersBase+"login-finish", p, "")
+
+		return status
+	}
+
+	if status, body := loginWithPasskey(t, env, usersAuth); status != http.StatusOK {
+		t.Fatalf("users sign-in with its own passkey: %d (%v)", status, body)
+	}
+	if status := membersLogin(membersAuth); status != http.StatusOK {
+		t.Fatalf("members sign-in with its own passkey: %d", status)
+	}
+
+	if status, _ := loginWithPasskey(t, env, membersAuth); status == http.StatusOK {
+		t.Fatal("users signed in with the members passkey")
+	}
+	if status := membersLogin(usersAuth); status == http.StatusOK {
+		t.Fatal("members signed in with the users passkey")
+	}
+}
