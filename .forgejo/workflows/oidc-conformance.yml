@@ -15,6 +15,10 @@ permissions:
 
 jobs:
   bootstrap:
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     # workflow_dispatch only, so always trusted.
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 15
