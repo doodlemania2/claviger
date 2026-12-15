@@ -85,8 +85,11 @@ So when `webauthn.rpId` changes (set, changed or cleared):
   does this: it registers a credential for the collection's current RP ID, and
   as before it removes **every** credential of the account, whatever RP ID it
   has. Setting an RP ID on a collection of existing users is therefore a
-  migration: announce it, and have users register the new passkey first (while
-  signed in, with the usual proof) or use the reset.
+  migration: announce it. Registering the new passkey first, while signed in,
+  only works for people who can still pass the usual proof: a password, or a
+  passkey that is still usable. A person who has **no password** and only
+  orphaned passkeys cannot do that (registering needs a proof that cannot
+  succeed), so for them only the email reset works.
 - The count that decides whether a sensitive action needs a fresh passkey
   (API key creation) counts usable passkeys only, so a user with only orphaned
   passkeys is not locked out of it.
@@ -139,6 +142,21 @@ different RP ID means a different credential, even for the same person.
   (`webauthn_rp_related_origin`).
 
 ### Known limits
+
+- **Pinning an RP ID equal to the instance default does not protect passkeys
+  made before the pin.** A credential with no stored RP ID (created before this
+  feature, or on a collection without its own `rpId`) is read as "the instance
+  default **as it is now**", not as the value it had when it was made. Setting
+  a collection's `rpId` to the current instance default stamps only the
+  credentials registered afterwards. If `WEBAUTHN_RP_ID` or the host of the app
+  URL changes later, the unstamped credentials silently follow the new default:
+  under a collection pinned to the old value they are judged orphaned although
+  their passkeys still belong to it, and under a collection pinned to the new
+  value they are judged usable although the authenticator holds them for the old
+  RP ID (sign-in then fails the RP ID hash check). Nothing in the server stamps
+  them. Before changing the instance default, stamp the old rows yourself (set
+  `rpId` on every `_webauthnCredentials` row that is empty) or leave the default
+  alone.
 
 - The pastoral vault's local passkey unlock (PRF) does not pass an RP ID yet, so
   it does not work on a collection that sets its own `rpId`. No such collection
