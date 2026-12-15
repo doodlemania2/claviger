@@ -100,3 +100,64 @@ func TestAPIKeysDieWithTheirOwnerThroughTheDeleteRoute(t *testing.T) {
 		t.Errorf("expected 401, got %d", s)
 	}
 }
+
+// banning an account revokes its keys, and lifting the ban does not bring them back
+func TestBanRevokesTheKeysOfTheAccountForGood(t *testing.T) {
+	t.Parallel()
+	env := newSessionEnv(t)
+
+	keyToken, key := env.mint("users", sessUserId, "*")
+	su := env.mustLogin("_superusers", "test@example.com", "1234567890")
+
+	status, body := env.do("POST", "/api/bans", `{"collection":"users","record":"`+sessUserId+`"}`, su)
+	if status != http.StatusOK {
+		t.Fatalf("ban: %d %s", status, body)
+	}
+	if !env.keyRevoked(key) {
+		t.Fatal("a ban left the key alive")
+	}
+
+	bans, err := env.app.FindAllRecords(core.CollectionNameBans)
+	if err != nil || len(bans) != 1 {
+		t.Fatalf("expected one ban: %v %d", err, len(bans))
+	}
+	if s := env.status("DELETE", "/api/bans/"+bans[0].Id, "", su); s != http.StatusNoContent {
+		t.Fatalf("unban: %d", s)
+	}
+	if !env.keyRevoked(key) {
+		t.Error("lifting the ban restored the key")
+	}
+	if s := env.keyStatus(keyToken); s != http.StatusUnauthorized {
+		t.Errorf("the key works again after the unban: %d", s)
+	}
+}
+
+// the emailed passkey-reset link rotates the token key, which ends the keys
+func TestPasskeyResetConfirmRevokesTheKeysOfTheAccount(t *testing.T) {
+	t.Parallel()
+
+	env := newCeremonyEnv(t)
+	makePasskeyOnly(t, env)
+
+	users, _ := env.app.FindCollectionByNameOrId("users")
+	keys, _ := env.app.FindCollectionByNameOrId(core.CollectionNameAPIKeys)
+	row := core.NewRecord(keys)
+	row.Set("collectionRef", users.Id)
+	row.Set("recordRef", ceremonyUserID)
+	row.Set("name", "owned")
+	row.Set("prefix", "resetpfx")
+	row.Set("secretHash", "x")
+	row.Set("scopes", []string{core.APIKeyScopeAll})
+	if err := env.app.Save(row); err != nil {
+		t.Fatal(err)
+	}
+
+	phone := newSoftAuthenticator(t, ceremonyRPID)
+	if status, body := resetFinish(t, env, requestResetToken(t, env), phone, "phone"); status != http.StatusCreated {
+		t.Fatalf("reset: %d %v", status, body)
+	}
+
+	if !mustFind(t, env.app, core.CollectionNameAPIKeys, row.Id).GetBool("revoked") {
+		t.Error("a confirmed passkey reset left the key alive")
+	}
+}
