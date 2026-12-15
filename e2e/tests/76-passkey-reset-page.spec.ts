@@ -53,7 +53,7 @@ test("Passkey reset: the emailed link opens the hosted page and registers a pass
     });
     expect(res.status).toBe(204);
 
-    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(USER.email)));
+    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(USER.email)) && /confirm-passkey-reset\//.test(m.text));
     expect(mail.text).not.toContain("/_/#/");
     const path = mail.text.match(/\/auth\/confirm-passkey-reset\/[A-Za-z0-9._-]+/)?.[0] ?? "";
     expect(path).not.toBe("");
@@ -145,7 +145,7 @@ test("Passkey reset: a cancelled prompt does not spend the authenticator code, a
         body: JSON.stringify({ email: user.email }),
     });
     expect(res.status).toBe(204);
-    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(user.email)));
+    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(user.email)) && /confirm-passkey-reset\//.test(m.text));
     const path = mail.text.match(/\/auth\/confirm-passkey-reset\/[A-Za-z0-9._-]+/)?.[0] ?? "";
     expect(path).not.toBe("");
 

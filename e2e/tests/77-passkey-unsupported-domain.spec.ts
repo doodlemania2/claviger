@@ -140,7 +140,7 @@ test("Passkey reset page: a refused domain offers the link for another browser",
         body: JSON.stringify({ email: user.email }),
     });
     expect(res.status).toBe(204);
-    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(user.email)));
+    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(user.email)) && /confirm-passkey-reset\//.test(m.text));
     const path = mail.text.match(/\/auth\/confirm-passkey-reset\/[A-Za-z0-9._-]+/)?.[0] ?? "";
     expect(path).not.toBe("");
 
