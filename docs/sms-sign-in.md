@@ -169,9 +169,21 @@ themselves (the number is read-only for them, see above). For a backend that kno
 a support check), an API key can do exactly this and nothing else: the scope `phone:<auth collection>`.
 
 - It is the narrowest of the key scopes, next to `provision:` and `manage:`. `*` does not grant it, and it grants none of
-  the others. Create the key for an account that is allowed to update the records (the collection's `updateRule` still
-  runs as the key's owner); the owner needs no manage access.
+  the others. The collection's `updateRule` still runs as the key's owner; the owner needs no manage access.
+- The owner must be a superuser or an account of **another** collection (a service account). An account of the
+  collection itself cannot create such a key, and one that exists is refused at use, because it could move its own
+  locked number.
 - The collection must have `smsOtp` enabled with a `phoneField`. Without them the scope opens nothing.
+
+**Treat this key as a master key to the accounts it reaches.** Changing a number is equivalent to signing in as the
+account: point it at a number you hold, request a code, sign in. The only limits are the owner's `updateRule`, the key's
+expiry and the audit entry (`meta.apiKeyId`). So:
+
+- give it a dedicated service owner in a separate collection, or a superuser used for nothing else, and an `updateRule`
+  that reaches only the accounts the backend should manage;
+- set an expiry of one year at most, and rotate;
+- alert on audit entries for updates that carry `meta.apiKeyId`;
+- the person who held the old number, and the old email, is not notified by Claviger. Your backend should notify them.
 
 The one request it allows:
 
@@ -198,18 +210,19 @@ What happens when it succeeds:
 4. The update is audited like any other write, and the entry's `meta.apiKeyId` names the key.
 
 Recovery flow: the backend changes the number, then tells the person to sign in with a code on the new number. That
-sign-in is a normal one for the same account (the account keeps its password and email), sets the verified flag again
-and issues the new session.
+sign-in is for the same account, sets the verified flag again and issues the new session. An account that proved a
+number before keeps its password and email.
 
 Claviger does not accept the backend's word that the new number is proved, and the key cannot write the verified flag.
 A backend (or a stolen key) that could mark a number as proved could point an account at a number it controls and sign
-in as the person without any code. With the scope the worst a stolen key can do is move accounts to numbers that then
-need a code from someone who holds that number, and every such change ends the account's sessions and shows in the
-audit log.
+in as the person without any code. The code step does not make the key harmless (a holder of the key who also holds the
+new number can sign in, as above); it keeps the flag honest, so your own rules that require a verified number cannot
+be satisfied by a key alone, and it ends the account's old sessions.
 
-A caveat for accounts whose number was never proved (the flag is false): the first code on the new number is the first
-proof of the account, and the pre-hijacking rules below apply to it as to any account. An account marked verified by an
-operator keeps its standing: the change records its proof, so the first code on the new number is a normal sign-in.
+An account that never proved a number (the flag is false, for example one created by a `provision:` key with a number)
+is treated like any pre-created account: the first code on the new number proves it for the first time, and that sign-in
+removes its password and email and ends its sessions (see below). An account marked verified by an operator keeps its
+standing: the change records its proof, so the first code on the new number is a normal sign-in.
 
 ## Account pre-hijacking
 
