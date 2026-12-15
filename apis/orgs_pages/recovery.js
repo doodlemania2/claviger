@@ -73,7 +73,23 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
   } catch (err) {
     if (helpers.ceremonyKind(err) === "unsupported-domain") {
       // this browser cannot use the passkey domain: the person finishes in another one
-      return say(t("js.passkeys.unsupportedDomain", { domain: helpers.ceremonyDomain(err) }) + " " + t("js.passkeys.otherBrowser"));
+      // the code is already spent; the hosted passkey reset page takes the same reset token,
+      // so the link below is the way on in another browser (the token stays in this page only)
+      const box = root.querySelector("#otherBrowser");
+      const link = location.origin + "/auth/confirm-passkey-reset/" + encodeURIComponent(resetToken);
+      root.querySelector("#otherLink").value = link;
+      box.hidden = false;
+      const copy = root.querySelector("#copyLink");
+      copy.hidden = !(navigator.clipboard && navigator.clipboard.writeText);
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(link);
+          root.querySelector("#copied").textContent = t("js.passkeys.linkCopied");
+        } catch (e) {
+          root.querySelector("#copied").textContent = "";
+        }
+      };
+      return say(t("js.passkeys.unsupportedDomain", { domain: helpers.ceremonyDomain(err) }));
     }
     return say(t("js.recovery.enrollFailed"));
   }

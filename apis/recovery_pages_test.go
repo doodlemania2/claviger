@@ -137,3 +137,24 @@ func TestRecoveryPersonPageSignInLinkNamesTheCollection(t *testing.T) {
 		t.Error("the script does not point the sign-in link at the collection")
 	}
 }
+
+// A browser that refuses the passkey domain has already spent the one-time
+// code (the redeem succeeded). The page must hand over a link that still
+// works: the hosted passkey reset page takes the same reset token.
+func TestRecoveryPersonPageOffersLinkWhenDomainRefused(t *testing.T) {
+	t.Parallel()
+
+	env := newRecoveryEnv(t)
+
+	_, html := env.get("/recovery")
+	for _, want := range []string{`id="otherBrowser" hidden`, `id="otherLink"`, `id="copyLink"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("recovery page lacks %s", want)
+		}
+	}
+
+	_, js := env.get("/orgs/assets/recovery.js")
+	if !strings.Contains(js, `"/auth/confirm-passkey-reset/" + encodeURIComponent(resetToken)`) {
+		t.Error("the script does not build the hosted passkey reset link from the reset token")
+	}
+}

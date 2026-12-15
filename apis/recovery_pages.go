@@ -48,6 +48,12 @@ var recoveryPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone(
 <label for="totpCode">{{.Text.T "orgs.recovery.totpLabel"}}</label>
 <input id="totpCode" name="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="40">
 <button id="enrollBtn" type="button">{{.Text.T "orgs.recovery.createPasskey"}}</button>
+<div id="otherBrowser" hidden>
+<p class="muted">{{.Text.T "js.passkeys.otherBrowser"}}</p>
+<input id="otherLink" type="text" readonly spellcheck="false" aria-label="{{.Text.T "js.passkeys.copyLink"}}">
+<button type="button" id="copyLink" class="secondary">{{.Text.T "js.passkeys.copyLink"}}</button>
+<p id="copied" class="muted" role="status"></p>
+</div>
 </section>
 
 <section id="done" hidden>

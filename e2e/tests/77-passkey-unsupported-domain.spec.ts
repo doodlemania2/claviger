@@ -157,3 +157,31 @@ test("Passkey reset page: a refused domain offers the link for another browser",
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL(path, base).toString());
     await ctx.close();
 });
+
+test("Recovery page: a refused domain after the code is spent offers the hosted reset link", async ({ browser, problems }) => {
+    const { base } = state();
+    const ctx = await browser.newContext({ baseURL: base, permissions: ["clipboard-read", "clipboard-write"] });
+    const page = await ctx.newPage();
+    watch(page, problems);
+    await refuseCeremonies(page);
+    // the redeem and the begin are stubbed: no staff or org is needed to reach the refused ceremony
+    await page.route(/\/api\/recovery\/redeem$/, (route) => route.fulfill({ json: { token: "e30.e30.sig-1", collection: "users" } }));
+    await page.route(/\/confirm-passkey-reset\/begin$/, (route) =>
+        route.fulfill({ json: { sessionToken: "stub", options: { publicKey: { challenge: "AAAA", rp: { id: RP_ID, name: "x" }, user: { id: "AAAA", name: "a", displayName: "a" }, pubKeyCredParams: [{ type: "public-key", alg: -7 }] } } } }),
+    );
+
+    await page.goto("/recovery");
+    await page.locator("#code").fill("ABCD-EFGH");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.locator("#enrollBtn").click();
+
+    await expect(page.locator("#rstatus")).toContainText(`This browser cannot use passkeys for ${RP_ID} yet.`);
+    await expect(page.locator("#otherBrowser")).toBeVisible();
+    const link = new URL("/auth/confirm-passkey-reset/e30.e30.sig-1", base).toString();
+    await expect(page.locator("#otherLink")).toHaveValue(link);
+
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page.locator("#copied")).toHaveText("Link copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+    await ctx.close();
+});
