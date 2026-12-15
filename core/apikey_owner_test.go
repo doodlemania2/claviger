@@ -1,0 +1,233 @@
+package core_test
+
+import (
+	"testing"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tests"
+)
+
+// Fork-local (key hardening): a key dies with its owner's token key, and with
+// the owner; the manage, provision and phone scopes are for superusers only.
+
+const (
+	ownerTestUserId      = "4q1xlclmfloku33"
+	ownerTestSuperuserId = "sywbhecnh46rhm0"
+)
+
+func mintOwnerKey(t testing.TB, app core.App, owner *core.Record, scopes ...string) (string, *core.Record) {
+	t.Helper()
+
+	key, prefix, hash, err := core.GenerateAPIKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := app.FindCachedCollectionByNameOrId(core.CollectionNameAPIKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := core.NewRecord(keys)
+	row.Set("collectionRef", owner.Collection().Id)
+	row.Set("recordRef", owner.Id)
+	row.Set("name", "owned")
+	row.Set("prefix", prefix)
+	row.Set("secretHash", hash)
+	row.Set("scopes", scopes)
+	if err := app.Save(row); err != nil {
+		t.Fatal(err)
+	}
+
+	return key, row
+}
+
+// otherUser returns a users record that is not the owner under test.
+func otherUser(t testing.TB, app core.App) *core.Record {
+	t.Helper()
+
+	all, err := app.FindAllRecords("users", dbx.Not(dbx.HashExp{"id": ownerTestUserId}))
+	if err != nil || len(all) == 0 {
+		t.Fatalf("no other user fixture: %v", err)
+	}
+
+	return all[0]
+}
+
+func keyRevoked(t testing.TB, app core.App, row *core.Record) bool {
+	t.Helper()
+
+	fresh, err := app.FindRecordById(core.CollectionNameAPIKeys, row.Id)
+	if err != nil {
+		t.Fatalf("the key row must still exist: %v", err)
+	}
+
+	return fresh.GetBool("revoked")
+}
+
+func TestAPIKeysAreRevokedWhenTheTokenKeyChanges(t *testing.T) {
+	t.Parallel()
+
+	changes := []struct {
+		name       string
+		collection string
+		id         string
+		change     func(r *core.Record)
+		revoked    bool
+	}{
+		{"password", "users", ownerTestUserId, func(r *core.Record) { r.SetPassword("0987654321") }, true},
+		{"email", "users", ownerTestUserId, func(r *core.Record) { r.SetEmail("moved@example.com") }, true},
+		{"explicit refresh", "users", ownerTestUserId, func(r *core.Record) { r.RefreshTokenKey() }, true},
+		{"superuser password", "_superusers", ownerTestSuperuserId, func(r *core.Record) { r.SetPassword("0987654321") }, true},
+		{"unverify", "users", ownerTestUserId, func(r *core.Record) { r.SetVerified(false) }, false},
+		// the fixture account has OAuth2 links: verifying an unverified account drops them and rotates the key
+		{"verify with OAuth2 links", "users", ownerTestUserId, func(r *core.Record) { r.SetVerified(true) }, true},
+		{"unrelated field", "users", ownerTestUserId, func(r *core.Record) { r.Set("name", "renamed") }, false},
+	}
+
+	for _, c := range changes {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, _ := tests.NewTestApp()
+			defer app.Cleanup()
+
+			owner, err := app.FindRecordById(c.collection, c.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := otherUser(t, app)
+
+			key, row := mintOwnerKey(t, app, owner, core.APIKeyScopeAll)
+			_, otherRow := mintOwnerKey(t, app, other, core.APIKeyScopeAll)
+
+			c.change(owner)
+			if err := app.Save(owner); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := keyRevoked(t, app, row); got != c.revoked {
+				t.Errorf("revoked = %v, want %v", got, c.revoked)
+			}
+			if _, _, err := core.AuthenticateAPIKey(app, key); (err != nil) != c.revoked {
+				t.Errorf("authenticate error = %v, want failure %v", err, c.revoked)
+			}
+			if keyRevoked(t, app, otherRow) {
+				t.Error("the key of another account was revoked")
+			}
+		})
+	}
+}
+
+func TestAPIKeysAreDeletedWithTheirOwner(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	owner, _ := app.FindRecordById("users", ownerTestUserId)
+	other := otherUser(t, app)
+	_, row := mintOwnerKey(t, app, owner, core.APIKeyScopeAll)
+	_, row2 := mintOwnerKey(t, app, owner, core.APIKeyScopeRead)
+	_, otherRow := mintOwnerKey(t, app, other, core.APIKeyScopeAll)
+
+	if err := app.Delete(owner); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range []*core.Record{row, row2} {
+		if _, err := app.FindRecordById(core.CollectionNameAPIKeys, r.Id); err == nil {
+			t.Error("a key of a deleted owner survived")
+		}
+	}
+	if _, err := app.FindRecordById(core.CollectionNameAPIKeys, otherRow.Id); err != nil {
+		t.Errorf("the key of another account was deleted: %v", err)
+	}
+}
+
+func TestAPIKeyRevokeFailureFailsTheTokenKeyChange(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	owner, _ := app.FindRecordById("users", ownerTestUserId)
+	key, row := mintOwnerKey(t, app, owner, core.APIKeyScopeAll)
+	oldKey := owner.TokenKey()
+	oldEmail := owner.Email()
+
+	release := tests.BlockWrites(t, app, "block_key_revoke", core.CollectionNameAPIKeys, "UPDATE", "")
+
+	owner.SetPassword("0987654321")
+	owner.SetEmail("moved@example.com")
+	if err := app.Save(owner); err == nil {
+		t.Fatal("the save must fail when the keys cannot be revoked")
+	}
+
+	fresh, _ := app.FindRecordById("users", ownerTestUserId)
+	if fresh.TokenKey() != oldKey || fresh.Email() != oldEmail {
+		t.Error("a failed revoke left the account changed")
+	}
+	if keyRevoked(t, app, row) {
+		t.Error("the key was revoked although the save failed")
+	}
+	release()
+	if _, _, err := core.AuthenticateAPIKey(app, key); err != nil {
+		t.Errorf("the key must still work: %v", err)
+	}
+}
+
+func TestAPIKeyOrphansOfADeletedOwnerAreIgnored(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	owner, _ := app.FindRecordById("users", ownerTestUserId)
+	key, _ := mintOwnerKey(t, app, owner, core.APIKeyScopeAll)
+
+	// an orphan as the old code left them: the owner row goes, the key row stays
+	if _, err := app.DB().NewQuery("DELETE FROM {{users}} WHERE [[id]] = {:id}").Bind(dbx.Params{"id": owner.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := core.AuthenticateAPIKey(app, key); err == nil {
+		t.Error("a key of a deleted owner authenticates")
+	}
+}
+
+func TestDeleteOrphanAPIKeys(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	gone, _ := app.FindRecordById("users", ownerTestUserId)
+	kept := otherUser(t, app)
+	_, orphan := mintOwnerKey(t, app, gone, core.APIKeyScopeAll)
+	_, live := mintOwnerKey(t, app, kept, core.APIKeyScopeAll)
+
+	// a row whose owner collection is gone altogether
+	su, _ := app.FindRecordById("_superusers", ownerTestSuperuserId)
+	_, stray := mintOwnerKey(t, app, su, core.APIKeyScopeAll)
+	stray.Set("collectionRef", "no_such_collection")
+	if err := app.Save(stray); err != nil {
+		t.Fatal(err)
+	}
+
+	// the owner row goes without its hooks, as it did before they existed
+	if _, err := app.DB().NewQuery("DELETE FROM {{users}} WHERE [[id]] = {:id}").Bind(dbx.Params{"id": gone.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := app.DeleteOrphanAPIKeys(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, r := range []*core.Record{orphan, stray} {
+		if _, err := app.FindRecordById(core.CollectionNameAPIKeys, r.Id); err == nil {
+			t.Errorf("the orphan %s survived", r.Id)
+		}
+	}
+	if _, err := app.FindRecordById(core.CollectionNameAPIKeys, live.Id); err != nil {
+		t.Errorf("a live key was deleted: %v", err)
+	}
+}
