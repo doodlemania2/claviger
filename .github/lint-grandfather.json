@@ -40,7 +40,7 @@
       "file": "apis/apikeys.go",
       "func": "apiKeyCreate",
       "kind": "funlen",
-      "value": 112
+      "value": 111
     },
     {
       "file": "apis/consents.go",
@@ -172,13 +172,13 @@
       "file": "apis/record_auth_passkey_reset_confirm.go",
       "func": "recordConfirmPasskeyResetFinish",
       "kind": "cyclo",
-      "value": 18
+      "value": 16
     },
     {
       "file": "apis/record_auth_passkey_reset_confirm.go",
       "func": "recordConfirmPasskeyResetFinish",
       "kind": "funlen",
-      "value": 107
+      "value": 101
     },
     {
       "file": "apis/record_auth_sms_otp.go",
@@ -226,25 +226,13 @@
       "file": "apis/record_auth_with_webauthn.go",
       "func": "",
       "kind": "filelen",
-      "value": 1389
-    },
-    {
-      "file": "apis/record_auth_with_webauthn.go",
-      "func": "initWebAuthn",
-      "kind": "cyclo",
-      "value": 34
-    },
-    {
-      "file": "apis/record_auth_with_webauthn.go",
-      "func": "initWebAuthn",
-      "kind": "funlen",
-      "value": 143
+      "value": 1166
     },
     {
       "file": "apis/record_auth_with_webauthn.go",
       "func": "recordWebAuthnLoginBegin",
       "kind": "cyclo",
-      "value": 13
+      "value": 12
     },
     {
       "file": "apis/record_auth_with_webauthn.go",
@@ -268,13 +256,13 @@
       "file": "apis/record_auth_with_webauthn.go",
       "func": "recordWebAuthnRegisterFinish",
       "kind": "cyclo",
-      "value": 19
+      "value": 18
     },
     {
       "file": "apis/record_auth_with_webauthn.go",
       "func": "recordWebAuthnRegisterFinish",
       "kind": "funlen",
-      "value": 100
+      "value": 91
     },
     {
       "file": "apis/record_auth_with_webauthn_discoverable.go",

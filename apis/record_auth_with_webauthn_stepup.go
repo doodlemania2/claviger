@@ -188,12 +188,12 @@ func recordWebAuthnStepUpBegin(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many requests, please try again later.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
-	creds, err := loadUserCredentials(e.App, record)
+	creds, _, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load credentials.", err)
 	}
@@ -271,12 +271,12 @@ func recordWebAuthnStepUpFinish(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to verify the passkey.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
-	creds, err := loadUserCredentials(e.App, record)
+	creds, _, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load credentials.", err)
 	}

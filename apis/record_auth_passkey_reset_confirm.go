@@ -38,7 +38,7 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 		return firstApiError(err, e.BadRequestError("Invalid or expired passkey reset token.", err))
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
@@ -51,7 +51,7 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 		return err
 	}
 
-	existingCreds, err := loadUserCredentials(e.App, record)
+	existingCreds, _, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load existing credentials.", err)
 	}
@@ -110,12 +110,12 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		return e.BadRequestError("Session does not match the token owner.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
-	existingCreds, err := loadUserCredentials(e.App, record)
+	existingCreds, _, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load existing credentials.", err)
 	}
@@ -155,13 +155,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		}
 
 		// Store the new credential
-		wcRecord = core.NewWebAuthnCredential(txApp)
-		wcRecord.SetCollectionRef(collection.Id)
-		wcRecord.SetRecordRef(record.Id)
-		wcRecord.FromWebAuthnCredential(*cred)
-		if form.Name != "" {
-			wcRecord.SetName(form.Name)
-		}
+		wcRecord = newWebAuthnCredentialRow(txApp, collection, record, wa.Config.RPID, cred, form.Name)
 		if err := txApp.WithContext(auditCtx).Save(wcRecord); err != nil {
 			return err
 		}

@@ -99,10 +99,9 @@ func apiKeyCreate(e *core.RequestEvent) error {
 
 	// accounts with a passkey must prove presence recently, so a stolen or
 	// left-open session cannot mint a long-lived credential
-	n, err := e.App.CountRecords(core.CollectionNameWebAuthnCredentials, dbx.HashExp{
-		"collectionRef": e.Auth.Collection().Id,
-		"recordRef":     e.Auth.Id,
-	})
+	// (only passkeys usable under the collection's RP ID: one of another RP
+	// cannot give that proof)
+	n, err := countUsablePasskeys(e.App, e.Auth.Collection(), e.Auth)
 	if err != nil {
 		return e.InternalServerError("Failed to check the account passkeys.", err)
 	}

@@ -86,7 +86,7 @@ func recordWebAuthnLoginBeginDiscoverable(e *core.RequestEvent) error {
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextWebAuthn)
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
@@ -161,7 +161,7 @@ func recordWebAuthnLoginFinishDiscoverable(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to authenticate.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
@@ -188,7 +188,7 @@ func recordWebAuthnLoginFinishDiscoverable(e *core.RequestEvent) error {
 			return nil, errors.New("rate limited")
 		}
 
-		creds, err := loadUserCredentials(e.App, found)
+		creds, _, err := loadUserCredentialsFor(e.App, collection, found)
 		if err != nil {
 			return nil, err
 		}
