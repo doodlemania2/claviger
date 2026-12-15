@@ -217,6 +217,11 @@ func TestSelfServiceExportFallsBackToPasswordWithOnlyOrphanedPasskeys(t *testing
 	if code == http.StatusForbidden || strings.Contains(body, "passkey_step_up_required") {
 		t.Fatalf("an orphaned passkey must not demand a step-up, got %d %s", code, body)
 	}
+
+	// the password alone is enough: the export request is accepted
+	if code != http.StatusAccepted {
+		t.Fatalf("the password fallback must start the export, got %d %s", code, body)
+	}
 }
 
 func TestSuperuserExportForAnySubject(t *testing.T) {

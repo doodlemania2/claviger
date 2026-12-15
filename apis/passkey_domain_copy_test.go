@@ -24,6 +24,12 @@ func TestPasskeyDomainCopyInScripts(t *testing.T) {
 		files = append(files, m...)
 	}
 
+	// scripts inlined in Go sources: the account pages and the OIDC sign-in page
+	inline := map[string]bool{"account_pages.go": true, "../oidc/assets.go": true}
+	for f := range inline {
+		files = append(files, f)
+	}
+
 	if len(files) == 0 {
 		t.Fatal("no scripts found")
 	}
@@ -47,12 +53,13 @@ func TestPasskeyDomainCopyInScripts(t *testing.T) {
 			t.Errorf("%s shows the refused-domain message without the site-owner hint", f)
 		}
 
-		if strings.Contains(src, `"js.passkeys.otherBrowser"`) {
+		// the account pages template legitimately shows that text in its markup
+		if !inline[f] && strings.Contains(src, `"js.passkeys.otherBrowser"`) {
 			t.Errorf("%s uses the create-your-passkey text in a script", f)
 		}
 	}
 
-	if seen < 5 {
+	if seen < 7 {
 		t.Errorf("only %d scripts show the refused-domain message", seen)
 	}
 }
