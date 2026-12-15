@@ -127,6 +127,9 @@ func apiKeyCreate(e *core.RequestEvent) error {
 		validation.Field(&form.Scopes, validation.By(func(any) error {
 			var err error
 			scopes, err = core.ValidateAPIKeyScopes(e.App, form.Scopes)
+			if err == nil {
+				err = core.ValidateAPIKeyPhoneScopes(e.App, e.Auth, scopes)
+			}
 			return err
 		})),
 		validation.Field(&form.Expires, validation.By(func(any) error {

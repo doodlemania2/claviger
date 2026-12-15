@@ -390,3 +390,59 @@ func TestAPIKeyPhoneChangeKeepsTheProofOfAnOperatorVerifiedAccount(t *testing.T)
 		t.Errorf("the account was treated as pre-created: verified %v, email %q", after.GetBool("phoneVerified"), after.Email())
 	}
 }
+
+// A phone key is only for an owner that is not an account of the collection it
+// changes: anyone could otherwise mint one for their own account and move their
+// own locked number.
+func TestAPIKeyPhoneScopeOwnerMustBeOutsideTheCollection(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	// the rule reaches every account, the bidders themselves included
+	rule := "@request.auth.id != ''"
+	env.col.UpdateRule = &rule
+	if err := env.app.Save(env.col); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := env.verifiedBidder(phoneOldNumber)
+	other := env.addBidder("+12125550177")
+	bidderToken := env.tokenOf("bidders", rec.Id)
+
+	create := func(token string) int {
+		s, _ := env.do(http.MethodPost, "/api/apikeys", map[string]any{"name": "p", "scopes": []string{"phone:bidders"}}, token)
+		return s
+	}
+
+	// creation: an account of the collection is refused, the others are not
+	if s := create(bidderToken); s != http.StatusBadRequest {
+		t.Errorf("a bidder minting phone:bidders: expected 400, got %d", s)
+	}
+	if s := create(env.userToken()); s != http.StatusOK {
+		t.Errorf("a service account of another collection: expected 200, got %d", s)
+	}
+	if s := create(env.superToken()); s != http.StatusOK {
+		t.Errorf("a superuser: expected 200, got %d", s)
+	}
+
+	// use: a key that already exists with such an owner is refused, on the
+	// owner's own record and on another account of the collection
+	own := env.mintKey("bidders", rec.Id, "phone:bidders")
+	for _, id := range []string{rec.Id, other.Id} {
+		s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+id, map[string]any{"phone": phoneNewNumber}, own)
+		if s != http.StatusForbidden {
+			t.Errorf("bidder-owned key on %s: expected 403, got %d %v", id, s, b)
+		}
+	}
+	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber {
+		t.Error("the number was changed")
+	}
+
+	// the owners that are allowed work (a user needs an update rule that reaches the record)
+	for _, o := range []struct{ c, id string }{{"users", akUserId}, {"_superusers", akSuperuserId}} {
+		key := env.mintKey(o.c, o.id, "phone:bidders")
+		if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550166"}, key); s != http.StatusOK {
+			t.Errorf("%s owner: expected 200, got %d %v", o.c, s, b)
+		}
+		env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550177"}, key)
+	}
+}
