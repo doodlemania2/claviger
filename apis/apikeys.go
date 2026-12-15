@@ -227,12 +227,12 @@ func apiKeyRevoke(e *core.RequestEvent) error {
 }
 
 // validateKeyScopes checks the requested scopes, and that the creator may hold
-// the phone scopes among them (superusers only).
+// the restricted scopes (provision, manage, phone) among them (superusers only).
 func validateKeyScopes(e *core.RequestEvent, requested []string) ([]string, error) {
 	scopes, err := core.ValidateAPIKeyScopes(e.App, requested)
 	if err != nil {
 		return nil, err
 	}
 
-	return scopes, core.ValidateAPIKeyPhoneScopes(e.Auth, scopes)
+	return scopes, core.ValidateAPIKeyRestrictedScopes(e.Auth, scopes)
 }

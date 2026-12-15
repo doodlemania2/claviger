@@ -227,6 +227,11 @@ and removes the record's OAuth2 links, so the new address must be proven again. 
 allow those two writes. A collection whose auth rule requires `verified` will refuse accounts made
 this way, because a key cannot set it.
 
+**Only a superuser can own a key with one of the three scopes** (`provision:`, `manage:`, `phone:`).
+Creating one as any other account is refused with `400`, and a key row that exists for another owner
+loses those scopes whenever it is used (every request that needs them is `403`). Run the backend's keys
+from a dedicated service superuser, and give them an expiry of one year at most.
+
 ## Telemetry
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export logs, traces and metrics over OTLP/HTTP. Without

@@ -207,10 +207,10 @@ func keyPhoneData(collection *core.Collection, data map[string]any) bool {
 	return field != "" && len(data) == 1 && strings.TrimSpace(v) != ""
 }
 
-// keyOwnerMayChangePhone is the use-time half of core.APIKeyOwnerMayHoldPhone:
+// keyOwnerMayChangePhone is the second use-time check of core.APIKeyOwnerMayHoldRestrictedScopes (AuthenticateAPIKey already drops the scope):
 // a key made before the rule, or by hand, is refused too.
 func keyOwnerMayChangePhone(e *core.RequestEvent) bool {
-	return core.APIKeyOwnerMayHoldPhone(e.Auth)
+	return core.APIKeyOwnerMayHoldRestrictedScopes(e.Auth)
 }
 
 // bindKeyPhoneChange makes a number change made with a phone key safe: the
