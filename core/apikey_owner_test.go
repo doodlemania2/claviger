@@ -231,3 +231,28 @@ func TestDeleteOrphanAPIKeys(t *testing.T) {
 		t.Errorf("a live key was deleted: %v", err)
 	}
 }
+
+// the revoke and delete helpers match the collection id, so a row that holds
+// the collection name would outlive every revoke: it must not authenticate
+func TestAPIKeyWithACollectionNameRefDoesNotAuthenticate(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	owner, _ := app.FindRecordById("users", ownerTestUserId)
+	key, row := mintOwnerKey(t, app, owner, core.APIKeyScopeAll)
+
+	if _, _, err := core.AuthenticateAPIKey(app, key); err != nil {
+		t.Fatalf("the key with the collection id must work: %v", err)
+	}
+
+	row.Set("collectionRef", owner.Collection().Name)
+	if err := app.Save(row); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := core.AuthenticateAPIKey(app, key); err == nil {
+		t.Error("a key that names its owner collection by name authenticates")
+	}
+}

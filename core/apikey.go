@@ -359,7 +359,9 @@ func AuthenticateAPIKey(app App, token string) (*Record, *APIKeyInfo, error) {
 	}
 
 	ownerCollection, err := app.FindCachedCollectionByNameOrId(keyRecord.GetString("collectionRef"))
-	if err != nil || !ownerCollection.IsAuth() {
+	// the revoke and delete helpers match the collection id: a row that holds
+	// the name would outlive them
+	if err != nil || !ownerCollection.IsAuth() || ownerCollection.Id != keyRecord.GetString("collectionRef") {
 		return nil, nil, ErrInvalidAPIKey
 	}
 
