@@ -1,3 +1,14 @@
+// a lowercase hostname: dot separated labels, no scheme, port or path
+const rpIdPattern = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+export function rpIdProblem(value) {
+    const v = (value || "").trim();
+    if (!v) {
+        return "";
+    }
+    return rpIdPattern.test(v) ? "" : "Use a lowercase hostname such as example.com, without https://, a port or a path.";
+}
+
 export function webauthnAccordion(collection) {
     const uniqueId = "webauthn_" + app.utils.randomString();
 
@@ -98,6 +109,37 @@ export function webauthnAccordion(collection) {
                         null,
                         "Let users pick a saved passkey from the browser autofill without typing an email or username. New passkeys are created as discoverable credentials; passkeys registered before turning this on keep working with an email or username.",
                     ),
+                ),
+            ),
+            t.div(
+                { className: "col-sm-12", hidden: () => !data.config.enabled },
+                t.div(
+                    { className: "field" },
+                    t.label({ htmlFor: uniqueId + ".rpId", textContent: "RP ID (passkey domain)" }),
+                    t.input({
+                        type: "text",
+                        id: uniqueId + ".rpId",
+                        name: "webauthn.rpId",
+                        placeholder: "example.com",
+                        autocapitalize: "none",
+                        autocomplete: "off",
+                        spellcheck: false,
+                        value: () => data.config.rpId || "",
+                        oninput: (e) => {
+                            data.config.rpId = e.target.value.trim().toLowerCase();
+                        },
+                    }),
+                    () => {
+                        const problem = rpIdProblem(data.config.rpId);
+                        if (problem) {
+                            return t.div({ className: "help-block help-block-error", role: "alert", textContent: problem });
+                        }
+                        return t.div({
+                            className: "help-block",
+                            textContent:
+                                "Leave empty to use the instance default. A passkey is bound to this domain permanently. The domain must host /.well-known/webauthn listing this instance.",
+                        });
+                    },
                 ),
             ),
             t.div(
