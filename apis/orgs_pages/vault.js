@@ -109,7 +109,7 @@ async function authed(run) {
   try {
     await passkeyClient().stepUp();
   } catch (e) {
-    if (ceremonyKind(e) === "unsupported-domain") say(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.otherBrowser"));
+    if (ceremonyKind(e) === "unsupported-domain") say(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint") + " " + t("js.passkeys.otherBrowserSignIn"));
     else say(t("js.vault.stepUpFailed"));
     return r;
   }
@@ -139,7 +139,7 @@ async function detectPrf() {
 function prfProblem(e) {
   if (e && e.code === "noprf") say(t("js.vault.prfNoSupport"));
   else if (e && e.code === "foreign") say(t("js.vault.prfForeign"));
-  else if (ceremonyKind(e) === "unsupported-domain") say(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.otherBrowser"));
+  else if (ceremonyKind(e) === "unsupported-domain") say(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint") + " " + t("js.passkeys.otherBrowserSignIn"));
   else if (e && e.name === "NotAllowedError") say(t("js.vault.prfDeclined"));
   else say(t("js.vault.prfFailed", { error: (e && e.message) || "" }));
 }

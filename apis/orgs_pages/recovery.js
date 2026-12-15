@@ -89,7 +89,7 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
           root.querySelector("#copied").textContent = "";
         }
       };
-      return say(t("js.passkeys.unsupportedDomain", { domain: helpers.ceremonyDomain(err) }));
+      return say(t("js.passkeys.unsupportedDomain", { domain: helpers.ceremonyDomain(err) }) + " " + t("js.passkeys.unsupportedDomainHint"));
     }
     return say(t("js.recovery.enrollFailed"));
   }

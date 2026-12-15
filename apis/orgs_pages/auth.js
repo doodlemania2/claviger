@@ -254,7 +254,7 @@ export async function initSignIn({ root, collection, captcha, onToken, identity 
       if (err && err.status === 429) return fail(t("js.tooMany"));
       if (ceremonyKind(err) === "unsupported-domain") {
         // this browser cannot use the passkey domain: the other ways in stay in front of the person
-        fail(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }));
+        fail(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }) + " " + t("js.passkeys.unsupportedDomainHint"));
         const next = !pw.hidden && !pw.elements.password.closest("label").hidden ? pw.elements.password : (!otpBox.hidden ? root.querySelector("#otpSend") : null);
         if (next) next.focus();
         return;

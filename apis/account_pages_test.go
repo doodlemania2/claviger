@@ -251,3 +251,63 @@ func fixPasskeyResetSecret(t testing.TB, app core.App) {
 		t.Fatal(err)
 	}
 }
+
+// The refused-domain help says that password and email-code sign-in keep working
+// only when the collection offers one of them.
+func TestAccountPagePasskeyResetOtherWaysSentenceFollowsTheCollection(t *testing.T) {
+	t.Parallel()
+
+	// the catalog is also in the page (i18n block), so the paragraph itself is matched
+	const lead = `<p class="sub">Open this link in Chrome, Edge or Safari to create your passkey.`
+	const sentence = " Signing in with your password or an email code keeps working in this browser.</p>"
+
+	for name, c := range map[string]struct {
+		password, otp bool
+		want          bool
+	}{
+		"password":     {true, false, true},
+		"email code":   {false, true, true},
+		"passkey only": {false, false, false},
+	} {
+		app, _ := tests.NewTestApp()
+
+		col, err := app.FindCollectionByNameOrId("users")
+		if err != nil {
+			app.Cleanup()
+			t.Fatal(err)
+		}
+
+		col.MFA.Enabled = false
+		col.PasswordAuth.Enabled = c.password
+		col.OTP.Enabled = c.otp
+		col.PasskeyResetToken.Secret = "fixed-passkey-reset-secret-for-tests-0123456789"
+
+		if err := app.Save(col); err != nil {
+			app.Cleanup()
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		rec, err := app.FindAuthRecordByEmail("users", "test@example.com")
+		if err != nil {
+			app.Cleanup()
+			t.Fatal(err)
+		}
+
+		token, _ := rec.NewPasskeyResetToken()
+
+		s := tests.ApiScenario{
+			Name: name, Method: http.MethodGet, URL: "/auth/confirm-passkey-reset/" + token,
+			TestAppFactory:  func(testing.TB) *tests.TestApp { return app },
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`id="otherBrowser" hidden`, lead},
+			ExpectedEvents:  map[string]int{"*": 0},
+		}
+		if c.want {
+			s.ExpectedContent = append(s.ExpectedContent, lead+sentence)
+		} else {
+			s.ExpectedContent = append(s.ExpectedContent, lead+"</p>")
+		}
+
+		s.Test(t)
+	}
+}

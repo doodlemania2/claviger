@@ -477,7 +477,7 @@ passkeyBtn.addEventListener("click", async () => {
     if (err && err.status === 400 && err.response && err.response.data && err.response.data.captchaToken) return fail(t("js.captcha.checkFailed"));
     if (err && err.status === 429) return fail(t("js.tooMany"));
     if (ceremonyKind(err) === "unsupported-domain") { // fall through to the other methods, the first one focused
-      fail(fmt("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }));
+      fail(fmt("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }) + " " + fmt("js.passkeys.unsupportedDomainHint"));
       return (!pw.hidden ? pw.elements.password : smsPhone.elements.phone).focus();
     }
     fail(err && /captcha/i.test(err.message || "") ? err.message : t("js.signin.passkeyIncomplete"));

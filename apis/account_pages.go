@@ -127,6 +127,7 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 			d.Collection = col.Name
 			d.Token = token
 			d.Email = email
+			d.OtherWays = col.PasswordAuth.Enabled || col.OTP.Enabled
 		} else {
 			status = http.StatusBadRequest
 			d.Invalid = true
@@ -151,6 +152,9 @@ type accountPageData struct {
 	Collection, Token string
 	Email             string
 	Invalid           bool
+	// OtherWays: the collection offers sign-in by password or by an email code,
+	// so the page may say that those keep working while the passkey is made elsewhere
+	OtherWays bool
 }
 
 var accountPageTemplate = template.Must(template.New("account").Funcs(template.FuncMap{
@@ -187,7 +191,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <button type="submit">{{.Text.T "js.account.passkey.button"}}</button>
 </form>
 <div id="otherBrowser" hidden>
-<p class="sub">{{.Text.T "js.passkeys.otherBrowser"}}</p>
+<p class="sub">{{.Text.T "js.passkeys.otherBrowser"}}{{if .OtherWays}} {{.Text.T "js.passkeys.signInKeepsWorking"}}{{end}}</p>
 <button type="button" id="copyLink">{{.Text.T "js.passkeys.copyLink"}}</button>
 <p id="copied" class="sub" role="status"></p>
 </div>
@@ -297,7 +301,7 @@ async function beginReset(base, field) {
 
 // tells the person this browser cannot make the passkey and offers the link for another one
 function showOtherBrowser(domain) {
-  show(t("js.passkeys.unsupportedDomain", { domain }), false);
+  show(t("js.passkeys.unsupportedDomain", { domain }) + " " + t("js.passkeys.unsupportedDomainHint"), false);
   const box = document.getElementById("otherBrowser");
   if (!box) return;
   box.hidden = false;

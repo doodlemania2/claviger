@@ -67,7 +67,7 @@ async function stepped(run) {
   } catch (err) {
     if (ceremonyKind(err) === "unsupported-domain") {
       // this browser cannot use the passkey domain: say so, with the way out
-      return { ok: false, status: 0, body: { message: t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }) + " " + t("js.passkeys.otherBrowser") } };
+      return { ok: false, status: 0, body: { message: t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }) + " " + t("js.passkeys.unsupportedDomainHint") + " " + t("js.passkeys.otherBrowserSignIn") } };
     }
     return { ok: false, status: 0, body: { message: t("js.registers.stepUpFailed") } };
   }

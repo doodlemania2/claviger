@@ -186,7 +186,7 @@ async function sendRecovery() {
 // person, focused. Returns true when it handled the error.
 function unsupportedDomain(e, place) {
   if (ceremonyKind(e) !== "unsupported-domain") return false;
-  showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }), "err", place);
+  showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint"), "err", place);
   if (place !== "login") return true;
   if (!$("recovery").hidden) {
     // a passkey-only collection: the emailed link is the other way in
@@ -337,7 +337,7 @@ async function registerPasskey() {
     showMsg(t("js.passkeys.registered"), "ok");
     loadCredentials();
   } catch (e) {
-    if (ceremonyKind(e) === "unsupported-domain") return showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }), "err");
+    if (ceremonyKind(e) === "unsupported-domain") return showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint"), "err");
     showMsg(t("js.passkeys.registerFailed", { error: e.message }), "err");
   }
 }
