@@ -4,17 +4,20 @@ These are the public pages and endpoints that let the people in an app collectio
 
 ## The links in the auth emails
 
-For every collection except `_superusers`, the verification, password reset and email change emails link to public pages:
+For every collection except `_superusers`, the verification, password reset, email change and passkey reset emails link to public pages:
 
 | Email | Page |
 | --- | --- |
 | Verification | `{APP_URL}/auth/confirm-verification/{TOKEN}` |
 | Password reset | `{APP_URL}/auth/confirm-password-reset/{TOKEN}` |
 | Email change | `{APP_URL}/auth/confirm-email-change/{TOKEN}` |
+| Passkey reset | `{APP_URL}/auth/confirm-passkey-reset/{TOKEN}` |
 
-This holds for the built-in templates, and for a stored template that still contains the old `{APP_URL}/_/#/auth/confirm-...` link: that link is rewritten when the email is sent. A template that links elsewhere is left alone. Superusers, and the passkey reset email, keep the admin UI links.
+This holds for the built-in templates, and for a stored template that still contains the old `{APP_URL}/_/#/auth/confirm-...` link: that link is rewritten when the email is sent. A template that links elsewhere is left alone. Superusers keep the admin UI links.
 
-The pages read the collection from the token, and post the token to the ordinary endpoints (`confirm-verification`, `confirm-password-reset`, `confirm-email-change`), which verify it. A token of the wrong kind or an unknown collection shows "This link is invalid or has expired" with status 400. The pages have no inline script or style, send `Referrer-Policy: no-referrer` (the token is in the URL), and are not indexed.
+The passkey reset page shows the account's email, an optional passkey name, and a button that creates the passkey with the browser (WebAuthn), then removes the old passkeys, as the admin UI page does. It asks for an authenticator app code or a backup code only when the account has an authenticator app: the first attempt is made without a code, and if the server asks for one the field appears. When it is done the page links to the sign-in page (`/passkeys`). The collection must have passkeys turned on.
+
+The pages read the collection from the token, and post the token to the ordinary endpoints (`confirm-verification`, `confirm-password-reset`, `confirm-email-change`, and `confirm-passkey-reset/begin` and `/finish`), which verify it. A token of the wrong kind or an unknown collection shows "This link is invalid or has expired" with status 400. The pages have no inline script or style, send `Referrer-Policy: no-referrer` (the token is in the URL), and are not indexed.
 
 `meta.appURL` must be the public address of the instance, and SMTP must be configured, or no email arrives.
 

@@ -22,10 +22,14 @@ func TestPasskeyResetRequiresTOTPWhenEnrolled(t *testing.T) {
 	// no code: refused
 	if s, b := resetBegin(env, token); s != http.StatusBadRequest {
 		t.Fatalf("begin without a code: expected 400, got %d (%v)", s, b)
+	} else {
+		requireTOTPCodeError(t, b, "validation_required")
 	}
 	// wrong code: refused
 	if s, b := env.do(http.MethodPost, resetBeginURL, map[string]any{"token": token, "totpCode": "000000"}, ""); s != http.StatusBadRequest {
 		t.Fatalf("begin with a wrong code: expected 400, got %d (%v)", s, b)
+	} else {
+		requireTOTPCodeError(t, b, "validation_invalid_totp")
 	}
 	if rows := passkeyCredentialRows(t, env, ceremonyUserID); len(rows) != 0 {
 		t.Fatalf("no credential may exist yet, got %d", len(rows))
@@ -78,5 +82,18 @@ func TestPasskeyResetWithoutTOTPUnchanged(t *testing.T) {
 	}
 	if s, b := resetFinish(t, env, token, newSoftAuthenticator(t, "example.com"), "x"); s != http.StatusCreated {
 		t.Fatalf("expected 201, got %d (%v)", s, b)
+	}
+}
+
+// requireTOTPCodeError asserts the error contract the hosted passkey reset page
+// (apis/account_pages.go) reads: data.totpCode.code tells "a code is needed"
+// from "the code is wrong".
+func requireTOTPCodeError(t testing.TB, body map[string]any, want string) {
+	t.Helper()
+
+	data, _ := body["data"].(map[string]any)
+	field, _ := data["totpCode"].(map[string]any)
+	if got, _ := field["code"].(string); got != want {
+		t.Fatalf("data.totpCode.code: expected %q, got %q (%v)", want, got, body)
 	}
 }

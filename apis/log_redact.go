@@ -2,6 +2,7 @@ package apis
 
 import (
 	"net/url"
+	"sort"
 	"strings"
 )
 
@@ -37,12 +38,18 @@ var logRedactedParams = map[string]struct{}{
 // organisation invitation link. The segment is replaced, the rest is kept.
 // Prefixes are matched anywhere in the string so a full Referer URL and an
 // admin UI hash route (/_/#/auth/confirm-password-reset/<jwt>) are covered too.
-var logRedactedPathPrefixes = []string{
-	"/auth/confirm-password-reset/",
-	"/auth/confirm-verification/",
-	"/auth/confirm-email-change/",
-	"/orgs/invite/",
-}
+var logRedactedPathPrefixes = func() []string {
+	prefixes := make([]string, 0, 1+len(accountPageKinds))
+	prefixes = append(prefixes, "/orgs/invite/")
+
+	for kind := range accountPageKinds {
+		prefixes = append(prefixes, "/auth/"+kind+"/")
+	}
+
+	sort.Strings(prefixes)
+
+	return prefixes
+}()
 
 // redactPathTokens replaces the secret segment after every known prefix.
 func redactPathTokens(s string) string {
