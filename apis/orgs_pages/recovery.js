@@ -1,6 +1,10 @@
 // The recovery page of the person (#83): type the code staff gave you, then
 // create a passkey through the ordinary passkey reset routes. Nothing here
-// stores the code or the reset token anywhere: they live in this page only.
+// stores the code or the reset token in the browser's storage. The one exception
+// is the link for another browser, shown (and copied on request) only when this
+// browser cannot use the passkey domain: it holds the reset token, so it is a
+// bearer link, short-lived (30 minutes) and single use, and it may reach the
+// clipboard and the history of the second browser.
 import { el, api, t } from "/orgs/assets/auth.js";
 import { helpers } from "/api/passkeys-client.js";
 
@@ -78,6 +82,8 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
       const box = root.querySelector("#otherBrowser");
       const link = location.origin + "/auth/confirm-passkey-reset/" + encodeURIComponent(resetToken);
       root.querySelector("#otherLink").value = link;
+      // begin spent the authenticator or backup code, if one was typed: the other browser asks again
+      root.querySelector("#newCodeNote").hidden = !root.querySelector("#totpCode").value.trim();
       box.hidden = false;
       const copy = root.querySelector("#copyLink");
       copy.hidden = !(navigator.clipboard && navigator.clipboard.writeText);
@@ -94,6 +100,9 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
     return say(t("js.recovery.enrollFailed"));
   }
   resetToken = "";
+  // a success after an earlier refusal: the bearer link is spent, so it leaves the page
+  root.querySelector("#otherLink").value = "";
+  root.querySelector("#otherBrowser").hidden = true;
   root.querySelector("#totpCode").value = "";
   root.querySelector("#doneText").textContent = t("js.recovery.enrolled");
   // /passkeys defaults to "users"; send the person to the collection the code belongs to

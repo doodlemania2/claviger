@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "Tên cho thiết bị này (không bắt buộc)",
   "orgs.recovery.totpLabel": "Mã từ ứng dụng xác thực hoặc mã dự phòng (chỉ khi bạn dùng ứng dụng xác thực)",
   "orgs.recovery.createPasskey": "Tạo khóa truy cập của tôi",
+  "orgs.recovery.linkLabel": "Liên kết cho trình duyệt khác",
+  "orgs.recovery.newCodeNote": "Trình duyệt kia sẽ yêu cầu một mã mới từ ứng dụng xác thực của bạn.",
   "orgs.recovery.signIn": "Đến trang đăng nhập",
   "orgs.recovery.reportTitle": "Bạn có yêu cầu mã khôi phục không?",
   "orgs.recovery.reportIntro": "Nhân sự tại nhà thờ của bạn đã cấp một mã khôi phục cho tài khoản của bạn. Nếu bạn không yêu cầu, hãy nhấn nút. Mã sẽ ngừng hoạt động ngay lập tức.",

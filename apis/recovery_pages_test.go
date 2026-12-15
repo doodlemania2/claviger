@@ -3,6 +3,7 @@ package apis_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -156,5 +157,25 @@ func TestRecoveryPersonPageOffersLinkWhenDomainRefused(t *testing.T) {
 	_, js := env.get("/orgs/assets/recovery.js")
 	if !strings.Contains(js, `"/auth/confirm-passkey-reset/" + encodeURIComponent(resetToken)`) {
 		t.Error("the script does not build the hosted passkey reset link from the reset token")
+	}
+
+	// the bearer link is not autofilled or remembered, has its own accessible name,
+	// and the new-code note sits under it
+	if !regexp.MustCompile(`<input id="otherLink"[^>]*autocomplete="off"[^>]*aria-label="Link for the other browser"`).MatchString(html) {
+		t.Error("the link input needs autocomplete=off and its own aria-label")
+	}
+
+	if !strings.Contains(html, `id="newCodeNote"`) {
+		t.Error("the new-code note is missing")
+	}
+
+	// a later success clears and hides the bearer link
+	if !strings.Contains(js, `#otherLink").value = ""`) || !strings.Contains(js, `#otherBrowser").hidden = true`) {
+		t.Error("the script keeps the bearer link after a success")
+	}
+
+	// the header comment no longer claims the token is stored nowhere
+	if strings.Contains(js, "live in this page only") || !strings.Contains(js, "single use") {
+		t.Error("the header comment misdescribes where the token goes")
 	}
 }

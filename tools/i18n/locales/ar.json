@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "اسم لهذا الجهاز (اختياري)",
   "orgs.recovery.totpLabel": "رمز تطبيق المصادقة أو رمز احتياطي (فقط إذا كنت تستخدم تطبيق مصادقة)",
   "orgs.recovery.createPasskey": "إنشاء مفتاح المرور الخاص بي",
+  "orgs.recovery.linkLabel": "رابط للمتصفح الآخر",
+  "orgs.recovery.newCodeNote": "سيطلب المتصفح الآخر رمزًا جديدًا من تطبيق المصادقة لديك.",
   "orgs.recovery.signIn": "الانتقال إلى تسجيل الدخول",
   "orgs.recovery.reportTitle": "هل طلبت رمز استرداد؟",
   "orgs.recovery.reportIntro": "أصدر فريق العمل في كنيستك رمز استرداد لحسابك. إذا لم تطلبه، فاضغط الزر. سيتوقف الرمز عن العمل فوراً.",

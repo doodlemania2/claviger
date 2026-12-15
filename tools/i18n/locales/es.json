@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "Nombre de este dispositivo (opcional)",
   "orgs.recovery.totpLabel": "Código de la aplicación de autenticación o código de respaldo (solo si usa una)",
   "orgs.recovery.createPasskey": "Crear mi llave de acceso",
+  "orgs.recovery.linkLabel": "Enlace para el otro navegador",
+  "orgs.recovery.newCodeNote": "El otro navegador te pedirá un código nuevo de tu aplicación de autenticación.",
   "orgs.recovery.signIn": "Ir a iniciar sesión",
   "orgs.recovery.reportTitle": "¿Pidió usted un código de recuperación?",
   "orgs.recovery.reportIntro": "El personal de su iglesia emitió un código de recuperación para su cuenta. Si usted no lo pidió, pulse el botón. El código dejará de funcionar de inmediato.",

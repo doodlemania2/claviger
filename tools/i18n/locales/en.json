@@ -283,6 +283,8 @@
   "orgs.recovery.deviceName": "Name for this device (optional)",
   "orgs.recovery.totpLabel": "Authenticator or backup code (only if you use an authenticator app)",
   "orgs.recovery.createPasskey": "Create my passkey",
+  "orgs.recovery.linkLabel": "Link for the other browser",
+  "orgs.recovery.newCodeNote": "The other browser will ask for a new code from your authenticator.",
   "orgs.recovery.signIn": "Go to sign in",
   "orgs.recovery.reportTitle": "Did you ask for a recovery code?",
   "orgs.recovery.reportIntro": "Staff at your church issued a recovery code for your account. If you did not ask for it, press the button. The code stops working right away.",

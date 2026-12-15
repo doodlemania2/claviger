@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "이 기기의 이름 (선택)",
   "orgs.recovery.totpLabel": "인증 앱 코드 또는 백업 코드 (인증 앱을 사용하는 경우에만)",
   "orgs.recovery.createPasskey": "패스키 만들기",
+  "orgs.recovery.linkLabel": "다른 브라우저용 링크",
+  "orgs.recovery.newCodeNote": "다른 브라우저에서 인증 앱의 새 코드를 요청합니다.",
   "orgs.recovery.signIn": "로그인으로 이동",
   "orgs.recovery.reportTitle": "복구 코드를 요청하셨나요?",
   "orgs.recovery.reportIntro": "교회의 직원이 회원님의 계정에 복구 코드를 발급했습니다. 요청하지 않으셨다면 버튼을 누르세요. 코드는 즉시 사용할 수 없게 됩니다.",

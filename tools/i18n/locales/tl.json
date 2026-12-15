@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "Pangalan ng device na ito (opsyonal)",
   "orgs.recovery.totpLabel": "Code ng authenticator app o backup code (kung gumagamit ka lang ng authenticator app)",
   "orgs.recovery.createPasskey": "Gawin ang aking passkey",
+  "orgs.recovery.linkLabel": "Link para sa kabilang browser",
+  "orgs.recovery.newCodeNote": "Hihingi ang kabilang browser ng bagong code mula sa iyong authenticator.",
   "orgs.recovery.signIn": "Pumunta sa sign in",
   "orgs.recovery.reportTitle": "Humiling ka ba ng recovery code?",
   "orgs.recovery.reportIntro": "Ang staff ng iyong simbahan ay naglabas ng recovery code para sa iyong account. Kung hindi ikaw ang humiling nito, pindutin ang button. Titigil agad ang bisa ng code.",

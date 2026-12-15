@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "此设备的名称（可选）",
   "orgs.recovery.totpLabel": "验证器应用代码或备用代码（仅在您使用验证器应用时填写）",
   "orgs.recovery.createPasskey": "创建我的通行密钥",
+  "orgs.recovery.linkLabel": "用于另一个浏览器的链接",
+  "orgs.recovery.newCodeNote": "另一个浏览器会要求您输入验证器中的新验证码。",
   "orgs.recovery.signIn": "前往登录",
   "orgs.recovery.reportTitle": "您申请过恢复码吗？",
   "orgs.recovery.reportIntro": "您所在教会的工作人员为您的账号签发了恢复码。如果这不是您申请的，请点击按钮，该恢复码将立即失效。",

@@ -284,6 +284,8 @@
   "orgs.recovery.deviceName": "Nom de cet appareil (facultatif)",
   "orgs.recovery.totpLabel": "Code de l'application d'authentification ou code de secours (seulement si vous en utilisez une)",
   "orgs.recovery.createPasskey": "Créer ma clé d'accès",
+  "orgs.recovery.linkLabel": "Lien pour l'autre navigateur",
+  "orgs.recovery.newCodeNote": "L'autre navigateur vous demandera un nouveau code de votre application d'authentification.",
   "orgs.recovery.signIn": "Aller à la connexion",
   "orgs.recovery.reportTitle": "Avez-vous demandé un code de récupération ?",
   "orgs.recovery.reportIntro": "L'équipe de votre église a émis un code de récupération pour votre compte. Si vous ne l'avez pas demandé, appuyez sur le bouton. Le code cesse de fonctionner immédiatement.",
