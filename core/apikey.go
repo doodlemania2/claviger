@@ -358,10 +358,8 @@ func AuthenticateAPIKey(app App, token string) (*Record, *APIKeyInfo, error) {
 		return nil, nil, ErrInvalidAPIKey
 	}
 
-	ownerCollection, err := app.FindCachedCollectionByNameOrId(keyRecord.GetString("collectionRef"))
-	// the revoke and delete helpers match the collection id: a row that holds
-	// the name would outlive them
-	if err != nil || !ownerCollection.IsAuth() || ownerCollection.Id != keyRecord.GetString("collectionRef") {
+	ownerCollection := apiKeyOwnerCollection(app, keyRecord)
+	if ownerCollection == nil {
 		return nil, nil, ErrInvalidAPIKey
 	}
 
@@ -381,6 +379,20 @@ func AuthenticateAPIKey(app App, token string) (*Record, *APIKeyInfo, error) {
 	_ = keyRecord.UnmarshalJSONField("scopes", &scopes)
 
 	return owner, &APIKeyInfo{Id: keyRecord.Id, Prefix: prefix, Scopes: effectiveAPIKeyScopes(owner, scopes)}, nil
+}
+
+// apiKeyOwnerCollection returns the auth collection the key row refers to, or
+// nil. The row must hold the collection id: the revoke and delete helpers match
+// the id only, so a row that holds the name would outlive them.
+func apiKeyOwnerCollection(app App, keyRecord *Record) *Collection {
+	ref := keyRecord.GetString("collectionRef")
+
+	c, err := app.FindCachedCollectionByNameOrId(ref)
+	if err != nil || !c.IsAuth() || c.Id != ref {
+		return nil
+	}
+
+	return c
 }
 
 // touchAPIKeyLastUsed records the use at most once per APIKeyLastUsedInterval.
