@@ -348,6 +348,7 @@
   "js.passkeys.confirmDelete": "Delete this passkey?",
   "js.passkeys.deleteFailed": "Could not delete: {error}",
   "js.passkeys.loadFailed": "Could not load your passkeys: {error}",
+  "js.passkeys.sessionEnded": "Your session ended. Sign in again.",
   "js.passkeys.unsupported": "This browser cannot use passkeys. Try a newer browser.",
   "js.passkeys.unsupportedDomain": "This browser cannot use passkeys for {domain} yet. Use Chrome, Edge or Safari, or sign in another way.",
   "js.passkeys.otherBrowser": "Open this link in Chrome, Edge or Safari to create your passkey.",

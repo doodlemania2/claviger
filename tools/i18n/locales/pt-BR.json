@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "Excluir esta chave de acesso?",
   "js.passkeys.deleteFailed": "Falha ao excluir: {error}",
   "js.passkeys.loadFailed": "Falha ao carregar as credenciais: {error}",
+  "js.passkeys.sessionEnded": "Sua sessão terminou. Entre novamente.",
   "js.passkeys.unsupported": "Este navegador não é compatível com WebAuthn / chaves de acesso.",
   "js.passkeys.unsupportedDomain": "Este navegador ainda não consegue usar chaves de acesso para {domain}. Use o Chrome, o Edge ou o Safari, ou entre de outra forma.",
   "js.passkeys.otherBrowser": "Abra este link no Chrome, no Edge ou no Safari para criar sua chave de acesso.",

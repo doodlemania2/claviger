@@ -393,6 +393,15 @@ async function loadCredentials() {
       ul.appendChild(li);
     }
   } catch (e) {
+    if (e && e.status === 401) {
+      // the stored session is no longer accepted (a passkey reset rotates the token key):
+      // drop it and show the sign-in form; render() does not reload credentials without a session
+      saveAuth(null);
+      render();
+      setupMethods();
+      showMsg(t("js.passkeys.sessionEnded"), "");
+      return;
+    }
     showMsg(t("js.passkeys.loadFailed", { error: e.message }), "err");
   }
 }

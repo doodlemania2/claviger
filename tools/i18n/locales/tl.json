@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "Burahin ang passkey na ito?",
   "js.passkeys.deleteFailed": "Nabigo ang pagbura: {error}",
   "js.passkeys.loadFailed": "Hindi na-load ang mga credential: {error}",
+  "js.passkeys.sessionEnded": "Natapos na ang iyong session. Mag-sign in muli.",
   "js.passkeys.unsupported": "Hindi sinusuportahan ng browser na ito ang WebAuthn / mga passkey.",
   "js.passkeys.unsupportedDomain": "Hindi pa magagamit ng browser na ito ang mga passkey para sa {domain}. Gamitin ang Chrome, Edge o Safari, o mag-sign in sa ibang paraan.",
   "js.passkeys.otherBrowser": "Buksan ang link na ito sa Chrome, Edge o Safari para gawin ang iyong passkey.",
