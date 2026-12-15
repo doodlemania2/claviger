@@ -337,9 +337,22 @@ async function registerPasskey() {
     showMsg(t("js.passkeys.registered"), "ok");
     loadCredentials();
   } catch (e) {
+    if (sessionDead(e)) return;
     if (ceremonyKind(e) === "unsupported-domain") return showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint"), "err");
     showMsg(t("js.passkeys.registerFailed", { error: e.message }), "err");
   }
+}
+
+// sessionDead handles an API error that means the stored session is no longer accepted (a passkey
+// reset rotates the token key): drop it and show the sign-in form. It returns true when it did, so
+// the caller returns instead of reporting a failure in a UI that is no longer signed in.
+function sessionDead(e) {
+  if (!e || e.status !== 401) return false;
+  saveAuth(null);
+  render(); // render() does not reload credentials without a session
+  setupMethods();
+  showMsg(t("js.passkeys.sessionEnded"), "info");
+  return true;
 }
 
 async function loadCredentials() {
@@ -375,7 +388,7 @@ async function loadCredentials() {
         const newName = prompt(t("js.passkeys.newName"), c.name || "");
         if (!newName) return;
         try { await client().rename(c.id, newName); loadCredentials(); }
-        catch (e) { showMsg(t("js.passkeys.renameFailed", { error: e.message }), "err"); }
+        catch (e) { if (!sessionDead(e)) showMsg(t("js.passkeys.renameFailed", { error: e.message }), "err"); }
       };
 
       const delBtn = document.createElement("button");
@@ -384,7 +397,7 @@ async function loadCredentials() {
       delBtn.onclick = async () => {
         if (!confirm(t("js.passkeys.confirmDelete"))) return;
         try { await client().remove(c.id); loadCredentials(); }
-        catch (e) { showMsg(t("js.passkeys.deleteFailed", { error: e.message }), "err"); }
+        catch (e) { if (!sessionDead(e)) showMsg(t("js.passkeys.deleteFailed", { error: e.message }), "err"); }
       };
 
       li.appendChild(meta);
@@ -393,15 +406,7 @@ async function loadCredentials() {
       ul.appendChild(li);
     }
   } catch (e) {
-    if (e && e.status === 401) {
-      // the stored session is no longer accepted (a passkey reset rotates the token key):
-      // drop it and show the sign-in form; render() does not reload credentials without a session
-      saveAuth(null);
-      render();
-      setupMethods();
-      showMsg(t("js.passkeys.sessionEnded"), "");
-      return;
-    }
+    if (sessionDead(e)) return;
     showMsg(t("js.passkeys.loadFailed", { error: e.message }), "err");
   }
 }
