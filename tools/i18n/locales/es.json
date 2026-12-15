@@ -350,7 +350,7 @@
   "js.passkeys.unsupported": "Este navegador no puede usar llaves de acceso. Pruebe con uno más reciente.",
   "js.passkeys.unsupportedDomain": "Este navegador aún no puede usar llaves de acceso para {domain}. Usa Chrome, Edge o Safari, o inicia sesión de otra forma.",
   "js.passkeys.otherBrowser": "Abre este enlace en Chrome, Edge o Safari para crear tu llave de acceso.",
-  "js.passkeys.otherBrowserSignIn": "Abre esta página en Chrome, Edge o Safari para usar tu llave de acceso. Iniciar sesión con tu contraseña o con un código por correo sigue funcionando en este navegador.",
+  "js.passkeys.otherBrowserSignIn": "Abre esta página en Chrome, Edge o Safari para usar tu llave de acceso.",
   "js.passkeys.signInKeepsWorking": "Iniciar sesión con tu contraseña o con un código por correo sigue funcionando en este navegador.",
   "js.passkeys.unsupportedDomainHint": "Si esto sigue ocurriendo en Chrome, Edge o Safari, el propietario del sitio debe revisar la configuración del dominio de las llaves de acceso.",
   "js.passkeys.copyLink": "Copiar enlace",

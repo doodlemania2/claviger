@@ -226,3 +226,18 @@ func keys(m map[string]bool) []string {
 
 	return out
 }
+
+// TestOtherBrowserSignInMakesNoPromiseAboutOtherMethods: the message is shown on
+// pages that do not know which sign-in methods the collection has, so it must not
+// carry the "password or email code keeps working" sentence (that is its own key,
+// shown only where the page knows).
+func TestOtherBrowserSignInMakesNoPromiseAboutOtherMethods(t *testing.T) {
+	b := i18n.Default()
+
+	for _, tag := range shipped {
+		m := b.Messages(tag)
+		if strings.Contains(m["js.passkeys.otherBrowserSignIn"], m["js.passkeys.signInKeepsWorking"]) {
+			t.Errorf("%s: otherBrowserSignIn repeats signInKeepsWorking", tag)
+		}
+	}
+}

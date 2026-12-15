@@ -350,7 +350,7 @@
   "js.passkeys.unsupported": "Este navegador não é compatível com WebAuthn / chaves de acesso.",
   "js.passkeys.unsupportedDomain": "Este navegador ainda não consegue usar chaves de acesso para {domain}. Use o Chrome, o Edge ou o Safari, ou entre de outra forma.",
   "js.passkeys.otherBrowser": "Abra este link no Chrome, no Edge ou no Safari para criar sua chave de acesso.",
-  "js.passkeys.otherBrowserSignIn": "Abra esta página no Chrome, no Edge ou no Safari para usar sua chave de acesso. Entrar com a senha ou com um código por e-mail continua funcionando neste navegador.",
+  "js.passkeys.otherBrowserSignIn": "Abra esta página no Chrome, no Edge ou no Safari para usar sua chave de acesso.",
   "js.passkeys.signInKeepsWorking": "Entrar com a senha ou com um código por e-mail continua funcionando neste navegador.",
   "js.passkeys.unsupportedDomainHint": "Se isso continuar acontecendo no Chrome, no Edge ou no Safari, o responsável pelo site precisa verificar a configuração do domínio das chaves de acesso.",
   "js.passkeys.copyLink": "Copiar link",

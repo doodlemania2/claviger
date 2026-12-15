@@ -262,12 +262,15 @@ func TestAccountPagePasskeyResetOtherWaysSentenceFollowsTheCollection(t *testing
 	const sentence = " Signing in with your password or an email code keeps working in this browser.</p>"
 
 	for name, c := range map[string]struct {
-		password, otp bool
-		want          bool
+		password, otp, mfa bool
+		want               bool
 	}{
-		"password":     {true, false, true},
-		"email code":   {false, true, true},
-		"passkey only": {false, false, false},
+		"password":              {true, false, false, true},
+		"email code":            {false, true, false, true},
+		"passkey only":          {false, false, false, false},
+		"mfa password only":     {true, false, true, false},
+		"mfa email code only":   {false, true, true, false},
+		"mfa password and code": {true, true, true, true},
 	} {
 		app, _ := tests.NewTestApp()
 
@@ -277,7 +280,7 @@ func TestAccountPagePasskeyResetOtherWaysSentenceFollowsTheCollection(t *testing
 			t.Fatal(err)
 		}
 
-		col.MFA.Enabled = false
+		col.MFA.Enabled = c.mfa
 		col.PasswordAuth.Enabled = c.password
 		col.OTP.Enabled = c.otp
 		col.PasskeyResetToken.Secret = "fixed-passkey-reset-secret-for-tests-0123456789"

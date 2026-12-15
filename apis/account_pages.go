@@ -127,7 +127,7 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 			d.Collection = col.Name
 			d.Token = token
 			d.Email = email
-			d.OtherWays = col.PasswordAuth.Enabled || col.OTP.Enabled
+			d.OtherWays = accountOtherWays(col)
 		} else {
 			status = http.StatusBadRequest
 			d.Invalid = true
@@ -146,13 +146,23 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 	}
 }
 
+// accountOtherWays reports whether a password or an email code can finish a
+// sign-in on its own. With MFA enabled a single factor cannot, so both must be on.
+func accountOtherWays(col *core.Collection) bool {
+	if col.MFA.Enabled {
+		return col.PasswordAuth.Enabled && col.OTP.Enabled
+	}
+
+	return col.PasswordAuth.Enabled || col.OTP.Enabled
+}
+
 type accountPageData struct {
 	Text              *PageText
 	Kind, Title       string
 	Collection, Token string
 	Email             string
 	Invalid           bool
-	// OtherWays: the collection offers sign-in by password or by an email code,
+	// OtherWays: the collection offers sign-in by password or by an email code (both, with MFA),
 	// so the page may say that those keep working while the passkey is made elsewhere
 	OtherWays bool
 }

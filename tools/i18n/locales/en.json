@@ -349,7 +349,7 @@
   "js.passkeys.unsupported": "This browser cannot use passkeys. Try a newer browser.",
   "js.passkeys.unsupportedDomain": "This browser cannot use passkeys for {domain} yet. Use Chrome, Edge or Safari, or sign in another way.",
   "js.passkeys.otherBrowser": "Open this link in Chrome, Edge or Safari to create your passkey.",
-  "js.passkeys.otherBrowserSignIn": "Open this page in Chrome, Edge or Safari to use your passkey. Signing in with your password or an email code keeps working in this browser.",
+  "js.passkeys.otherBrowserSignIn": "Open this page in Chrome, Edge or Safari to use your passkey.",
   "js.passkeys.signInKeepsWorking": "Signing in with your password or an email code keeps working in this browser.",
   "js.passkeys.unsupportedDomainHint": "If this keeps happening in Chrome, Edge or Safari, the site owner needs to check the passkey domain setup.",
   "js.passkeys.copyLink": "Copy link",
