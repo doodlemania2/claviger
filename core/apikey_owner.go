@@ -101,6 +101,14 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 			}
 
 			return runOwnerHookOnce(e, func(txApp App) error {
+				// take the owner row first (as RemoveSquatterCredentials does): on
+				// MySQL/MariaDB (REPEATABLE READ) the first plain read fixes the snapshot,
+				// and a key a concurrent SaveForOwner committed after it would stay
+				// invisible to the revoke below
+				if err := lockRecordRow(txApp, e.Record); err != nil {
+					return err
+				}
+
 				// read before the write: the password and email checks of the save hook
 				// refresh the key before they call the next handler
 				before, err := storedTokenKey(txApp, e.Record)

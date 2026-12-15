@@ -1,8 +1,13 @@
 package core_test
 
 import (
+	"context"
+	"database/sql"
 	"errors"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
@@ -298,5 +303,67 @@ func TestDeleteOrphanAPIKeysIsOneTransaction(t *testing.T) {
 		if _, err := app.FindRecordById(core.CollectionNameAPIKeys, r.Id); err != nil {
 			t.Errorf("a failed run must leave %s in place: %v", r.Id, err)
 		}
+	}
+}
+
+// The owner hook takes the owner row lock before its first read of the stored
+// token key: on MySQL/MariaDB (REPEATABLE READ) that read fixes the snapshot, and
+// a key a concurrent SaveForOwner committed after it would escape the revoke.
+// The engine behaviour cannot be asserted without a server; the order of the
+// statements can.
+func TestOwnerHookLocksTheRowBeforeReadingTheStoredKey(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	owner, err := app.FindRecordById("users", ownerTestUserId)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var log []string
+	record := func(sql string) {
+		mu.Lock()
+		defer mu.Unlock()
+		log = append(log, sql)
+	}
+
+	db := app.NonconcurrentDB().(*dbx.DB)
+	prevQuery, prevExec := db.QueryLogFunc, db.ExecLogFunc
+	db.QueryLogFunc = func(ctx context.Context, d time.Duration, sql string, rows *sql.Rows, err error) {
+		record(sql)
+		if prevQuery != nil {
+			prevQuery(ctx, d, sql, rows, err)
+		}
+	}
+	db.ExecLogFunc = func(ctx context.Context, d time.Duration, sql string, res sql.Result, err error) {
+		record(sql)
+		if prevExec != nil {
+			prevExec(ctx, d, sql, res, err)
+		}
+	}
+
+	owner.Set("name", "renamed")
+	if err := app.Save(owner); err != nil {
+		t.Fatal(err)
+	}
+
+	lockAt, readAt := -1, -1
+	for i, q := range log {
+		switch {
+		case lockAt < 0 && strings.HasPrefix(q, "UPDATE {{users}} SET [[tokenKey]] = [[tokenKey]]"):
+			lockAt = i
+		case readAt < 0 && strings.HasPrefix(q, "SELECT [[tokenKey]] FROM {{users}}"):
+			readAt = i
+		}
+	}
+
+	if lockAt < 0 || readAt < 0 {
+		t.Fatalf("expected the lock and the stored-key read in the log (lock %d, read %d): %v", lockAt, readAt, log)
+	}
+	if lockAt > readAt {
+		t.Errorf("the stored key was read (statement %d) before the row lock (statement %d)", readAt, lockAt)
 	}
 }
