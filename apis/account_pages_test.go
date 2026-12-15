@@ -178,7 +178,7 @@ func TestAccountPagePasskeyResetScript(t *testing.T) {
 		Name: "script", Method: http.MethodGet, URL: "/api/account-pages.js",
 		ExpectedStatus: 200,
 		ExpectedContent: []string{"/confirm-passkey-reset/", `base + "begin"`, `base + "finish"`, "navigator.credentials.create", "totpCode",
-			`import { classifyCeremonyError } from "/api/passkeys-client.js?v=`, `"unsupported-domain"`, "js.passkeys.unsupportedDomain"},
+			`await import("/api/passkeys-client.js?v=`, `"unsupported-domain"`, "js.passkeys.unsupportedDomain"},
 		ExpectedEvents: map[string]int{"*": 0},
 	}).Test(t)
 }

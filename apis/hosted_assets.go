@@ -64,9 +64,11 @@ var hostedAssetHashes = func() map[string]string {
 }()
 
 // rewritePasskeysClientImport points a module's import of the passkeys client
-// at its versioned URL.
+// at its versioned URL, in a static import and in a dynamic import().
 func rewritePasskeysClientImport(body string) string {
-	return strings.ReplaceAll(body, `from "/api/passkeys-client.js"`, `from "`+PasskeysClientURL()+`"`)
+	body = strings.ReplaceAll(body, `from "/api/passkeys-client.js"`, `from "`+PasskeysClientURL()+`"`)
+
+	return strings.ReplaceAll(body, `import("/api/passkeys-client.js")`, `import("`+PasskeysClientURL()+`")`)
 }
 
 func hostedAssetURL(mount, name string) string {

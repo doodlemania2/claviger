@@ -175,15 +175,15 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}">
 <h1>{{.Title}}</h1>
 {{if .Invalid}}<p class="msg err" role="alert">{{.Text.T "js.account.invalidLink"}}</p>
-{{else if eq .Kind "confirm-password-reset"}}<form id="form">
+{{else if eq .Kind "confirm-password-reset"}}<form id="form" method="post">
 <label>{{.Text.T "js.account.newPassword"}}<input name="password" type="password" autocomplete="new-password" required aria-describedby="status"></label>
 <label>{{.Text.T "js.account.confirmPassword"}}<input name="passwordConfirm" type="password" autocomplete="new-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.account.reset.button"}}</button>
 </form>
-{{else if eq .Kind "confirm-verification"}}<form id="form">
+{{else if eq .Kind "confirm-verification"}}<form id="form" method="post">
 <button type="submit">{{.Text.T "js.account.verify.button"}}</button>
 </form>
-{{else if eq .Kind "confirm-passkey-reset"}}<form id="form">
+{{else if eq .Kind "confirm-passkey-reset"}}<form id="form" method="post">
 <p class="sub">{{.Text.T "js.account.passkey.lead"}} <strong>{{.Email}}</strong></p>
 <p class="sub">{{.Text.T "js.account.passkey.warning"}}</p>
 <label>{{.Text.T "js.account.passkey.name"}}<input name="credentialName" type="text" autocomplete="off" maxlength="100"></label>
@@ -196,7 +196,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <p id="copied" class="sub" role="status"></p>
 </div>
 <p id="done" class="sub" hidden><a href="/passkeys?collection={{.Collection}}">{{.Text.T "js.account.passkey.signIn"}}</a></p>
-{{else}}<form id="form">
+{{else}}<form id="form" method="post">
 <p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.account.emailChange.button"}}</button>
@@ -213,7 +213,8 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 var accountPagesJSVersioned = rewritePasskeysClientImport(accountPagesJS)
 
 const accountPagesJS = `// posts the token of the email link to the confirm endpoint of its collection
-import { classifyCeremonyError } from "/api/passkeys-client.js";
+// the passkeys client is loaded only by the passkey-reset path (see passkeyReset),
+// so the other kinds never depend on a client that a mixed-version rollout may lack
 
 let MESSAGES = {};
 try { MESSAGES = JSON.parse(document.getElementById("i18n").textContent); } catch (e) { /* English keys show */ }
@@ -342,6 +343,7 @@ async function passkeyReset() {
     try {
       cred = await navigator.credentials.create({ publicKey });
     } catch (e) {
+      const { classifyCeremonyError } = await import("/api/passkeys-client.js");
       const c = classifyCeremonyError(e, publicKey);
       if (c.kind === "unsupported-domain") {
         // this browser cannot use the passkey domain: the same link opens in another one
