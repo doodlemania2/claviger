@@ -15,7 +15,8 @@ import (
 //     takeover, the key paths that move an email or a number), every key the
 //     record owns is revoked in the transaction that saves the record. If the
 //     revoke fails the update fails. The rows stay for the audit trail.
-//   - When the record is deleted its keys are deleted with it.
+//   - When the record is deleted its keys are deleted with it, and when its auth
+//     collection is deleted the keys of every record of it are.
 //
 // Signing in, refreshing a token and using a key do not touch the token key, so
 // none of them revoke anything.
@@ -147,6 +148,32 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 		},
 	})
 
+	app.OnCollectionDeleteExecute().Bind(&hook.Handler[*CollectionEvent]{
+		Id:       "__clvAPIKeyOwnerCollectionDelete__",
+		Priority: apiKeyOwnerHookPriority,
+		Func: func(e *CollectionEvent) error {
+			if !e.Collection.IsAuth() {
+				return e.Next()
+			}
+
+			// the keys go in the transaction that drops the collection: a collection
+			// re-imported under the same ids must not revive them
+			originalApp := e.App
+			err := originalApp.RunInTransaction(func(txApp App) error {
+				e.App = txApp
+
+				if err := e.Next(); err != nil {
+					return err
+				}
+
+				return deleteAPIKeysByCollection(txApp, e.Collection.Id)
+			})
+			e.App = originalApp
+
+			return err
+		},
+	})
+
 	// keys of owners deleted before the hook existed: they cannot authenticate
 	// (the owner lookup fails), this only removes the rows
 	app.Cron().Add(apiKeyOrphanCronId, "23 3 * * *", func() {
@@ -154,6 +181,16 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 			app.Logger().Warn("Failed to delete the API keys of deleted owners", "error", err)
 		}
 	})
+}
+
+// deleteAPIKeysByCollection deletes every API key owned by a record of the collection.
+func deleteAPIKeysByCollection(app App, collectionId string) error {
+	rows, err := app.FindAllRecords(CollectionNameAPIKeys, dbx.HashExp{"collectionRef": collectionId})
+	if err != nil {
+		return err
+	}
+
+	return deleteRecords(app, rows)
 }
 
 // DeleteOrphanAPIKeys deletes the API key rows whose owner no longer exists:

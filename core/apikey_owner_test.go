@@ -380,3 +380,71 @@ func TestOwnerHookLocksTheRowBeforeReadingTheStoredKey(t *testing.T) {
 		t.Errorf("the stored key was read (statement %d) before the row lock (statement %d)", readAt, lockAt)
 	}
 }
+
+// newDisposableAuthRecord creates an auth collection nothing references, with one record.
+func newDisposableAuthRecord(t testing.TB, app core.App) (*core.Collection, *core.Record) {
+	t.Helper()
+
+	c := core.NewAuthCollection("disposable")
+	if err := app.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	r := core.NewRecord(c)
+	r.SetEmail("gone@example.com")
+	r.SetPassword("1234567890")
+	if err := app.Save(r); err != nil {
+		t.Fatal(err)
+	}
+
+	return c, r
+}
+
+// Deleting an auth collection deletes the keys of its records in the same
+// transaction, so a collection re-imported under the same ids cannot revive them.
+func TestAPIKeysAreDeletedWithTheirOwnerCollection(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	c, gone := newDisposableAuthRecord(t, app)
+	other, _ := app.FindRecordById("users", ownerTestUserId)
+	_, row := mintOwnerKey(t, app, gone, core.APIKeyScopeAll)
+	_, otherRow := mintOwnerKey(t, app, other, core.APIKeyScopeAll)
+
+	if err := app.Delete(c); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.FindRecordById(core.CollectionNameAPIKeys, row.Id); err == nil {
+		t.Error("the key of a deleted collection survived")
+	}
+	if _, err := app.FindRecordById(core.CollectionNameAPIKeys, otherRow.Id); err != nil {
+		t.Errorf("the key of another collection was deleted: %v", err)
+	}
+}
+
+// a failing key delete fails the collection delete (fail closed)
+func TestCollectionDeleteFailsWhenTheKeysCannotBeDeleted(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	c, gone := newDisposableAuthRecord(t, app)
+	_, row := mintOwnerKey(t, app, gone, core.APIKeyScopeAll)
+
+	app.OnRecordDelete(core.CollectionNameAPIKeys).BindFunc(func(e *core.RecordEvent) error {
+		return errors.New("forced")
+	})
+
+	if err := app.Delete(c); err == nil {
+		t.Fatal("expected the collection delete to fail")
+	}
+	if _, err := app.FindCollectionByNameOrId("disposable"); err != nil {
+		t.Errorf("the collection must still exist: %v", err)
+	}
+	if _, err := app.FindRecordById(core.CollectionNameAPIKeys, row.Id); err != nil {
+		t.Errorf("the key must still exist: %v", err)
+	}
+}
