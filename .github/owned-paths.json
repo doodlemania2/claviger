@@ -105,6 +105,7 @@
     "apis/sso.go",
     "apis/webauthn_enrolment.go",
     "apis/webauthn_prf_output.go",
+    "apis/webauthn_rp.go",
     "apis/webhooks.go",
     "cmd/backups.go",
     "cmd/households.go",
