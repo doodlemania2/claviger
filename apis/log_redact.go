@@ -14,23 +14,27 @@ const redactedValue = "REDACTED"
 // compared case-insensitively. An ID token, an authorization code or a login
 // hint carries credentials or personal data (email, name).
 var logRedactedParams = map[string]struct{}{
-	"id_token_hint": {},
-	"token":         {},
-	"access_token":  {},
-	"refresh_token": {},
-	"code":          {},
-	"client_secret": {},
-	"password":      {},
-	"id_token":      {},
-	"assertion":     {},
-	"samlresponse":  {},
-	"samlrequest":   {},
-	"state":         {},
-	"login_hint":    {},
-	"sso_code":      {}, // one-time SSO exchange code (sso/flow.go)
-	"user_code":     {}, // device-flow code the user types or scans (oidc/device.go)
-	"device_code":   {},
-	"code_verifier": {}, // PKCE verifier
+	"id_token_hint":   {},
+	"token":           {},
+	"access_token":    {},
+	"refresh_token":   {},
+	"code":            {},
+	"client_secret":   {},
+	"password":        {},
+	"passwordconfirm": {},
+	"oldpassword":     {},
+	"totpcode":        {},
+	"otp":             {},
+	"id_token":        {},
+	"assertion":       {},
+	"samlresponse":    {},
+	"samlrequest":     {},
+	"state":           {},
+	"login_hint":      {},
+	"sso_code":        {}, // one-time SSO exchange code (sso/flow.go)
+	"user_code":       {}, // device-flow code the user types or scans (oidc/device.go)
+	"device_code":     {},
+	"code_verifier":   {}, // PKCE verifier
 }
 
 // logRedactedPathPrefixes lists the hosted routes that carry a secret in the

@@ -25,7 +25,7 @@ func TestInitWebAuthnFallbackToAppURL(t *testing.T) {
 	t.Setenv("WEBAUTHN_RP_ID", "")
 	t.Setenv("WEBAUTHN_RP_ORIGINS", "")
 
-	wa, err := initWebAuthn(app)
+	wa, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestInitWebAuthnUsesEnvOverrides(t *testing.T) {
 	t.Setenv("WEBAUTHN_RP_ID", "example.com")
 	t.Setenv("WEBAUTHN_RP_ORIGINS", "https://app.example.com")
 
-	wa, err := initWebAuthn(app)
+	wa, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestInitWebAuthnParsesCommaSeparatedOrigins(t *testing.T) {
 	t.Setenv("WEBAUTHN_RP_ID", "example.com")
 	t.Setenv("WEBAUTHN_RP_ORIGINS", " https://app.example.com, , https://auth.example.com/ , ")
 
-	wa, err := initWebAuthn(app)
+	wa, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,43 +82,28 @@ func TestInitWebAuthnCacheBustsOnOverrideChanges(t *testing.T) {
 	t.Setenv("WEBAUTHN_RP_ID", "example.com")
 	t.Setenv("WEBAUTHN_RP_ORIGINS", "https://app.example.com")
 
-	wa1, err := initWebAuthn(app)
+	wa1, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	entryRaw1, ok := app.Store().GetOk(webauthnRPCacheKey)
-	if !ok {
-		t.Fatal("expected cache entry after first initWebAuthn call")
+	if keys := webauthnRPCacheKeys(app); len(keys) != 1 {
+		t.Fatalf("expected one cache entry after the first call, got %v", keys)
 	}
-	entry1, ok := entryRaw1.(*webauthnRPCacheEntry)
-	if !ok || entry1 == nil {
-		t.Fatal("expected cache entry of type *webauthnRPCacheEntry")
-	}
-	cacheKey1 := entry1.cacheKey
 
 	t.Setenv("WEBAUTHN_RP_ORIGINS", "https://auth.example.com")
 
-	wa2, err := initWebAuthn(app)
+	wa2, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	entryRaw2, ok := app.Store().GetOk(webauthnRPCacheKey)
-	if !ok {
-		t.Fatal("expected cache entry after second initWebAuthn call")
-	}
-	entry2, ok := entryRaw2.(*webauthnRPCacheEntry)
-	if !ok || entry2 == nil {
-		t.Fatal("expected cache entry of type *webauthnRPCacheEntry")
 	}
 
 	if wa1 == wa2 {
 		t.Fatal("expected a rebuilt webauthn instance when overrides change")
 	}
 
-	if cacheKey1 == entry2.cacheKey {
-		t.Fatal("expected cache key to change when override values change")
+	if keys := webauthnRPCacheKeys(app); len(keys) != 2 {
+		t.Fatalf("expected a second cache entry under a new key, got %v", keys)
 	}
 
 	if !reflect.DeepEqual(wa2.Config.RPOrigins, []string{"https://auth.example.com"}) {
@@ -150,7 +135,7 @@ func TestInitWebAuthnRejectsIPRelyingPartyID(t *testing.T) {
 			t.Setenv("WEBAUTHN_RP_ID", "")
 			t.Setenv("WEBAUTHN_RP_ORIGINS", "")
 
-			wa, err := initWebAuthn(app)
+			wa, err := initWebAuthnFor(app, nil)
 			if err == nil {
 				t.Fatalf("expected an error for RP-ID %q, got %v", s.appURL, wa)
 			}
@@ -170,7 +155,7 @@ func TestInitWebAuthnLocalhostStillSupported(t *testing.T) {
 	t.Setenv("WEBAUTHN_RP_ID", "")
 	t.Setenv("WEBAUTHN_RP_ORIGINS", "")
 
-	wa, err := initWebAuthn(app)
+	wa, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatalf("localhost must remain a valid local-dev RP-ID: %v", err)
 	}
@@ -188,7 +173,7 @@ func TestInitWebAuthnIPAppURLWithDomainOverride(t *testing.T) {
 	t.Setenv("WEBAUTHN_RP_ID", "localhost")
 	t.Setenv("WEBAUTHN_RP_ORIGINS", "http://localhost:8090")
 
-	wa, err := initWebAuthn(app)
+	wa, err := initWebAuthnFor(app, nil)
 	if err != nil {
 		t.Fatalf("WEBAUTHN_RP_ID override must rescue an IP app URL: %v", err)
 	}

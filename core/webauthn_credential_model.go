@@ -171,6 +171,18 @@ func (m *WebAuthnCredential) SetName(name string) {
 	m.Set("name", name)
 }
 
+// RPId returns the "rpId" field value: the RP ID the credential was registered
+// under. Empty means the instance default RP ID (a credential from before the
+// field existed).
+func (m *WebAuthnCredential) RPId() string {
+	return m.GetString("rpId")
+}
+
+// SetRPId updates the "rpId" record field value.
+func (m *WebAuthnCredential) SetRPId(rpID string) {
+	m.Set("rpId", rpID)
+}
+
 // LastUsed returns the "lastUsed" field value: the time of the last successful
 // assertion with this credential. It is zero for a credential that has not
 // been used since the field was introduced.

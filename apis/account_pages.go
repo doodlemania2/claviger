@@ -46,7 +46,7 @@ func bindAccountPages(app core.App) {
 				se.Router.GET("/auth/"+kind+"/{token}", accountPage(kind))
 			}
 
-			se.Router.GET("/api/account-pages.js", accountAsset("application/javascript; charset=utf-8", accountPagesJS))
+			se.Router.GET("/api/account-pages.js", accountAsset("application/javascript; charset=utf-8", accountPagesJSVersioned))
 			se.Router.GET("/api/account-pages.css", accountAsset("text/css; charset=utf-8", accountPagesCSS))
 
 			return se.Next()
@@ -127,6 +127,7 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 			d.Collection = col.Name
 			d.Token = token
 			d.Email = email
+			d.OtherWays = accountOtherWays(col)
 		} else {
 			status = http.StatusBadRequest
 			d.Invalid = true
@@ -145,17 +146,30 @@ func accountPage(kind string) func(e *core.RequestEvent) error {
 	}
 }
 
+// accountOtherWays reports whether a password or an email code can finish a
+// sign-in on its own. With MFA enabled a single factor cannot, so both must be on.
+func accountOtherWays(col *core.Collection) bool {
+	if col.MFA.Enabled {
+		return col.PasswordAuth.Enabled && col.OTP.Enabled
+	}
+
+	return col.PasswordAuth.Enabled || col.OTP.Enabled
+}
+
 type accountPageData struct {
 	Text              *PageText
 	Kind, Title       string
 	Collection, Token string
 	Email             string
 	Invalid           bool
+	// OtherWays: the collection offers sign-in by password or by an email code (both, with MFA),
+	// so the page may say that those keep working while the passkey is made elsewhere
+	OtherWays bool
 }
 
 var accountPageTemplate = template.Must(template.New("account").Funcs(template.FuncMap{
 	"accountCSSHash": func() string { return AssetHash(accountPagesCSS) },
-	"accountJSHash":  func() string { return AssetHash(accountPagesJS) },
+	"accountJSHash":  func() string { return AssetHash(accountPagesJSVersioned) },
 }).Parse(WithFavicon(`<!doctype html>
 <html lang="{{.Text.Lang}}"{{.Text.Attrs}}>
 <head>
@@ -171,23 +185,28 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <main class="card" id="app" data-kind="{{.Kind}}" data-collection="{{.Collection}}" data-token="{{.Token}}">
 <h1>{{.Title}}</h1>
 {{if .Invalid}}<p class="msg err" role="alert">{{.Text.T "js.account.invalidLink"}}</p>
-{{else if eq .Kind "confirm-password-reset"}}<form id="form">
+{{else if eq .Kind "confirm-password-reset"}}<form id="form" method="post">
 <label>{{.Text.T "js.account.newPassword"}}<input name="password" type="password" autocomplete="new-password" required aria-describedby="status"></label>
 <label>{{.Text.T "js.account.confirmPassword"}}<input name="passwordConfirm" type="password" autocomplete="new-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.account.reset.button"}}</button>
 </form>
-{{else if eq .Kind "confirm-verification"}}<form id="form">
+{{else if eq .Kind "confirm-verification"}}<form id="form" method="post">
 <button type="submit">{{.Text.T "js.account.verify.button"}}</button>
 </form>
-{{else if eq .Kind "confirm-passkey-reset"}}<form id="form">
+{{else if eq .Kind "confirm-passkey-reset"}}<form id="form" method="post">
 <p class="sub">{{.Text.T "js.account.passkey.lead"}} <strong>{{.Email}}</strong></p>
 <p class="sub">{{.Text.T "js.account.passkey.warning"}}</p>
 <label>{{.Text.T "js.account.passkey.name"}}<input name="credentialName" type="text" autocomplete="off" maxlength="100"></label>
 <div id="totpField" hidden><label>{{.Text.T "js.account.passkey.code"}}<input name="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="status"></label></div>
 <button type="submit">{{.Text.T "js.account.passkey.button"}}</button>
 </form>
-<p id="done" class="sub" hidden><a href="/passkeys">{{.Text.T "js.account.passkey.signIn"}}</a></p>
-{{else}}<form id="form">
+<div id="otherBrowser" hidden>
+<p class="sub">{{.Text.T "js.passkeys.otherBrowser"}}{{if .OtherWays}} {{.Text.T "js.passkeys.signInKeepsWorking"}}{{end}}</p>
+<button type="button" id="copyLink">{{.Text.T "js.passkeys.copyLink"}}</button>
+<p id="copied" class="sub" role="status"></p>
+</div>
+<p id="done" class="sub" hidden><a href="/passkeys?collection={{.Collection}}">{{.Text.T "js.account.passkey.signIn"}}</a></p>
+{{else}}<form id="form" method="post">
 <p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
 <button type="submit">{{.Text.T "js.account.emailChange.button"}}</button>
@@ -198,10 +217,21 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 </body>
 </html>`)))
 
+// accountPagesJSVersioned is the script as served: its import of the passkeys
+// client names the client's versioned URL, so a cached older client (which may
+// lack an export the page needs) is never paired with this script.
+var accountPagesJSVersioned = rewritePasskeysClientImport(accountPagesJS)
+
 const accountPagesJS = `// posts the token of the email link to the confirm endpoint of its collection
+// the passkeys client is loaded only by the passkey-reset path (see passkeyReset),
+// so the other kinds never depend on a client that a mixed-version rollout may lack
+
 let MESSAGES = {};
 try { MESSAGES = JSON.parse(document.getElementById("i18n").textContent); } catch (e) { /* English keys show */ }
-const t = (key) => (Object.prototype.hasOwnProperty.call(MESSAGES, key) ? MESSAGES[key] : key);
+const t = (key, args) => {
+  const msg = Object.prototype.hasOwnProperty.call(MESSAGES, key) ? MESSAGES[key] : key;
+  return msg.replace(/\{(\w+)\}/g, (m, k) => (args && k in args ? args[k] : m));
+};
 
 const root = document.getElementById("app");
 const form = root.querySelector("#form");
@@ -280,6 +310,30 @@ async function beginReset(base, field) {
   return body;
 }
 
+// tells the person this browser cannot make the passkey and offers the link for another one
+function showOtherBrowser(domain) {
+  show(t("js.passkeys.unsupportedDomain", { domain }) + " " + t("js.passkeys.unsupportedDomainHint"), false);
+  const box = document.getElementById("otherBrowser");
+  if (!box) return;
+  box.hidden = false;
+  const copy = document.getElementById("copyLink");
+  if (!navigator.clipboard || !navigator.clipboard.writeText) {
+    copy.hidden = true;
+    return;
+  }
+  if (!copy.dataset.bound) {
+    copy.dataset.bound = "1";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        document.getElementById("copied").textContent = t("js.passkeys.linkCopied");
+      } catch (e) {
+        document.getElementById("copied").textContent = "";
+      }
+    });
+  }
+}
+
 // registers a new passkey with the emailed token (begin, the browser, finish)
 async function passkeyReset() {
   if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) {
@@ -294,10 +348,19 @@ async function passkeyReset() {
       if (!begun) return;
     }
     let cred;
+    // a fresh copy each time: decodeOptions changes what it is given
+    const publicKey = decodeOptions(structuredClone(begun.options || begun.publicKey || begun));
     try {
-      // a fresh copy each time: decodeOptions changes what it is given
-      cred = await navigator.credentials.create({ publicKey: decodeOptions(structuredClone(begun.options || begun.publicKey || begun)) });
+      cred = await navigator.credentials.create({ publicKey });
     } catch (e) {
+      const { classifyCeremonyError } = await import("/api/passkeys-client.js");
+      const c = classifyCeremonyError(e, publicKey);
+      if (c.kind === "unsupported-domain") {
+        // this browser cannot use the passkey domain: the same link opens in another one
+        // (the begin is kept: it is not spent by a refusal that happens before any prompt)
+        showOtherBrowser(c.domain);
+        return;
+      }
       return show(t("js.account.passkey.cancelled"), false);
     }
     const fres = await fetch(base + "finish", {

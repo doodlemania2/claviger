@@ -604,10 +604,24 @@ type WebAuthnConfig struct {
 	// collections saved before the option existed load and serialize
 	// exactly as before.
 	Discoverable bool `form:"discoverable" json:"discoverable,omitempty"`
+
+	// RPID binds the collection's passkeys to its own domain (for example
+	// "fedhome.app") instead of the instance default. The ceremonies still run
+	// on the Claviger host; the browser accepts that through the RP ID domain's
+	// /.well-known/webauthn related-origins document (see
+	// docs/passkey-domains.md).
+	//
+	// Empty (the default) means the instance default RP ID, exactly as before.
+	// Omitted from the JSON when empty so collections serialize unchanged.
+	RPID string `form:"rpId" json:"rpId,omitempty"`
 }
 
 // Validate makes WebAuthnConfig validatable by implementing [validation.Validatable] interface.
 func (c WebAuthnConfig) Validate() error {
+	if err := ValidateWebAuthnRPID(c.RPID); err != nil {
+		return validation.Errors{"rpId": err}
+	}
+
 	return nil
 }
 

@@ -53,7 +53,7 @@ test("Passkey reset: the emailed link opens the hosted page and registers a pass
     });
     expect(res.status).toBe(204);
 
-    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(USER.email)));
+    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(USER.email)) && /confirm-passkey-reset\//.test(m.text));
     expect(mail.text).not.toContain("/_/#/");
     const path = mail.text.match(/\/auth\/confirm-passkey-reset\/[A-Za-z0-9._-]+/)?.[0] ?? "";
     expect(path).not.toBe("");
@@ -77,7 +77,13 @@ test("Passkey reset: the emailed link opens the hosted page and registers a pass
     await page.getByRole("button", { name: "Register new passkey" }).click();
 
     await expect(page.locator("#status")).toContainText("Your new passkey is registered");
-    await expect(page.getByRole("link", { name: "Go to the sign-in page" })).toHaveAttribute("href", "/passkeys");
+    await expect(page.getByRole("link", { name: "Go to the sign-in page" })).toHaveAttribute("href", "/passkeys?collection=users");
+    // the link lands on that collection's sign-in, not a WebAuthn-disabled error
+    await page.getByRole("link", { name: "Go to the sign-in page" }).click();
+    await expect(page).toHaveURL(/\/passkeys\?collection=users$/);
+    expect(new URL(page.url()).searchParams.get("collection")).toBe("users");
+    await expect(page.locator("body")).not.toContainText("not configured to allow WebAuthn");
+    await page.goBack();
 
     const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
     expect(credentials).toHaveLength(1);
@@ -139,7 +145,7 @@ test("Passkey reset: a cancelled prompt does not spend the authenticator code, a
         body: JSON.stringify({ email: user.email }),
     });
     expect(res.status).toBe(204);
-    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(user.email)));
+    const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(user.email)) && /confirm-passkey-reset\//.test(m.text));
     const path = mail.text.match(/\/auth\/confirm-passkey-reset\/[A-Za-z0-9._-]+/)?.[0] ?? "";
     expect(path).not.toBe("");
 

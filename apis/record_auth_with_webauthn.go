@@ -8,12 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -73,14 +69,6 @@ const (
 	webauthnDiscoverableMaxEntries = 256
 )
 
-// webauthnRPCacheEntry stores a precomputed *webauthn.WebAuthn keyed by the
-// settings inputs that affect it; on settings change the cacheKey mismatches
-// and the value is rebuilt.
-type webauthnRPCacheEntry struct {
-	cacheKey string
-	wa       *webauthn.WebAuthn
-}
-
 // webauthnUserAdapter wraps a PocketBase auth record to implement the
 // webauthn.User interface required by the go-webauthn library.
 type webauthnUserAdapter struct {
@@ -115,161 +103,6 @@ func (u *webauthnUserAdapter) WebAuthnCredentials() []webauthn.Credential {
 	return u.credentials
 }
 
-// initWebAuthn creates a new webauthn.WebAuthn instance configured from app settings.
-//
-// Hardenings (audit H4):
-//   - AppURL is required and must parse to scheme + host (no path, no fragment).
-//   - Non-https schemes are rejected except for localhost/127.0.0.1/[::1] to
-//     keep local development workflows usable.
-//   - The computed *webauthn.WebAuthn is cached on app.Store with a cacheKey
-//     derived from the affecting settings; if AppURL or AppName changes the
-//     cache misses and the value is rebuilt. This avoids rebuilding for every
-//     request (perf) and ensures we don't keep using a stale relying-party
-//     config after a settings update.
-func initWebAuthn(app core.App) (*webauthn.WebAuthn, error) {
-	appURL := app.Settings().Meta.AppURL
-	if appURL == "" {
-		return nil, errors.New("application URL is not configured (Settings.Meta.AppURL)")
-	}
-
-	parsed, err := url.Parse(appURL)
-	if err != nil {
-		return nil, fmt.Errorf("invalid application URL: %w", err)
-	}
-	if parsed.Host == "" {
-		return nil, errors.New("application URL must include a host")
-	}
-
-	rpID := parsed.Hostname()
-	if rpID == "" {
-		return nil, errors.New("application URL must include a hostname")
-	}
-
-	// reject non-https except for local dev hosts (WebAuthn spec requires a
-	// secure context except for localhost loopback addresses)
-	if parsed.Scheme != "https" {
-		if !isLocalWebAuthnHost(rpID) {
-			return nil, fmt.Errorf("application URL must use https for WebAuthn (got %q)", parsed.Scheme)
-		}
-		if parsed.Scheme != "http" {
-			return nil, fmt.Errorf("application URL scheme %q is not supported for WebAuthn", parsed.Scheme)
-		}
-	}
-
-	// origin must be scheme://host[:port] only; trailing path/fragment must
-	// not leak into RPOrigins or the browser will reject the assertion.
-	origin := parsed.Scheme + "://" + parsed.Host
-	rpOrigins := []string{origin}
-
-	if envRPID := strings.TrimSpace(os.Getenv("WEBAUTHN_RP_ID")); envRPID != "" {
-		rpID = envRPID
-	}
-
-	if envOrigins := os.Getenv("WEBAUTHN_RP_ORIGINS"); envOrigins != "" {
-		overrideOrigins := make([]string, 0, 4)
-		for _, raw := range strings.Split(envOrigins, ",") {
-			raw = strings.TrimSpace(raw)
-			if raw == "" {
-				continue
-			}
-
-			u, err := url.Parse(raw)
-			if err != nil {
-				return nil, fmt.Errorf("invalid WebAuthn RP origin %q: %w", raw, err)
-			}
-			if u.Host == "" {
-				return nil, fmt.Errorf("invalid WebAuthn RP origin %q: missing host", raw)
-			}
-
-			host := u.Hostname()
-			if host == "" {
-				return nil, fmt.Errorf("invalid WebAuthn RP origin %q: missing hostname", raw)
-			}
-
-			if u.Scheme != "https" {
-				if !isLocalWebAuthnHost(host) {
-					return nil, fmt.Errorf("WebAuthn RP origin must use https (got %q)", u.Scheme)
-				}
-				if u.Scheme != "http" {
-					return nil, fmt.Errorf("WebAuthn RP origin scheme %q is not supported", u.Scheme)
-				}
-			}
-
-			if u.Path != "" && u.Path != "/" {
-				return nil, fmt.Errorf("invalid WebAuthn RP origin %q: path is not allowed", raw)
-			}
-			if u.RawQuery != "" {
-				return nil, fmt.Errorf("invalid WebAuthn RP origin %q: query is not allowed", raw)
-			}
-			if u.Fragment != "" {
-				return nil, fmt.Errorf("invalid WebAuthn RP origin %q: fragment is not allowed", raw)
-			}
-
-			overrideOrigins = append(overrideOrigins, u.Scheme+"://"+u.Host)
-		}
-
-		if len(overrideOrigins) == 0 {
-			return nil, errors.New("WEBAUTHN_RP_ORIGINS does not contain any valid origins")
-		}
-
-		rpOrigins = overrideOrigins
-	}
-
-	for _, rpOrigin := range rpOrigins {
-		rpOriginURL, err := url.Parse(rpOrigin)
-		if err != nil {
-			continue
-		}
-		host := strings.ToLower(rpOriginURL.Hostname())
-		rpIDLower := strings.ToLower(rpID)
-		if host == rpIDLower || strings.HasSuffix(host, "."+rpIDLower) {
-			continue
-		}
-		app.Logger().Warn("webauthn_rp_config_mismatch",
-			"rpId", rpID,
-			"origin", rpOrigin,
-		)
-	}
-
-	// The RP-ID must be a domain, never an IP address. The WebAuthn spec calls
-	// for a "valid domain string" and browsers refuse an IP-based RP-ID
-	// outright, so an IP here can never complete a real ceremony.
-	//
-	// go-webauthn only began enforcing this in v0.18.0; v0.17.4 accepted an IP
-	// at config time and let it fail later in the browser. Check it here so the
-	// failure is an actionable configuration error rather than an opaque
-	// library message, and so the behaviour no longer depends on the library
-	// version. Note this runs *after* the WEBAUTHN_RP_ID override, so binding
-	// the app to http://127.0.0.1:8090 and setting WEBAUTHN_RP_ID=localhost
-	// remains a working local-dev setup.
-	if net.ParseIP(rpID) != nil {
-		return nil, fmt.Errorf(
-			"WebAuthn RP-ID must be a domain, not an IP address (got %q); "+
-				"use http://localhost:<port> as the application URL, or set WEBAUTHN_RP_ID to a domain",
-			rpID,
-		)
-	}
-
-	cacheKey := app.Settings().Meta.AppName + "\x00" + rpID + "\x00" + strings.Join(rpOrigins, "\x00")
-	if raw, ok := app.Store().GetOk(webauthnRPCacheKey); ok {
-		if cached, ok := raw.(*webauthnRPCacheEntry); ok && cached != nil && cached.cacheKey == cacheKey && cached.wa != nil {
-			return cached.wa, nil
-		}
-	}
-
-	config := &webauthn.Config{
-		RPDisplayName: app.Settings().Meta.AppName,
-		RPID:          rpID,
-		RPOrigins:     rpOrigins,
-	}
-	wa, err := webauthn.New(config)
-	if err != nil {
-		return nil, err
-	}
-	app.Store().Set(webauthnRPCacheKey, &webauthnRPCacheEntry{cacheKey: cacheKey, wa: wa})
-	return wa, nil
-}
-
 // isLocalWebAuthnHost reports whether the given RP-ID is a loopback host that
 // WebAuthn permits over plain http.
 func isLocalWebAuthnHost(host string) bool {
@@ -291,40 +124,6 @@ func sanitizeWebAuthnName(s string) string {
 		}
 		return r
 	}, s)
-}
-
-// loadUserCredentials loads all WebAuthn credentials for a given record from the database.
-func loadUserCredentials(app core.App, record *core.Record) ([]webauthn.Credential, error) {
-	records, err := app.FindAllRecords(
-		core.CollectionNameWebAuthnCredentials,
-		dbx.HashExp{
-			"collectionRef": record.Collection().Id,
-			"recordRef":     record.Id,
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	credentials := make([]webauthn.Credential, 0, len(records))
-	for _, r := range records {
-		proxy := &core.WebAuthnCredential{Record: r}
-		cred, err := proxy.ToWebAuthnCredential()
-		if err != nil {
-			// audit L1: a credential row failing to decode means the row is
-			// corrupt or the on-disk format has drifted -- log it instead of
-			// silently dropping the credential.
-			app.Logger().Warn("webauthn_credential_decode_failed",
-				"credentialRecordId", r.Id,
-				"recordRef", record.Id,
-				"collectionRef", record.Collection().Id,
-				"error", err,
-			)
-			continue
-		}
-		credentials = append(credentials, cred)
-	}
-	return credentials, nil
 }
 
 // webauthnGCOnce ensures the background eviction goroutine is started at most
@@ -651,17 +450,18 @@ func recordWebAuthnRegisterBegin(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many registration attempts, please try again later.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
-	existingCreds, err := loadUserCredentials(e.App, record)
+	existingCreds, totalCreds, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load existing credentials.", err)
 	}
 
-	if err := requirePasskeyEnrolmentProof(e, record, len(existingCreds) > 0); err != nil {
+	// a passkey of another RP still counts as "has a passkey" for the proof
+	if err := requirePasskeyEnrolmentProof(e, record, totalCreds > 0); err != nil {
 		return err
 	}
 
@@ -740,12 +540,12 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 		return e.BadRequestError("Session does not match the authenticated user.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
-	existingCreds, err := loadUserCredentials(e.App, record)
+	existingCreds, _, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load existing credentials.", err)
 	}
@@ -778,13 +578,7 @@ func recordWebAuthnRegisterFinish(e *core.RequestEvent) error {
 		return e.BadRequestError("Registration failed.", nil)
 	}
 
-	wcRecord := core.NewWebAuthnCredential(e.App)
-	wcRecord.SetCollectionRef(collection.Id)
-	wcRecord.SetRecordRef(record.Id)
-	wcRecord.FromWebAuthnCredential(*cred)
-	if form.Name != "" {
-		wcRecord.SetName(form.Name)
-	}
+	wcRecord := newWebAuthnCredentialRow(e.App, collection, record, wa.Config.RPID, cred, form.Name)
 
 	if err := core.SaveForOwner(e.App, auditContext(e), record, wcRecord.Record); err != nil {
 		return firstApiError(err, e.InternalServerError("Failed to save WebAuthn credential.", err))
@@ -842,7 +636,7 @@ func recordWebAuthnLoginBegin(e *core.RequestEvent) error {
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextWebAuthn)
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
@@ -850,16 +644,15 @@ func recordWebAuthnLoginBegin(e *core.RequestEvent) error {
 	// always perform both lookups for timing equalization
 	record := resolveAuthRecordByIdentity(e.App, collection, form.Identity)
 
-	// always load creds; for unknown identities we still pay the credential-
-	// load wall-clock cost via the decoy path below
+	// load the usable creds; unknown identities pay the wall-clock cost via
+	// the decoy path below
 	var existingCreds []webauthn.Credential
 	if record != nil {
-		if loaded, lerr := loadUserCredentials(e.App, record); lerr == nil {
-			existingCreds = loaded
-		}
+		existingCreds, _, _ = loadUserCredentialsFor(e.App, collection, record)
 	}
 
-	// Decoy path: identity unknown OR no registered credentials. Build the
+	// Decoy path: unknown identity, or no credential usable under this
+	// collection's RP ID (none, or only another RP's). Build the
 	// options through the same code path as a genuine response. The session is
 	// NOT stored (so unauthenticated decoys can never fill the session cap and
 	// evict real ceremonies); login-finish for the returned token then finds no
@@ -977,12 +770,12 @@ func recordWebAuthnLoginFinish(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many attempts, please try again later.", nil)
 	}
 
-	wa, err := initWebAuthn(e.App)
+	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)
 	}
 
-	existingCreds, err := loadUserCredentials(e.App, record)
+	existingCreds, _, err := loadUserCredentialsFor(e.App, collection, record)
 	if err != nil {
 		return e.InternalServerError("Failed to load credentials.", err)
 	}
@@ -1110,7 +903,9 @@ func (form *webauthnPatchCredentialForm) validate() error {
 //
 // Returns a summary of each credential (id, name, created, lastUsed,
 // signCount, transports) without exposing sensitive fields like public keys.
-// lastUsed is null for a credential with no recorded use. The endpoint is
+// lastUsed is null for a credential with no recorded use. rpId is the RP ID the
+// passkey was registered for (a legacy credential reports the instance default)
+// and usable says whether it can sign in under the collection's current RP ID. The endpoint is
 // owner-scoped and selects its output explicitly, so the collection's hidden
 // fields stay hidden from the generic records API.
 func recordWebAuthnListCredentials(e *core.RequestEvent) error {
@@ -1139,6 +934,9 @@ func recordWebAuthnListCredentials(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to load credentials.", err)
 	}
 
+	// an unconfigured AppURL leaves the scope empty: nothing is usable then
+	scope, _ := newWebAuthnRPScope(e.App, collection)
+
 	result := make([]map[string]any, 0, len(records))
 	for _, r := range records {
 		proxy := &core.WebAuthnCredential{Record: r}
@@ -1161,6 +959,8 @@ func recordWebAuthnListCredentials(e *core.RequestEvent) error {
 			"lastUsed":   lastUsed,
 			"signCount":  proxy.SignCount(),
 			"transports": transports,
+			"rpId":       scope.resolve(r),
+			"usable":     scope.effective != "" && scope.usable(r),
 		})
 	}
 

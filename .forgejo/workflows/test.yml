@@ -1,3 +1,20 @@
+# TDP-1066 TRUST GUARD. Every job on a trusted label carries the trusted `if:` (not a fork or AGit pull_request), and
+# every pull_request job that can run in the sandbox has a `<job>-sandbox` twin on tdp-sandbox with the complementary
+# `if:`. This is ROUTING for workflows we wrote (trunk, same-repo PRs); it is not the gate for an approved fork PR,
+# which runs its own copy of this file (see FORK-PR SAFETY below). Per-job decision (PR-triggered jobs):
+#   test          trusted-only  runs on the tdp-fast macOS host runner; the 100-minute apis shards also exceed the sandbox cap
+#   changes       twin          no docker, no secrets
+#   postgres      twin          `services:` work in the sandbox; the twin needs changes-sandbox only (test is trusted-only)
+#   ui-dist       twin          npm build and git diff, no docker, no secrets
+#   e2e           twin          no docker, no secrets (playwright --with-deps needs apt: may fail in the sandbox)
+#   docker-build  trusted-only  needs the host Docker socket (docker run/build/volume/cp)
+#   coverage      trusted-only  consumes the coverage artifacts of `test`, which is trusted-only
+#   owned-checks  twin          Go scripts and git, no docker, no secrets
+#   security      twin          downloads tools from the internet, reads no secret
+#   ci-ok         twin          ci-ok-sandbox needs the six sandbox twins; the required check `ci-ok` is unchanged for normal PRs
+#   mirror-status trusted-only  reads GH_MIRROR_STATUS_TOKEN and posts a status (push events only)
+#   notify-failure trusted-only reads NTFY_URL (push events only)
+#
 # Forgejo Actions port of the GitHub workflow (#802). Forgejo is canonical for this repo; GitHub is a read-only
 # push mirror that runs only release.yaml. Forgejo runs ONLY .forgejo/workflows/ when that folder exists.
 #
@@ -66,6 +83,10 @@ jobs:
   # rest shard.
   test:
     name: test ${{ matrix.shard.id }}
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     timeout-minutes: 100
     runs-on: ${{ vars.CI_FAST_RUNNER || 'tdp-fast' }}
     strategy:
@@ -142,7 +163,11 @@ jobs:
   # On a PR, the Postgres shards run only when the change touches the data layer (K3s, 2026-12-07: tdp-linux is two
   # slots shared by the fleet). Pushes to master and manual runs always run the full matrix, so a Postgres regression
   # from a change outside these paths shows up on master, one merge late.
-  changes:
+  changes: &changes
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 5
     outputs:
@@ -180,6 +205,16 @@ jobs:
             echo "db=false" >> "$GITHUB_OUTPUT"
           fi
 
+  # Sandbox twin (TDP-1066): same steps, only name, if and runs-on differ.
+  changes-sandbox:
+    <<: *changes
+    name: changes (sandbox)
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    runs-on: tdp-sandbox
+
   # PostgreSQL storage (#106): the tagged integration tests and the regular suites against a
   # real server. Runs after `test` so a broken SQLite suite stops here first.
   #
@@ -195,12 +230,16 @@ jobs:
   # rest: about 47/53 by time). The third shard runs every other package and the
   # Postgres-only steps (tagged tests, several replicas, migrate-db). Each shard has its own
   # pass minimum, set at about 80% of what it passes today.
-  postgres:
+  postgres: &postgres
     name: postgres ${{ matrix.pg }} ${{ matrix.shard.id }}
     timeout-minutes: 120
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     needs: [test, changes]
-    if: needs.changes.outputs.db == 'true'
+    if: >-
+      ${{ needs.changes.outputs.db == 'true'
+          && !(github.event_name == 'pull_request'
+               && (github.event.pull_request.head.repo.full_name != github.repository
+                   || github.event.pull_request.flow != 0)) }}
     strategy:
       fail-fast: false
       matrix:
@@ -291,10 +330,35 @@ jobs:
         if: matrix.shard.id == 'rest'
         run: scripts/test_migrate_db_smoke.sh
 
+  # Sandbox twin (TDP-1066). `test` is trusted-only (macOS host runner), so the twin needs only changes-sandbox. The
+  # matrix is repeated because a merge key cannot rewrite the needs.changes reference inside it.
+  postgres-sandbox:
+    <<: *postgres
+    name: postgres ${{ matrix.pg }} ${{ matrix.shard.id }} (sandbox)
+    needs: [changes-sandbox]
+    if: >-
+      ${{ needs.changes-sandbox.outputs.db == 'true'
+          && github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    runs-on: tdp-sandbox
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ${{ fromJSON(needs.changes-sandbox.outputs.pg) }}
+        shard:
+          - { id: apis-a, packages: "./tests ./apis", run: "^Test([A-F]|O)", min: 850 }
+          - { id: apis-b, packages: "./tests ./apis", run: "^Test[^A-FO]", min: 1000 }
+          - { id: rest, packages: "./tests ./core ./oidc ./cmd ./forms ./mails ./plugins/jsvm ./plugins/migratecmd", run: "", min: 2400 }
+
   # ui/dist is committed, and release.yaml rebuilds it exactly like this before GoReleaser,
   # whose dirty-tree check then refuses a stale dist (v1.0.0, #173). Catch that here instead.
-  ui-dist:
+  ui-dist: &ui-dist
     name: ui/dist is current
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     timeout-minutes: 15
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     steps:
@@ -315,13 +379,27 @@ jobs:
             exit 1
           fi
 
+  # Sandbox twin (TDP-1066).
+  ui-dist-sandbox:
+    <<: *ui-dist
+    name: ui/dist is current (sandbox)
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    runs-on: tdp-sandbox
+
   # Browser end-to-end tests (e2e/): the admin UI and the hosted pages (/passkeys, /oidc/*,
   # /orgs/*) driven in Chromium against a real binary. Runs on pushes, manual runs and every PR (#190).
   #
   # The Playwright version is pinned in e2e/package.json; `playwright install` fetches the
   # matching Chromium build (about 150 MB), so a runner that cannot reach the Playwright CDN
   # fails here with the download error.
-  e2e:
+  e2e: &e2e
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     # On every PR too (#190): the job only ran on master pushes, so a runner image change broke it for four
     # merges while every PR stayed green.
     # 60, not 30: the first Forgejo run reached test 76 of 111 in 30 minutes on tdp-linux.
@@ -365,6 +443,17 @@ jobs:
             e2e/.run/server.log
           retention-days: 7
 
+  # Sandbox twin (TDP-1066). Needs no docker and no secrets; `playwright install --with-deps` runs apt (sudo when not
+  # root), which the sandbox may refuse: if so this twin fails for fork PRs and the reviewer re-pushes the branch.
+  e2e-sandbox:
+    <<: *e2e
+    name: e2e (sandbox)
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    runs-on: tdp-sandbox
+
   # Needs the host Docker daemon (docker run/build, a named volume, docker exec); tdp-linux mounts its socket.
   #
   # The job is itself a container on a per-job network, and the containers it starts through the socket are its
@@ -375,6 +464,10 @@ jobs:
   # (run id + job) in its name and a ci.job label, and the last step removes them, so concurrent runs on one host
   # never collide.
   docker-build:
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     timeout-minutes: 30
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     needs: test
@@ -543,6 +636,10 @@ jobs:
   # statements. Reads the profiles the test shards upload.
   coverage:
     needs: test
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     timeout-minutes: 15
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     steps:
@@ -611,8 +708,12 @@ jobs:
 
   # Owned-code checks that need no test run: the owned list is current for new files (changedlines checks that on
   # PRs), size and complexity caps with a grandfather list that only shrinks, and committed personal data.
-  owned-checks:
+  owned-checks: &owned-checks
     name: owned code (caps, PII)
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     timeout-minutes: 10
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     steps:
@@ -658,9 +759,23 @@ jobs:
           check pii .github/pii-allowlist.json
           check lines .gitleaksignore
 
+  # Sandbox twin (TDP-1066).
+  owned-checks-sandbox:
+    <<: *owned-checks
+    name: owned code (caps, PII) (sandbox)
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    runs-on: tdp-sandbox
+
   # Secrets, SAST and dependency audit. Secrets and Semgrep look at what the change adds; the weekly full scans
   # are in security-weekly.yml.
-  security:
+  security: &security
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     timeout-minutes: 20
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     env:
@@ -728,6 +843,16 @@ jobs:
       # DROPPED on Forgejo: the OSV-Scanner step (report only on GitHub) used a GitHub-only composite action. The
       # blocking dependency gates are govulncheck and npm audit above; OSV was advisory and never failed a run.
 
+  # Sandbox twin (TDP-1066). No secrets are read; tools download from the internet, which the sandbox allows.
+  security-sandbox:
+    <<: *security
+    name: security (sandbox)
+    if: >-
+      ${{ github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    runs-on: tdp-sandbox
+
   # The one required check: every needed job succeeded. A skipped needed job counts as a failure, except postgres on
   # a PR that does not touch the data layer (the changes job said so, and it must itself have succeeded).
   # Make `ci-ok` the required status check in the Forgejo branch protection for master (the check name is
@@ -735,7 +860,11 @@ jobs:
   # verify: the exact status-check context string on this Forgejo version.
   ci-ok:
     name: ci-ok
-    if: always()
+    if: >-
+      ${{ always()
+          && !(github.event_name == 'pull_request'
+               && (github.event.pull_request.head.repo.full_name != github.repository
+                   || github.event.pull_request.flow != 0)) }}
     needs: [changes, test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security]
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 5
@@ -752,6 +881,32 @@ jobs:
           print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
           sys.exit(1 if bad else 0)'
 
+  # Sandbox twin of ci-ok (TDP-1066): for a fork or AGit PR only. The trusted-only jobs (test, docker-build, coverage)
+  # are absent for such a PR, so this aggregates the sandbox twins alone. Branch protection still requires `ci-ok`,
+  # which is skipped for an untrusted PR: a maintainer re-pushes the branch to this repo to get the full run.
+  ci-ok-sandbox:
+    name: ci-ok (sandbox)
+    if: >-
+      ${{ always()
+          && github.event_name == 'pull_request'
+          && (github.event.pull_request.head.repo.full_name != github.repository
+              || github.event.pull_request.flow != 0) }}
+    needs: [changes-sandbox, postgres-sandbox, ui-dist-sandbox, e2e-sandbox, owned-checks-sandbox, security-sandbox]
+    runs-on: tdp-sandbox
+    timeout-minutes: 5
+    steps:
+      - name: Every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          PG_OPTIONAL: ${{ github.event_name == 'pull_request' && needs.changes-sandbox.result == 'success' && needs.changes-sandbox.outputs.db == 'false' }}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json,os,sys
+          ok=lambda k,r: r=="success" or (k=="postgres-sandbox" and r=="skipped" and os.environ["PG_OPTIONAL"]=="true")
+          bad={k:v["result"] for k,v in json.load(sys.stdin).items() if not ok(k,v["result"])}
+          print("\n".join(f"{k}: {v}" for k,v in bad.items()) or "all succeeded")
+          sys.exit(1 if bad else 0)'
+
   # Tells the GitHub mirror that this master commit passed, as the commit status
   # "forgejo/ci-ok". The mirror's release.yaml refuses to release a tag without it.
   # Push events only, so the token secret is never read in a pull_request run. The
@@ -760,7 +915,11 @@ jobs:
     runs-on: ${{ vars.RUNNER_LIGHT || 'tdp-k3s-claviger' }}
     timeout-minutes: 10
     needs: [ci-ok]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: >-
+      ${{ github.event_name == 'push' && github.ref == 'refs/heads/master'
+          && !(github.event_name == 'pull_request'
+               && (github.event.pull_request.head.repo.full_name != github.repository
+                   || github.event.pull_request.flow != 0)) }}
     steps:
       - name: Post forgejo/ci-ok to the GitHub mirror
         shell: bash # process substitution below keeps the token off the command line
@@ -802,7 +961,11 @@ jobs:
     timeout-minutes: 5
     needs: [test, postgres, ui-dist, e2e, docker-build, coverage, owned-checks, security, mirror-status]
     # Push events only, so the NTFY_URL secret is never read in a pull_request run.
-    if: always() && github.event_name == 'push' && contains(needs.*.result, 'failure')
+    if: >-
+      ${{ always() && github.event_name == 'push' && contains(needs.*.result, 'failure')
+          && !(github.event_name == 'pull_request'
+               && (github.event.pull_request.head.repo.full_name != github.repository
+                   || github.event.pull_request.flow != 0)) }}
     steps:
       # Failure notice -> ntfy, when the NTFY_URL secret is set.
       # NTFY_URL is the FULL publish URL including the topic and ?auth=..., so it is a

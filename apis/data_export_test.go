@@ -197,6 +197,33 @@ func TestSelfServiceExportNeedsPasskeyWhenEnrolled(t *testing.T) {
 	}
 }
 
+// A passkey bound to another RP ID cannot give the step-up proof, so an account
+// that holds only such passkeys falls back to its password (it is not locked out).
+func TestSelfServiceExportFallsBackToPasswordWithOnlyOrphanedPasskeys(t *testing.T) {
+	env := newExportEnv(t)
+
+	creds, _ := env.app.FindCollectionByNameOrId(core.CollectionNameWebAuthnCredentials)
+	c := core.NewRecord(creds)
+	c.Id = core.GenerateDefaultRandomId()
+	c.Set("collectionRef", env.user.Collection().Id)
+	c.Set("recordRef", env.user.Id)
+	c.Set("name", "elsewhere")
+	c.Set("rpId", "other.example.net")
+	if err := env.app.UnsafeWithoutHooks().SaveNoValidate(c); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := env.do(http.MethodPost, "/api/me/export", `{"password":"1234567890"}`, env.userTok)
+	if code == http.StatusForbidden || strings.Contains(body, "passkey_step_up_required") {
+		t.Fatalf("an orphaned passkey must not demand a step-up, got %d %s", code, body)
+	}
+
+	// the password alone is enough: the export request is accepted
+	if code != http.StatusAccepted {
+		t.Fatalf("the password fallback must start the export, got %d %s", code, body)
+	}
+}
+
 func TestSuperuserExportForAnySubject(t *testing.T) {
 	env := newExportEnv(t)
 

@@ -33,7 +33,7 @@ button[disabled] { opacity: .55; cursor: not-allowed; }
 [hidden] { display: none !important; }
 `
 
-const loginJS = `import { PasskeysClient } from "/api/passkeys-client.js";
+const loginJS = `import { PasskeysClient, ceremonyKind, ceremonyDomain } from "/api/passkeys-client.js";
 
 // the strings of the page, in the language the server negotiated (the JSON data block in the head)
 let MESSAGES = {};
@@ -474,13 +474,11 @@ passkeyBtn.addEventListener("click", async () => {
     if (!secondFactor(res)) fail(t("js.signin.passkeyIncomplete"));
   } catch (err) {
     if (err && err.status === 401 && secondFactor(err.response)) return;
-    if (err && err.status === 400 && err.response && err.response.data && err.response.data.captchaToken) {
-      fail(t("js.captcha.checkFailed"));
-      return;
-    }
-    if (err && err.status === 429) {
-      fail(t("js.tooMany"));
-      return;
+    if (err && err.status === 400 && err.response && err.response.data && err.response.data.captchaToken) return fail(t("js.captcha.checkFailed"));
+    if (err && err.status === 429) return fail(t("js.tooMany"));
+    if (ceremonyKind(err) === "unsupported-domain") { // fall through to the other methods, the first one focused
+      fail(fmt("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(err) }) + " " + fmt("js.passkeys.unsupportedDomainHint"));
+      return (!pw.hidden ? pw.elements.password : smsPhone.elements.phone).focus();
     }
     fail(err && /captcha/i.test(err.message || "") ? err.message : t("js.signin.passkeyIncomplete"));
   }

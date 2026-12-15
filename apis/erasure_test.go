@@ -472,3 +472,25 @@ func TestErasureSecretNeverLeavesThroughTheAPI(t *testing.T) {
 		}
 	}
 }
+
+// Passkeys bound to another RP ID cannot give the step-up proof: an account that
+// holds only those falls back to its password instead of being locked out.
+func TestErasureFallsBackToPasswordWithOnlyOrphanedPasskeys(t *testing.T) {
+	env := newErasureEnv(t)
+
+	creds, _ := env.app.FindCollectionByNameOrId(core.CollectionNameWebAuthnCredentials)
+	c := core.NewRecord(creds)
+	c.Id = core.GenerateDefaultRandomId()
+	c.Set("collectionRef", env.user.Collection().Id)
+	c.Set("recordRef", env.user.Id)
+	c.Set("name", "elsewhere")
+	c.Set("rpId", "other.example.net")
+	if err := env.app.UnsafeWithoutHooks().SaveNoValidate(c); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := env.do(http.MethodPost, "/api/me/erasure", `{"password":"1234567890"}`, env.userTok)
+	if code != http.StatusAccepted {
+		t.Fatalf("an orphaned passkey must not demand a step-up, got %d %s", code, body)
+	}
+}

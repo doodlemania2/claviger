@@ -1,4 +1,4 @@
-import { PasskeysClient } from "/api/passkeys-client.js";
+import { PasskeysClient, ceremonyKind, ceremonyDomain } from "/api/passkeys-client.js";
 
 // the strings of the page, in the language the server negotiated (see the JSON data block in the head)
 let MESSAGES = {};
@@ -181,6 +181,26 @@ async function sendRecovery() {
   }
 }
 
+// A browser that cannot use the passkey domain of this collection (no related
+// origins): say so plainly and put the other ways to sign in in front of the
+// person, focused. Returns true when it handled the error.
+function unsupportedDomain(e, place) {
+  if (ceremonyKind(e) !== "unsupported-domain") return false;
+  showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint"), "err", place);
+  if (place !== "login") return true;
+  if (!$("recovery").hidden) {
+    // a passkey-only collection: the emailed link is the other way in
+    $("recoveryForm").hidden = false;
+    $("linkRecovery").setAttribute("aria-expanded", "true");
+    $("recoveryEmail").focus();
+  } else {
+    $("pwForm").hidden = false;
+    $("linkPasswordLogin").setAttribute("aria-expanded", "true");
+    $("pwEmail").focus();
+  }
+  return true;
+}
+
 async function loginWithPasskey() {
   showMsg("");
   stopAutofill();
@@ -191,6 +211,7 @@ async function loginWithPasskey() {
     showMsg(t("js.passkeys.signedIn"), "ok");
     $("btnRegister").focus();
   } catch (e) {
+    if (unsupportedDomain(e, "login")) return;
     showMsg(t("js.passkeys.loginFailed", { error: e.message }), "err", "login");
   }
 }
@@ -316,6 +337,7 @@ async function registerPasskey() {
     showMsg(t("js.passkeys.registered"), "ok");
     loadCredentials();
   } catch (e) {
+    if (ceremonyKind(e) === "unsupported-domain") return showMsg(t("js.passkeys.unsupportedDomain", { domain: ceremonyDomain(e) }) + " " + t("js.passkeys.unsupportedDomainHint"), "err");
     showMsg(t("js.passkeys.registerFailed", { error: e.message }), "err");
   }
 }

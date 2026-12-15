@@ -99,7 +99,21 @@ export function pageConfirmPasskeyReset(route) {
             if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;
             publicKey = decodePublicKeyOptions(publicKey);
 
-            const cred = await navigator.credentials.create({ publicKey });
+            let cred;
+            try {
+                cred = await navigator.credentials.create({ publicKey });
+            } catch (e) {
+                // a browser without related origins refuses a passkey domain other than this one
+                const host = location.hostname.toLowerCase();
+                const rpId = String(publicKey.rp?.id || "").toLowerCase();
+                const refused = e?.name === "SecurityError" || /relying party ID|registrable domain/i.test(e?.message || "");
+                if (refused && !(rpId && (host === rpId || host.endsWith("." + rpId)))) {
+                    throw new Error(
+                        "This browser cannot use passkeys for " + (rpId || host) + " yet. Use Chrome, Edge or Safari, or sign in another way.",
+                    );
+                }
+                throw e;
+            }
 
             // finish
             const finishRes = await fetch(basePath + "/confirm-passkey-reset/finish", {
