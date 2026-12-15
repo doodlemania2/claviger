@@ -63,13 +63,18 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
     }
     let publicKey = begin.body.options;
     if (publicKey && publicKey.publicKey) publicKey = publicKey.publicKey;
-    const cred = await navigator.credentials.create({ publicKey: helpers.decodePublicKeyOptions(publicKey) });
+    publicKey = helpers.decodePublicKeyOptions(publicKey);
+    const cred = await helpers.withCeremony(publicKey, () => navigator.credentials.create({ publicKey }));
     const name = root.querySelector("#deviceName").value.trim() || t("js.recovery.defaultDevice");
     const fin = await api(base + "/confirm-passkey-reset/finish", {
       body: Object.assign({ token: resetToken, sessionToken: begin.body.sessionToken, name }, helpers.encodeAttestation(cred)),
     });
     if (!fin.ok) throw new Error("finish");
   } catch (err) {
+    if (helpers.ceremonyKind(err) === "unsupported-domain") {
+      // this browser cannot use the passkey domain: the person finishes in another one
+      return say(t("js.passkeys.unsupportedDomain", { domain: helpers.ceremonyDomain(err) }) + " " + t("js.passkeys.otherBrowser"));
+    }
     return say(t("js.recovery.enrollFailed"));
   }
   resetToken = "";

@@ -47,6 +47,9 @@ func TestAccountPages(t *testing.T) {
 		"/auth/confirm-passkey-reset/" + passkeyReset: {200, []string{
 			`data-kind="confirm-passkey-reset"`, `data-collection="users"`, `<strong>test@example.com</strong>`,
 			`name="credentialName"`, `name="totpCode"`, `id="totpField" hidden`, `href="/passkeys"`, `/api/account-pages.js`,
+			// the refused-domain help (an RP ID this browser cannot use): hidden until needed, in the page language
+			`id="otherBrowser" hidden`, `Open this link in Chrome, Edge or Safari`, `id="copyLink"`, `Copy link`,
+			`cannot use passkeys for {domain} yet`,
 		}, []string{"/_/", "<script>"}},
 		// a token with a forged signature is not accepted, whatever it claims
 		"/auth/confirm-passkey-reset/" + forged: {400, []string{"invalid or has expired"}, []string{"account-pages.js", "evil@example.com"}},
@@ -173,9 +176,10 @@ func TestAccountPagePasskeyResetScript(t *testing.T) {
 
 	(&tests.ApiScenario{
 		Name: "script", Method: http.MethodGet, URL: "/api/account-pages.js",
-		ExpectedStatus:  200,
-		ExpectedContent: []string{"/confirm-passkey-reset/", `base + "begin"`, `base + "finish"`, "navigator.credentials.create", "totpCode"},
-		ExpectedEvents:  map[string]int{"*": 0},
+		ExpectedStatus: 200,
+		ExpectedContent: []string{"/confirm-passkey-reset/", `base + "begin"`, `base + "finish"`, "navigator.credentials.create", "totpCode",
+			`import { classifyCeremonyError } from "/api/passkeys-client.js"`, `"unsupported-domain"`, "js.passkeys.unsupportedDomain"},
+		ExpectedEvents: map[string]int{"*": 0},
 	}).Test(t)
 }
 
