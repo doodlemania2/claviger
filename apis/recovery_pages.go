@@ -52,7 +52,7 @@ var recoveryPageTemplates = template.Must(template.Must(orgsPageTemplates.Clone(
 
 <section id="done" hidden>
 <p class="msg ok" id="doneText" role="status"></p>
-<p><a href="/passkeys">{{.Text.T "orgs.recovery.signIn"}}</a></p>
+<p><a id="signInLink" href="/passkeys">{{.Text.T "orgs.recovery.signIn"}}</a></p>
 </section>
 
 <section id="report" hidden>

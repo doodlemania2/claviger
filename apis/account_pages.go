@@ -191,7 +191,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <button type="button" id="copyLink">{{.Text.T "js.passkeys.copyLink"}}</button>
 <p id="copied" class="sub" role="status"></p>
 </div>
-<p id="done" class="sub" hidden><a href="/passkeys">{{.Text.T "js.account.passkey.signIn"}}</a></p>
+<p id="done" class="sub" hidden><a href="/passkeys?collection={{.Collection}}">{{.Text.T "js.account.passkey.signIn"}}</a></p>
 {{else}}<form id="form">
 <p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>

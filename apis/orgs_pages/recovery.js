@@ -80,6 +80,8 @@ root.querySelector("#enrollBtn").addEventListener("click", async () => {
   resetToken = "";
   root.querySelector("#totpCode").value = "";
   root.querySelector("#doneText").textContent = t("js.recovery.enrolled");
+  // /passkeys defaults to "users"; send the person to the collection the code belongs to
+  if (collection) root.querySelector("#signInLink").href = "/passkeys?collection=" + encodeURIComponent(collection);
   show("done");
 });
 

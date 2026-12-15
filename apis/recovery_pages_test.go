@@ -118,3 +118,22 @@ func TestRecoveryAssetsAndMarkup(t *testing.T) {
 		t.Error("the person's page must not use the staff session")
 	}
 }
+
+// The sign-in link on the person's page must carry the collection the code
+// belongs to: /passkeys defaults to `users`, where a congregation's collection
+// may have WebAuthn disabled. The script fills it in from the redeem response.
+func TestRecoveryPersonPageSignInLinkNamesTheCollection(t *testing.T) {
+	t.Parallel()
+
+	env := newRecoveryEnv(t)
+
+	_, html := env.get("/recovery")
+	if !strings.Contains(html, `id="signInLink"`) {
+		t.Error("the sign-in link needs an id the script can find")
+	}
+
+	_, js := env.get("/orgs/assets/recovery.js")
+	if !strings.Contains(js, `"/passkeys?collection=" + encodeURIComponent(collection)`) {
+		t.Error("the script does not point the sign-in link at the collection")
+	}
+}
