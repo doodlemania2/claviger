@@ -2,6 +2,7 @@ package core
 
 import (
 	"net"
+	"regexp"
 	"strings"
 
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
@@ -47,17 +48,8 @@ func ValidateWebAuthnRPID(rpID string) error {
 	return nil
 }
 
+var rpIDLabelRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 func validRPIDLabel(label string) bool {
-	if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-		return false
-	}
-
-	for i := 0; i < len(label); i++ {
-		c := label[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
-			return false
-		}
-	}
-
-	return true
+	return rpIDLabelRegex.MatchString(label)
 }
