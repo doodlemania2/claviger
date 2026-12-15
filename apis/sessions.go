@@ -186,7 +186,16 @@ func sessionsRevokeOthers(e *core.RequestEvent) error {
 		return err
 	}
 
-	n, err := core.RevokeSessions(e.App, e.Auth.Collection().Id, e.Auth.Id, core.SessionRevokedByUser, SessionIdFromRequest(e))
+	// the sessions and the keys of the account go together or not at all
+	var n int64
+	err := e.App.RunInTransaction(func(txApp core.App) (txErr error) {
+		n, txErr = core.RevokeSessions(txApp, e.Auth.Collection().Id, e.Auth.Id, core.SessionRevokedByUser, SessionIdFromRequest(e))
+		if txErr != nil {
+			return txErr
+		}
+
+		return core.RevokeAPIKeysByRecord(txApp.WithContext(auditContext(e)), e.Auth)
+	})
 	if err != nil {
 		return e.InternalServerError("Failed to revoke the sessions.", err)
 	}
@@ -239,16 +248,30 @@ func sessionsRevokeAll(e *core.RequestEvent) error {
 		reason = core.SessionRevokedByAdmin + ": " + r
 	}
 
-	n, err := core.RevokeSessions(e.App, target.Collection().Id, target.Id, reason, "")
+	// the sessions, the keys of the account and the token key go together or not at all
+	var n int64
+	err = e.App.RunInTransaction(func(txApp core.App) (txErr error) {
+		n, txErr = core.RevokeSessions(txApp, target.Collection().Id, target.Id, reason, "")
+		if txErr != nil {
+			return txErr
+		}
+
+		audited := txApp.WithContext(auditContext(e))
+		if txErr = core.RevokeAPIKeysByRecord(audited, target); txErr != nil {
+			return txErr
+		}
+
+		if form.InvalidateAllTokens {
+			target.RefreshTokenKey()
+			if txErr = audited.SaveNoValidate(target); txErr != nil {
+				return txErr
+			}
+		}
+
+		return nil
+	})
 	if err != nil {
 		return e.InternalServerError("Failed to revoke the sessions.", err)
-	}
-
-	if form.InvalidateAllTokens {
-		target.RefreshTokenKey()
-		if err := e.App.WithContext(auditContext(e)).SaveNoValidate(target); err != nil {
-			return e.InternalServerError("Failed to rotate the token key.", err)
-		}
 	}
 
 	if err := auditAction(e, "revoke_sessions", target, map[string]any{
