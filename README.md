@@ -41,6 +41,7 @@ JavaScript hooks. Every feature below is off, or has no effect, until you config
 | Feature | Notes |
 |---|---|
 | Passkeys (WebAuthn) | Register, sign in, manage and revoke per auth collection; counts as an MFA factor. See [Passkey API](#passkey-api). |
+| Passkeys on your own domain | A collection can bind its passkeys to its own domain (`webauthn.rpId`) while sign-in keeps running on the Claviger host, using related origin requests: [docs/passkey-domains.md](docs/passkey-domains.md) |
 | Passkey-only collections, step-up, passkey reset | Collections that accept no password, a fresh passkey check for sensitive actions, email recovery that clears passkeys ([#73](../../issues/73)) |
 | OpenID Connect provider | Authorization code, refresh and device flows under `/oidc`, plus the account chooser: [docs/oidc.md](docs/oidc.md) |
 | Church software SSO presets | Client templates and setup guides for Church Online Platform, MinistryPlatform, Blackbaud ID and a generic app, with a vendor survey. The guides are written from public documentation and are **not yet verified end to end**: [docs/sso](docs/sso/README.md) ([#85](../../issues/85)) |
