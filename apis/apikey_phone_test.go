@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
@@ -150,8 +149,8 @@ func TestAPIKeyPhoneChange(t *testing.T) {
 			}
 
 			// the old number finds nobody: no code is sent to it, and no account is made (sign-up is off)
+			// (the handler sends synchronously, so the count is final when the request returns)
 			env.request(phoneOldNumber)
-			time.Sleep(100 * time.Millisecond)
 			if n := len(env.fake.messages()); n != 1 {
 				t.Errorf("a code was sent to the old number: %d messages", n)
 			}
@@ -195,7 +194,7 @@ func TestAPIKeyPhoneChangeIsRefused(t *testing.T) {
 		{"create", http.MethodPost, "/api/collections/bidders/records", phoneKey, phone},
 		{"delete", http.MethodDelete, url, phoneKey, nil},
 		{"put", http.MethodPut, url, phoneKey, phone},
-		{"wrong collection", http.MethodPatch, "/api/collections/users/records/" + akUserId, phoneKey, phone},
+		{"collection without smsOtp", http.MethodPatch, "/api/collections/users/records/" + akUserId, phoneKey, phone},
 		{"key of another collection", http.MethodPatch, url, otherKey, phone},
 		{"key without the scope", http.MethodPatch, url, manageKey, phone},
 		{"provision key", http.MethodPatch, url, provKey, phone},
@@ -239,6 +238,9 @@ func TestAPIKeyPhoneChangeIsRefused(t *testing.T) {
 	// a number of another account: the same answer as the normal update path
 	status, body := env.do(http.MethodPatch, url, map[string]any{"phone": other.GetString("phone")}, phoneKey)
 	superStatus, superBody := env.do(http.MethodPatch, url, map[string]any{"phone": other.GetString("phone")}, env.superToken())
+	if code := validationCode(body, "phone"); code != "validation_not_unique" || validationCode(superBody, "phone") != code {
+		t.Errorf("duplicate number codes: key %q, superuser %q", code, validationCode(superBody, "phone"))
+	}
 	if status != superStatus || status != http.StatusBadRequest {
 		t.Errorf("duplicate number: key %d %v, superuser %d %v", status, body, superStatus, superBody)
 	}
@@ -284,54 +286,122 @@ func TestAPIKeyPhoneChangeNeedsSMSOTP(t *testing.T) {
 	}
 }
 
-// The lock holds for everyone else: the owner of the account, and a request that
-// is not a phone key, still cannot change a number.
+// The lock holds for everyone else: the account itself, with its own token or
+// with a key of its own, still cannot change its number.
 func TestAPIKeyPhoneScopeLeavesTheLockAlone(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
-	env.allowUsersToUpdate()
+	// the rule reaches the bidders themselves, so only the number lock stands in the way
+	rule := "@request.auth.id != ''"
+	env.col.UpdateRule = &rule
+	if err := env.app.Save(env.col); err != nil {
+		t.Fatal(err)
+	}
 	rec, _ := env.verifiedBidder(phoneOldNumber)
 	url := "/api/collections/bidders/records/" + rec.Id
 
-	// a user token on a collection the update rule allows: the number is locked
-	userToken := env.userToken()
-	status, body := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, userToken)
-	if status != http.StatusBadRequest {
-		t.Fatalf("a user changing the number: expected 400, got %d %v", status, body)
+	own := env.tokenOf("bidders", rec.Id)
+	status, body := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, own)
+	if status != http.StatusBadRequest || validationCode(body, "phone") != "validation_sms_phone_locked" {
+		t.Fatalf("the bidder's own token: expected the lock, got %d %v", status, body)
 	}
 
-	// a key with the scope owned by the same user: only the phone body, only that key
-	key := env.mintKey("users", akUserId, "phone:bidders", "collection:bidders:write")
+	ownKey := env.mintKey("bidders", rec.Id, "phone:bidders", "collection:bidders:write")
+	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, ownKey); s != http.StatusForbidden {
+		t.Fatalf("the bidder's own key: expected 403, got %d %v", s, b)
+	}
+
+	// a service account's key with an extra field gets no grant; with the phone alone it does
+	key := env.mintKey("users", akUserId, "phone:bidders")
 	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber, "phoneVerified": true}, key); s != http.StatusForbidden {
 		t.Errorf("phone and verified: expected 403, got %d %v", s, b)
+	}
+	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber {
+		t.Fatal("the number changed before the allowed request")
 	}
 	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusOK {
 		t.Errorf("phone only: expected 200, got %d %v", s, b)
 	}
-	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneNewNumber {
-		t.Error("the number was not changed")
+}
+
+// The scope is bound to its collection: a key for one smsOtp collection changes
+// nothing in another one that has the same field.
+func TestAPIKeyPhoneScopeIsBoundToItsCollection(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+
+	second := core.NewAuthCollection("bidders2")
+	second.Fields.Add(&core.TextField{Name: "phone", Max: 20})
+	second.Fields.Add(&core.BoolField{Name: "phoneVerified"})
+	second.Fields.GetByName(core.FieldNameEmail).(*core.EmailField).Required = false
+	second.AddIndex("idx_bidders2_phone", true, "phone", "phone != ''")
+	second.PasswordAuth.Enabled = false
+	second.SMSOTP = core.SMSOTPConfig{Enabled: true, PhoneField: "phone", VerifiedField: "phoneVerified", AllowedRegions: []string{"US"}}
+	if err := env.app.Save(second); err != nil {
+		t.Fatal(err)
+	}
+	r := core.NewRecord(second)
+	r.Set("phone", "+12125550150")
+	r.SetRandomPassword()
+	if err := env.app.Save(r); err != nil {
+		t.Fatal(err)
+	}
+
+	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
+	if s, b := env.do(http.MethodPatch, "/api/collections/bidders2/records/"+r.Id, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusForbidden {
+		t.Errorf("another smsOtp collection: expected 403, got %d %v", s, b)
+	}
+	if fresh, _ := env.app.FindRecordById(second, r.Id); fresh.GetString("phone") != "+12125550150" {
+		t.Error("the other collection was changed")
 	}
 }
 
-// A failing write must not leave the account half changed.
+// A failing write leaves nothing behind. The account is verified by an operator
+// (no proof row yet), and the owner is a service account, so the update runs
+// through the stale-owner guard: the proof row the change writes first must be
+// rolled back with the failed update.
 func TestAPIKeyPhoneChangeWriteFailure(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
-	rec, _ := env.verifiedBidder(phoneOldNumber)
-	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
+	env.allowUsersToUpdate()
+	rec := env.operatorVerifiedBidder(phoneOldNumber)
+	key := env.mintKey("users", akUserId, "phone:bidders")
 
 	release := tests.BlockWrites(t, env.app, "blockphone", "bidders", "UPDATE", "phone")
 	defer release()
 
-	if s, _ := env.do(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id, map[string]any{"phone": phoneNewNumber}, key); s == http.StatusOK {
-		t.Fatal("the change should fail")
+	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id, map[string]any{"phone": phoneNewNumber}, key); s == http.StatusOK {
+		t.Fatalf("the change should fail: %v", b)
 	}
 	fresh, _ := env.app.FindRecordById(env.col, rec.Id)
 	if fresh.GetString("phone") != phoneOldNumber || !fresh.GetBool("phoneVerified") || fresh.TokenKey() != rec.TokenKey() {
 		t.Error("a failed change altered the account")
 	}
+	if has, _ := core.HasSMSNumberProof(env.app, rec); has {
+		t.Error("a failed change left a proof row")
+	}
+}
+
+// operatorVerifiedBidder is a verified account without a proof row.
+func (env *smsEnv) operatorVerifiedBidder(phone string) *core.Record {
+	env.t.Helper()
+
+	r := core.NewRecord(env.col)
+	r.Set("phone", phone)
+	r.Set("phoneVerified", true)
+	r.SetEmail("member@example.test")
+	r.SetPassword("1234567890")
+	if err := env.app.Save(r); err != nil {
+		env.t.Fatal(err)
+	}
+	if has, _ := core.HasSMSNumberProof(env.app, r); has {
+		env.t.Fatal("the fixture must have no proof row")
+	}
+
+	return r
 }
 
 func (env *smsEnv) tokenOf(collection, id string) string {
@@ -363,17 +433,7 @@ func TestAPIKeyPhoneChangeKeepsTheProofOfAnOperatorVerifiedAccount(t *testing.T)
 	env := newSMSEnv(t, false)
 	env.allowUsersToUpdate()
 
-	rec := core.NewRecord(env.col)
-	rec.Set("phone", phoneOldNumber)
-	rec.Set("phoneVerified", true)
-	rec.SetEmail("member@example.test")
-	rec.SetPassword("1234567890")
-	if err := env.app.Save(rec); err != nil {
-		t.Fatal(err)
-	}
-	if has, _ := core.HasSMSNumberProof(env.app, rec); has {
-		t.Fatal("the fixture must have no proof row")
-	}
+	rec := env.operatorVerifiedBidder(phoneOldNumber)
 
 	key := env.mintKey("users", akUserId, "phone:bidders")
 	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusOK {
@@ -477,4 +537,13 @@ func TestAPIKeyPhoneGrantIsNotGivenInsideBatch(t *testing.T) {
 	if s, b := batch(map[string]any{"phone": phoneNewNumber}); s != http.StatusOK {
 		t.Errorf("a batch with the phone alone: %d %v", s, b)
 	}
+}
+
+// validationCode is data.<field>.code of an error body.
+func validationCode(body map[string]any, field string) string {
+	data, _ := body["data"].(map[string]any)
+	f, _ := data[field].(map[string]any)
+	code, _ := f["code"].(string)
+
+	return code
 }
