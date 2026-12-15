@@ -221,7 +221,9 @@ create accounts and choose their passwords without holding a superuser token, an
 `passwordConfirm`. It cannot change an email, delete, or touch another collection, and `*` does not
 grant it. The companion scope `manage:<auth collection>` allows `PATCH` with a JSON body of just `email`
 and `DELETE` of a record, nothing else. A key-made email change clears `verified`, rotates the token key
-and removes the record's OAuth2 links, so the new address must be proven again. Collection rules still run as the key's owner afterwards, so a user owner needs rules that
+and removes the record's OAuth2 links, so the new address must be proven again. The scope
+`phone:<auth collection>` allows `PATCH` with a JSON body of just the collection's `smsOtp` phone field
+(the number is not trusted afterwards: see [docs/sms-sign-in.md](docs/sms-sign-in.md#changing-a-number-from-your-backend)). Collection rules still run as the key's owner afterwards, so a user owner needs rules that
 allow those two writes. A collection whose auth rule requires `verified` will refuse accounts made
 this way, because a key cannot set it.
 

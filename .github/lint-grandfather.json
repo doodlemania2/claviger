@@ -20,12 +20,6 @@
     },
     {
       "file": "apis/apikey_provision.go",
-      "func": "enforceKeyPatch",
-      "kind": "cyclo",
-      "value": 12
-    },
-    {
-      "file": "apis/apikey_provision.go",
       "func": "enforceKeyProvisioning",
       "kind": "cyclo",
       "value": 14

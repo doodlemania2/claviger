@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"strings"
 
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/forms"
 	"github.com/doodlemania2/claviger/tools/hook"
 )
 
@@ -78,36 +80,63 @@ func enforceKeyProvisioning(e *core.RequestEvent, key *core.APIKeyInfo, collecti
 	return nil
 }
 
-// enforceKeyPatch allows exactly two bodies: {password, passwordConfirm}
-// (provision scope) and {email} (manage scope).
+// enforceKeyPatch allows exactly three bodies: {password, passwordConfirm}
+// (provision scope), {email} (manage scope) and {<phoneField>} (phone scope).
 func enforceKeyPatch(e *core.RequestEvent, key *core.APIKeyInfo, collection *core.Collection, fields map[string]json.RawMessage) error {
-	only := func(names ...string) bool {
-		if len(fields) != len(names) {
-			return false
-		}
-		for _, n := range names {
-			if _, ok := fields[n]; !ok {
-				return false
-			}
-		}
+	name := collection.Name
 
-		return true
-	}
-
-	switch {
-	case key.CanProvision(collection.Name) && (only(core.FieldNamePassword) || only(core.FieldNamePassword, core.FieldNamePassword+"Confirm")) &&
-		string(fields[core.FieldNamePassword]) != "null":
-		return nil
-	case key.CanManage(collection.Name) && only(core.FieldNameEmail):
-		var email string
-		if json.Unmarshal(fields[core.FieldNameEmail], &email) != nil || strings.TrimSpace(email) == "" {
-			return apiKeyForbidden(e)
-		}
-
+	if (key.CanProvision(name) && keyPasswordBody(fields)) ||
+		(key.CanManage(name) && keyOnlyFields(fields, core.FieldNameEmail) && nonEmptyJSONString(fields[core.FieldNameEmail])) ||
+		(key.CanSetPhone(name) && keyOwnerMayChangePhone(e) && keyPhoneBody(collection, fields)) {
 		return nil
 	}
 
 	return apiKeyForbidden(e)
+}
+
+// keyOnlyFields reports whether fields holds exactly the named fields.
+func keyOnlyFields(fields map[string]json.RawMessage, names ...string) bool {
+	if len(fields) != len(names) {
+		return false
+	}
+	for _, n := range names {
+		if _, ok := fields[n]; !ok {
+			return false
+		}
+	}
+
+	return true
+}
+
+func keyPasswordBody(fields map[string]json.RawMessage) bool {
+	return (keyOnlyFields(fields, core.FieldNamePassword) || keyOnlyFields(fields, core.FieldNamePassword, core.FieldNamePassword+"Confirm")) &&
+		string(fields[core.FieldNamePassword]) != "null"
+}
+
+// keyPhoneBody reports whether the body is the collection's phone field alone,
+// with a non-empty string.
+func keyPhoneBody(collection *core.Collection, fields map[string]json.RawMessage) bool {
+	field := phoneKeyField(collection)
+
+	return field != "" && keyOnlyFields(fields, field) && nonEmptyJSONString(fields[field])
+}
+
+// nonEmptyJSONString reports whether raw is a JSON string with something in it.
+func nonEmptyJSONString(raw json.RawMessage) bool {
+	var v string
+
+	return json.Unmarshal(raw, &v) == nil && strings.TrimSpace(v) != ""
+}
+
+// phoneKeyField is the phone field a phone key may write: the smsOtp
+// phoneField of a collection that has the text-message sign-in on. Empty
+// means the collection has none, so the scope opens nothing on it.
+func phoneKeyField(collection *core.Collection) string {
+	if c := collection.SMSOTP; c.Enabled {
+		return c.PhoneField
+	}
+
+	return ""
 }
 
 // bindKeyEmailChange makes an email change made with a manage key safe: the
@@ -144,6 +173,100 @@ func bindKeyEmailChange(app core.App) {
 			return nil
 		},
 	})
+}
+
+// grantKeyPhoneChange lets the update form change a locked phone number when
+// the request was made with a "phone:<collection>" key. enforceKeyPatch has
+// already refused every body but the phone field, so the grant is about the
+// number only; nothing a client sends can ask for it.
+func grantKeyPhoneChange(e *core.RequestEvent, form *forms.RecordUpsert, collection *core.Collection, data map[string]any) {
+	if key := APIKeyFromRequest(e); key != nil && key.CanSetPhone(collection.Name) && keyOwnerMayChangePhone(e) &&
+		keyPhoneData(collection, data) {
+		form.GrantPhoneChange()
+		e.Set(requestEventKeyPhoneKey, true)
+	}
+}
+
+// requestEventKeyPhoneKey marks a request that was made with a phone key and
+// carries nothing but the phone field: its answer is 204 (bindKeyPhoneChange).
+const requestEventKeyPhoneKey = "__clavigerPhoneKeyRequest"
+
+// noBodyResponse swallows whatever the handler writes; the status and the body
+// of a phone-key request are written once, by bindKeyPhoneChange.
+type noBodyResponse struct{ http.ResponseWriter }
+
+func (noBodyResponse) Write(b []byte) (int, error) { return len(b), nil }
+func (noBodyResponse) WriteHeader(int)             {}
+
+// keyPhoneData is keyPhoneBody for the data of a request that did not pass
+// enforceKeyPatch (a batch sub-request): the phone field alone, non-empty.
+func keyPhoneData(collection *core.Collection, data map[string]any) bool {
+	field := phoneKeyField(collection)
+	v, _ := data[field].(string)
+
+	return field != "" && len(data) == 1 && strings.TrimSpace(v) != ""
+}
+
+// keyOwnerMayChangePhone is the use-time half of core.APIKeyOwnerMayHoldPhone:
+// a key made before the rule, or by hand, is refused too.
+func keyOwnerMayChangePhone(e *core.RequestEvent) bool {
+	return core.APIKeyOwnerMayHoldPhone(e.Auth)
+}
+
+// bindKeyPhoneChange makes a number change made with a phone key safe: the
+// number must be one a sign-in could find (strict E.164 in an allowed region),
+// and the token key is rotated so every token the account holds stops working.
+// The new number is not trusted: the verified flag goes false (model hook
+// registerSMSOTPHooks) and only a code sent to it makes it true again. The
+// update is audited as any other, with the key id in the entry's meta. The
+// answer is 204 with no body.
+func bindKeyPhoneChange(app core.App) {
+	app.OnRecordUpdateRequest().Bind(&hook.Handler[*core.RecordRequestEvent]{
+		Id:       "__clvKeyPhoneChange__",
+		Priority: -1000,
+		Func: func(e *core.RecordRequestEvent) error {
+			if marked, _ := e.Get(requestEventKeyPhoneKey).(bool); marked {
+				return answerKeyPhoneChange(e)
+			}
+
+			return e.Next()
+		},
+	})
+}
+
+// answerKeyPhoneChange runs the update of a phone-key request and answers 204
+// with no body: the record, its expansions and its fields are not returned.
+func answerKeyPhoneChange(e *core.RecordRequestEvent) error {
+	original := e.Response
+	e.Response = noBodyResponse{original}
+
+	err := changeKeyPhone(e)
+
+	e.Response = original
+	if err != nil {
+		return err
+	}
+
+	return e.NoContent(http.StatusNoContent)
+}
+
+// changeKeyPhone validates the number and rotates the token key, then runs the update.
+func changeKeyPhone(e *core.RecordRequestEvent) error {
+	field := phoneKeyField(e.Collection)
+	if e.Record.GetString(field) == e.Record.Original().GetString(field) {
+		return e.Next()
+	}
+
+	number := e.Record.GetString(field)
+	if core.NormalizePhone(number) != number || !e.Collection.SMSOTP.AllowsRegion(core.PhoneRegionOf(number)) {
+		return e.BadRequestError("Failed to update record.", validation.Errors{
+			field: validation.NewError("validation_invalid_phone", "Must be a valid phone number in an allowed region."),
+		})
+	}
+
+	e.Record.RefreshTokenKey()
+
+	return e.Next()
 }
 
 // readKeyJSONBody reads a JSON object body and puts the bytes back for the handler.

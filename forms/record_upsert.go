@@ -24,6 +24,9 @@ type RecordUpsert struct {
 	record      *core.Record
 	accessLevel int
 
+	// fork: set by GrantPhoneChange (forms/record_upsert_sms.go)
+	phoneChangeGranted bool
+
 	// extra password fields
 	disablePasswordValidations bool
 	password                   string
@@ -129,16 +132,7 @@ func (form *RecordUpsert) validateFormFields() error {
 
 	original := form.record.Original()
 
-	// fork (M7): the text-message verified flag is proof the server collected
-	// (a code sent to that number), so without manage access a save can neither
-	// set it nor keep it across a number change.
-	if c := form.record.Collection().SMSOTP; c.VerifiedField != "" && !form.HasManageAccess() {
-		keep := !isNew && original.GetBool(c.VerifiedField)
-		if keep && c.PhoneField != "" && original.GetString(c.PhoneField) != form.record.GetString(c.PhoneField) {
-			keep = false
-		}
-		form.record.Set(c.VerifiedField, keep)
-	}
+	form.lockSMSVerifiedField()
 
 	if err := form.checkSMSPhoneLocked(); err != nil {
 		return err

@@ -25,6 +25,7 @@ var apiKeyCreateRateRule = core.RateLimitRule{MaxRequests: 10, Duration: 3600}
 
 func bindAPIKeysApi(app core.App, rg *router.RouterGroup[*core.RequestEvent]) {
 	bindKeyEmailChange(app)
+	bindKeyPhoneChange(app)
 
 	sub := rg.Group("/apikeys")
 	sub.GET("", apiKeysList).Bind(RequireAuth())
@@ -124,7 +125,7 @@ func apiKeyCreate(e *core.RequestEvent) error {
 		validation.Field(&form.Name, validation.Required, validation.Length(1, 100)),
 		validation.Field(&form.Scopes, validation.By(func(any) error {
 			var err error
-			scopes, err = core.ValidateAPIKeyScopes(e.App, form.Scopes)
+			scopes, err = validateKeyScopes(e, form.Scopes)
 			return err
 		})),
 		validation.Field(&form.Expires, validation.By(func(any) error {
@@ -223,4 +224,15 @@ func apiKeyRevoke(e *core.RequestEvent) error {
 	}
 
 	return e.NoContent(http.StatusNoContent)
+}
+
+// validateKeyScopes checks the requested scopes, and that the creator may hold
+// the phone scopes among them (superusers only).
+func validateKeyScopes(e *core.RequestEvent, requested []string) ([]string, error) {
+	scopes, err := core.ValidateAPIKeyScopes(e.App, requested)
+	if err != nil {
+		return nil, err
+	}
+
+	return scopes, core.ValidateAPIKeyPhoneScopes(e.Auth, scopes)
 }
