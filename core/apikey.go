@@ -59,6 +59,10 @@ const (
 	// a record. Nothing else (no verified, no token key, no password).
 	APIKeyScopeManagePrefix = "manage:"
 
+	// APIKeyScopePhonePrefix starts the narrowest scope "phone:<auth collection>":
+	// replace the text-message phone number of a record, and nothing else.
+	APIKeyScopePhonePrefix = "phone:"
+
 	// APIKeyLastUsedInterval is the minimum gap between lastUsed writes.
 	APIKeyLastUsedInterval = time.Minute
 
@@ -79,7 +83,7 @@ var (
 	apiKeyEncoding   = base32.StdEncoding.WithPadding(base32.NoPadding)
 	apiKeyScopeRegex = regexp.MustCompile(`^collection:([^:\s]+):(read|write)$`)
 
-	apiKeyProvisionScopeRegex = regexp.MustCompile(`^(?:provision|manage):([^:\s]+)$`)
+	apiKeyProvisionScopeRegex = regexp.MustCompile(`^(?:provision|manage|phone):([^:\s]+)$`)
 	apiKeyPartRegex           = regexp.MustCompile(`^[a-z2-7]+$`)
 )
 
@@ -166,6 +170,17 @@ func (k *APIKeyInfo) CanManage(collectionName string) bool {
 	return slices.Contains(k.Scopes, APIKeyScopeManagePrefix+collectionName)
 }
 
+// CanSetPhone reports whether the key may replace the phone number (the
+// smsOtp phoneField) of records of the named auth collection (the
+// "phone:<name>" scope; "*" does not grant it).
+func (k *APIKeyInfo) CanSetPhone(collectionName string) bool {
+	if collectionName == CollectionNameSuperusers || slices.Contains(APIKeyForbiddenCollections, collectionName) {
+		return false
+	}
+
+	return slices.Contains(k.Scopes, APIKeyScopePhonePrefix+collectionName)
+}
+
 // GenerateAPIKey returns a new full key together with its prefix and the
 // hash to store.
 func GenerateAPIKey() (key, prefix, secretHash string, err error) {
@@ -215,7 +230,7 @@ func ParseAPIKey(token string) (prefix, secret string, ok bool) {
 
 // ValidateAPIKeyScopes checks and normalizes (de-duplicates) a scope list:
 // "*", "collection:<name>:read|write" for an existing, reachable collection, or
-// "provision:<name>" or "manage:<name>" for an auth collection (#141).
+// "provision:<name>", "manage:<name>" or "phone:<name>" for an auth collection (#141).
 func ValidateAPIKeyScopes(app App, scopes []string) ([]string, error) {
 	if len(scopes) == 0 {
 		return nil, errors.New("at least one scope is required")
