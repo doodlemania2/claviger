@@ -47,8 +47,10 @@ behaves exactly as before (`WEBAUTHN_RP_ID`, else the host of the app URL).
    normal collection update), for example `"rpId": "fedhome.app"`. It must be a
    lowercase hostname with at least two labels: no scheme, port, path, IP
    address, underscore or trailing dot. Uppercase is rejected, not changed.
-4. **Register passkeys.** New credentials are stamped with the RP ID they were
-   registered under.
+4. **Register passkeys.** On a collection with its own `rpId`, new credentials
+   are stamped with it. A collection without one leaves the stamp empty, meaning
+   "the instance default", so its passkeys keep following the instance default
+   exactly as before.
 
 ### Browser support and limits
 
@@ -135,3 +137,9 @@ different RP ID means a different credential, even for the same person.
   default* RP ID not matching the origin. For a collection RP ID the same
   condition is expected and only logged at debug level
   (`webauthn_rp_related_origin`).
+
+### Known limits
+
+- The pastoral vault's local passkey unlock (PRF) does not pass an RP ID yet, so
+  it does not work on a collection that sets its own `rpId`. No such collection
+  uses the vault today.

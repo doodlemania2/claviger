@@ -112,15 +112,22 @@ func TestWebAuthnRPIDRegisterRejectsAssertionForAnotherRP(t *testing.T) {
 	}
 }
 
-func TestWebAuthnRPIDDefaultCollectionStampsInstanceDefault(t *testing.T) {
+// A collection without its own rpId leaves the stamp empty ("the instance
+// default"), so its credentials keep following the instance default.
+func TestWebAuthnRPIDDefaultCollectionLeavesStampEmpty(t *testing.T) {
 	t.Parallel()
 
 	env := newCeremonyEnv(t)
 	auth := newSoftAuthenticator(t, ceremonyRPID)
 	registerPasskey(t, env, auth, "laptop")
 
-	if got := credentialRowByAuth(t, env, auth).GetString("rpId"); got != ceremonyRPID {
-		t.Fatalf("stored rpId = %q, want the instance default %s", got, ceremonyRPID)
+	if got := credentialRowByAuth(t, env, auth).GetString("rpId"); got != "" {
+		t.Fatalf("stored rpId = %q, want empty (instance default)", got)
+	}
+
+	// and it still signs in
+	if status, body := env.do(http.MethodPost, "/api/collections/users/auth-with-webauthn/login-begin", map[string]any{"identity": ceremonyIdentity}, ""); status != http.StatusOK {
+		t.Fatalf("login-begin = %d: %v", status, body)
 	}
 }
 

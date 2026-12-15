@@ -405,12 +405,16 @@ func countUsablePasskeys(app core.App, collection *core.Collection, record *core
 
 // newWebAuthnCredentialRow builds the row for a freshly registered credential,
 // stamped with the RP ID it was registered under (permanent: it is hashed into
-// the credential).
+// the credential). A collection without its own webauthn.rpId leaves the stamp
+// empty, meaning "the instance default", so such credentials keep following the
+// instance default exactly as they did before this option existed.
 func newWebAuthnCredentialRow(app core.App, collection *core.Collection, record *core.Record, rpID string, cred *webauthn.Credential, name string) *core.WebAuthnCredential {
 	wc := core.NewWebAuthnCredential(app)
 	wc.SetCollectionRef(collection.Id)
 	wc.SetRecordRef(record.Id)
-	wc.SetRPId(rpID)
+	if collection.WebAuthn.RPID != "" {
+		wc.SetRPId(rpID)
+	}
 	wc.FromWebAuthnCredential(*cred)
 	if name != "" {
 		wc.SetName(name)
