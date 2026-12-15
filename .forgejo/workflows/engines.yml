@@ -41,6 +41,10 @@ jobs:
   # The service container syntax cannot pass arguments to the CockroachDB image, so it is started
   # with a docker run step.
   cockroach:
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     name: cockroachdb v25.4
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     timeout-minutes: 45
@@ -97,6 +101,10 @@ jobs:
         run: docker ps -aq --filter "label=ci.job=$CI_ID" | xargs -r docker rm -f || true
 
   mysql:
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     name: mysql 8.4
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     timeout-minutes: 45
@@ -128,6 +136,10 @@ jobs:
           scripts/ci/check_engine_log engine-test.log 340
 
   mssql:
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     name: sql server 2022
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     timeout-minutes: 60
@@ -169,6 +181,10 @@ jobs:
   # sqld needs arguments after the image name (namespaces on, an admin port), so it is started
   # with a docker run step. The pure Go Hrana client (tools/libsqlhttp) talks to it over HTTP.
   libsql:
+    if: >-
+      ${{ !(github.event_name == 'pull_request'
+            && (github.event.pull_request.head.repo.full_name != github.repository
+                || github.event.pull_request.flow != 0)) }}
     name: libsql (sqld 0.24.33)
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
     timeout-minutes: 45
