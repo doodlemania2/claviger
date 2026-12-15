@@ -181,30 +181,21 @@ func (k *APIKeyInfo) CanSetPhone(collectionName string) bool {
 	return slices.Contains(k.Scopes, APIKeyScopePhonePrefix+collectionName)
 }
 
-// APIKeyOwnerMayChangePhone reports whether an account may own a key with the
-// "phone:<collection>" scope: a superuser, or an account of another collection
-// (a service account). An account of the collection itself could otherwise
-// move its own locked number, which reopens the number swap the lock prevents.
-func APIKeyOwnerMayChangePhone(owner *Record, collection *Collection) bool {
-	if owner == nil || owner.Collection() == nil {
-		return false
-	}
-
-	return owner.Collection().Name == CollectionNameSuperusers || owner.Collection().Id != collection.Id
+// APIKeyOwnerMayHoldPhone reports whether an account may own a key with a
+// "phone:<collection>" scope: only a superuser. The scope, not the account,
+// bounds what the key can do, and the account that owns it is one dedicated to
+// minting it. Anyone else who passes the collection's update rule could mint
+// such a key and take over accounts by pointing them at a number they hold.
+func APIKeyOwnerMayHoldPhone(owner *Record) bool {
+	return owner != nil && owner.Collection() != nil && owner.Collection().Name == CollectionNameSuperusers
 }
 
-// ValidateAPIKeyPhoneScopes refuses the "phone:<collection>" scopes the owner
-// of the new key may not hold (see [APIKeyOwnerMayChangePhone]).
-func ValidateAPIKeyPhoneScopes(app App, owner *Record, scopes []string) error {
+// ValidateAPIKeyPhoneScopes refuses the "phone:<collection>" scopes when the
+// owner of the new key is not a superuser (see [APIKeyOwnerMayHoldPhone]).
+func ValidateAPIKeyPhoneScopes(owner *Record, scopes []string) error {
 	for _, scope := range scopes {
-		name, ok := strings.CutPrefix(scope, APIKeyScopePhonePrefix)
-		if !ok {
-			continue
-		}
-
-		c, err := app.FindCachedCollectionByNameOrId(name)
-		if err != nil || !APIKeyOwnerMayChangePhone(owner, c) {
-			return fmt.Errorf("the scope %q cannot be held by an account of that collection", scope)
+		if strings.HasPrefix(scope, APIKeyScopePhonePrefix) && !APIKeyOwnerMayHoldPhone(owner) {
+			return fmt.Errorf("the scope %q can only be held by a superuser", scope)
 		}
 	}
 

@@ -169,19 +169,19 @@ themselves (the number is read-only for them, see above). For a backend that kno
 a support check), an API key can do exactly this and nothing else: the scope `phone:<auth collection>`.
 
 - It is the narrowest of the key scopes, next to `provision:` and `manage:`. `*` does not grant it, and it grants none of
-  the others. The collection's `updateRule` still runs as the key's owner; the owner needs no manage access.
-- The owner must be a superuser or an account of **another** collection (a service account). An account of the
-  collection itself cannot create such a key, and one that exists is refused at use, because it could move its own
-  locked number.
+  the others.
+- **Only a superuser can own such a key.** Creating one as anyone else is refused (`400`), and a key row that exists
+  for another owner is refused (`403`) when it is used. Anyone else who passes the collection's `updateRule` could
+  otherwise mint a key and take over accounts. The key's owner is a superuser account dedicated to minting it and used
+  for nothing else, and the key gets an expiry of one year at most. As with `manage:` and `provision:`, the scope, not
+  the account, bounds what the key can do. The collection's `updateRule` does not matter for this scope.
 - The collection must have `smsOtp` enabled with a `phoneField`. Without them the scope opens nothing.
 
-**Treat this key as a master key to the accounts it reaches.** Changing a number is equivalent to signing in as the
-account: point it at a number you hold, request a code, sign in. The only limits are the owner's `updateRule`, the key's
-expiry and the audit entry (`meta.apiKeyId`). So:
+**Treat this key as a master key to every account of the collection.** Changing a number is equivalent to signing in as
+the account: point it at a number you hold, request a code, sign in. The only limits are the key's expiry and the audit
+entry (`meta.apiKeyId`). So:
 
-- give it a dedicated service owner in a separate collection, or a superuser used for nothing else, and an `updateRule`
-  that reaches only the accounts the backend should manage;
-- set an expiry of one year at most, and rotate;
+- keep the key on the backend only, set an expiry of one year at most, and rotate it;
 - alert on audit entries for updates that carry `meta.apiKeyId`;
 - the person who held the old number, and the old email, is not notified by Claviger. Your backend should notify them.
 

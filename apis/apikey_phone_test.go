@@ -86,7 +86,6 @@ func TestAPIKeyPhoneChange(t *testing.T) {
 
 	owners := []struct{ name, collection, id string }{
 		{"superuser owner", "_superusers", akSuperuserId},
-		{"user owner without manage access", "users", akUserId},
 	}
 
 	for _, o := range owners {
@@ -312,8 +311,14 @@ func TestAPIKeyPhoneScopeLeavesTheLockAlone(t *testing.T) {
 		t.Fatalf("the bidder's own key: expected 403, got %d %v", s, b)
 	}
 
-	// a service account's key with an extra field gets no grant; with the phone alone it does
-	key := env.mintKey("users", akUserId, "phone:bidders")
+	// a non-superuser's key, written by hand, is refused at use even with the phone alone
+	userKey := env.mintKey("users", akUserId, "phone:bidders")
+	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, userKey); s != http.StatusForbidden {
+		t.Errorf("a user-owned key: expected 403, got %d %v", s, b)
+	}
+
+	// the superuser's key: an extra field is refused; the phone alone is the one request
+	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
 	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber, "phoneVerified": true}, key); s != http.StatusForbidden {
 		t.Errorf("phone and verified: expected 403, got %d %v", s, b)
 	}
@@ -359,16 +364,15 @@ func TestAPIKeyPhoneScopeIsBoundToItsCollection(t *testing.T) {
 }
 
 // A failing write leaves nothing behind. The account is verified by an operator
-// (no proof row yet), and the owner is a service account, so the update runs
-// through the stale-owner guard: the proof row the change writes first must be
-// rolled back with the failed update.
+// (no proof row yet). The proof row is best effort and written outside the update
+// (as for any manager's change), so it may remain; it only restates what the
+// verified flag already says.
 func TestAPIKeyPhoneChangeWriteFailure(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
-	env.allowUsersToUpdate()
 	rec := env.operatorVerifiedBidder(phoneOldNumber)
-	key := env.mintKey("users", akUserId, "phone:bidders")
+	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
 
 	release := tests.BlockWrites(t, env.app, "blockphone", "bidders", "UPDATE", "phone")
 	defer release()
@@ -379,9 +383,6 @@ func TestAPIKeyPhoneChangeWriteFailure(t *testing.T) {
 	fresh, _ := env.app.FindRecordById(env.col, rec.Id)
 	if fresh.GetString("phone") != phoneOldNumber || !fresh.GetBool("phoneVerified") || fresh.TokenKey() != rec.TokenKey() {
 		t.Error("a failed change altered the account")
-	}
-	if has, _ := core.HasSMSNumberProof(env.app, rec); has {
-		t.Error("a failed change left a proof row")
 	}
 }
 
@@ -425,17 +426,15 @@ func (env *smsEnv) userToken() string  { return env.tokenOf("users", akUserId) }
 // An account an operator marked verified has no proof row. The change must
 // leave one (the model hook does, when it is the one clearing the flag), or the
 // first code on the new number would read as a pre-created account and wipe the
-// password, the email and the sessions. The owner here has no manage access, so
-// the form must not clear the flag first.
+// password, the email and the sessions.
 func TestAPIKeyPhoneChangeKeepsTheProofOfAnOperatorVerifiedAccount(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
-	env.allowUsersToUpdate()
 
 	rec := env.operatorVerifiedBidder(phoneOldNumber)
 
-	key := env.mintKey("users", akUserId, "phone:bidders")
+	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
 	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusOK {
 		t.Fatalf("change: %d %v", s, b)
 	}
@@ -451,10 +450,10 @@ func TestAPIKeyPhoneChangeKeepsTheProofOfAnOperatorVerifiedAccount(t *testing.T)
 	}
 }
 
-// A phone key is only for an owner that is not an account of the collection it
-// changes: anyone could otherwise mint one for their own account and move their
-// own locked number.
-func TestAPIKeyPhoneScopeOwnerMustBeOutsideTheCollection(t *testing.T) {
+// Only a superuser can hold a phone key, whatever the update rule of the
+// collection lets the owner do: anyone else who passes the rule could mint one
+// and take over accounts.
+func TestAPIKeyPhoneScopeIsForSuperusersOnly(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
@@ -466,50 +465,54 @@ func TestAPIKeyPhoneScopeOwnerMustBeOutsideTheCollection(t *testing.T) {
 	}
 	rec, _ := env.verifiedBidder(phoneOldNumber)
 	other := env.addBidder("+12125550177")
-	bidderToken := env.tokenOf("bidders", rec.Id)
 
 	create := func(token string) int {
 		s, _ := env.do(http.MethodPost, "/api/apikeys", map[string]any{"name": "p", "scopes": []string{"phone:bidders"}}, token)
 		return s
 	}
 
-	// creation: an account of the collection is refused, the others are not
-	if s := create(bidderToken); s != http.StatusBadRequest {
-		t.Errorf("a bidder minting phone:bidders: expected 400, got %d", s)
+	// creation
+	if s := create(env.tokenOf("bidders", rec.Id)); s != http.StatusBadRequest {
+		t.Errorf("a bidder: expected 400, got %d", s)
 	}
-	if s := create(env.userToken()); s != http.StatusOK {
-		t.Errorf("a service account of another collection: expected 200, got %d", s)
+	if s := create(env.userToken()); s != http.StatusBadRequest {
+		t.Errorf("a user of another collection: expected 400, got %d", s)
 	}
 	if s := create(env.superToken()); s != http.StatusOK {
 		t.Errorf("a superuser: expected 200, got %d", s)
 	}
 
-	// use: a key that already exists with such an owner is refused, on the
-	// owner's own record and on another account of the collection
-	own := env.mintKey("bidders", rec.Id, "phone:bidders")
-	for _, id := range []string{rec.Id, other.Id} {
-		s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+id, map[string]any{"phone": phoneNewNumber}, own)
-		if s != http.StatusForbidden {
-			t.Errorf("bidder-owned key on %s: expected 403, got %d %v", id, s, b)
+	// use: rows written by hand for non-superusers are refused on every account
+	for _, o := range []struct{ c, id string }{{"bidders", rec.Id}, {"users", akUserId}} {
+		key := env.mintKey(o.c, o.id, "phone:bidders")
+		for _, id := range []string{rec.Id, other.Id} {
+			s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+id, map[string]any{"phone": phoneNewNumber}, key)
+			if s != http.StatusForbidden {
+				t.Errorf("%s-owned key on %s: expected 403, got %d %v", o.c, id, s, b)
+			}
 		}
 	}
-	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber {
-		t.Error("the number was changed")
+	for _, id := range []string{rec.Id, other.Id} {
+		if fresh, _ := env.app.FindRecordById(env.col, id); fresh.GetString("phone") == phoneNewNumber {
+			t.Errorf("the number of %s was changed", id)
+		}
 	}
 
-	// the owners that are allowed work (a user needs an update rule that reaches the record)
-	for _, o := range []struct{ c, id string }{{"users", akUserId}, {"_superusers", akSuperuserId}} {
-		key := env.mintKey(o.c, o.id, "phone:bidders")
-		if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550166"}, key); s != http.StatusOK {
-			t.Errorf("%s owner: expected 200, got %d %v", o.c, s, b)
-		}
-		env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550177"}, key)
+	// a superuser's key works, and the update rule does not matter for it
+	env.col.UpdateRule = nil
+	if err := env.app.Save(env.col); err != nil {
+		t.Fatal(err)
+	}
+	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
+	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550166"}, key); s != http.StatusOK {
+		t.Errorf("superuser owner: expected 200, got %d %v", s, b)
 	}
 }
 
-// Batch sub-requests never pass enforceKeyPatch, so the grant itself must see
-// that the body is the phone field alone.
-func TestAPIKeyPhoneGrantIsNotGivenInsideBatch(t *testing.T) {
+// Batch sub-requests never pass enforceKeyPatch, so the owner is checked again
+// where the grant is given: a hand-written non-superuser "*" + phone key changes
+// nothing in a batch, and a superuser's does what the route allows.
+func TestAPIKeyPhoneInsideBatch(t *testing.T) {
 	t.Parallel()
 
 	env := newSMSEnv(t, false)
@@ -519,23 +522,30 @@ func TestAPIKeyPhoneGrantIsNotGivenInsideBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, _ := env.verifiedBidder(phoneOldNumber)
-	key := env.mintKey("users", akUserId, "*", "phone:bidders")
 
-	batch := func(body map[string]any) (int, map[string]any) {
+	batch := func(key string, body map[string]any) (int, map[string]any) {
 		return env.do(http.MethodPost, "/api/batch", map[string]any{"requests": []map[string]any{{
 			"method": "PATCH", "url": "/api/collections/bidders/records/" + rec.Id, "body": body,
 		}}}, key)
 	}
 
-	// the phone with a verified flag: no grant, so the lock holds
-	s, b := batch(map[string]any{"phone": phoneNewNumber, "phoneVerified": true})
-	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber || !fresh.GetBool("phoneVerified") {
-		t.Errorf("a batch with an extra field changed the account: %d %v", s, b)
+	userKey := env.mintKey("users", akUserId, "*", "phone:bidders")
+	for _, body := range []map[string]any{
+		{"phone": phoneNewNumber},
+		{"phone": phoneNewNumber, "phoneVerified": true},
+	} {
+		s, b := batch(userKey, body)
+		if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber || !fresh.GetBool("phoneVerified") {
+			t.Errorf("a user-owned batch %v changed the account: %d %v", body, s, b)
+		}
 	}
 
-	// the phone alone is the case the route allows; batch gets the same grant
-	if s, b := batch(map[string]any{"phone": phoneNewNumber}); s != http.StatusOK {
-		t.Errorf("a batch with the phone alone: %d %v", s, b)
+	superKey := env.mintKey("_superusers", akSuperuserId, "*", "phone:bidders")
+	if s, b := batch(superKey, map[string]any{"phone": phoneNewNumber}); s != http.StatusOK {
+		t.Errorf("a superuser-owned batch with the phone alone: %d %v", s, b)
+	}
+	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneNewNumber || fresh.GetBool("phoneVerified") {
+		t.Error("the batch did not change the number and clear the flag")
 	}
 }
 

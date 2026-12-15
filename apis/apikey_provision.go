@@ -87,7 +87,7 @@ func enforceKeyPatch(e *core.RequestEvent, key *core.APIKeyInfo, collection *cor
 
 	if (key.CanProvision(name) && keyPasswordBody(fields)) ||
 		(key.CanManage(name) && keyOnlyFields(fields, core.FieldNameEmail) && nonEmptyJSONString(fields[core.FieldNameEmail])) ||
-		(key.CanSetPhone(name) && keyOwnerMayChangePhone(e, collection) && keyPhoneBody(collection, fields)) {
+		(key.CanSetPhone(name) && keyOwnerMayChangePhone(e) && keyPhoneBody(collection, fields)) {
 		return nil
 	}
 
@@ -180,7 +180,7 @@ func bindKeyEmailChange(app core.App) {
 // already refused every body but the phone field, so the grant is about the
 // number only; nothing a client sends can ask for it.
 func grantKeyPhoneChange(e *core.RequestEvent, form *forms.RecordUpsert, collection *core.Collection, data map[string]any) {
-	if key := APIKeyFromRequest(e); key != nil && key.CanSetPhone(collection.Name) && keyOwnerMayChangePhone(e, collection) &&
+	if key := APIKeyFromRequest(e); key != nil && key.CanSetPhone(collection.Name) && keyOwnerMayChangePhone(e) &&
 		keyPhoneData(collection, data) {
 		form.GrantPhoneChange()
 	}
@@ -195,10 +195,10 @@ func keyPhoneData(collection *core.Collection, data map[string]any) bool {
 	return field != "" && len(data) == 1 && strings.TrimSpace(v) != ""
 }
 
-// keyOwnerMayChangePhone is the use-time half of core.APIKeyOwnerMayChangePhone:
+// keyOwnerMayChangePhone is the use-time half of core.APIKeyOwnerMayHoldPhone:
 // a key made before the rule, or by hand, is refused too.
-func keyOwnerMayChangePhone(e *core.RequestEvent, collection *core.Collection) bool {
-	return core.APIKeyOwnerMayChangePhone(e.Auth, collection)
+func keyOwnerMayChangePhone(e *core.RequestEvent) bool {
+	return core.APIKeyOwnerMayHoldPhone(e.Auth)
 }
 
 // bindKeyPhoneChange makes a number change made with a phone key safe: the
