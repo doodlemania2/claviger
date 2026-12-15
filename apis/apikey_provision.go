@@ -179,10 +179,20 @@ func bindKeyEmailChange(app core.App) {
 // the request was made with a "phone:<collection>" key. enforceKeyPatch has
 // already refused every body but the phone field, so the grant is about the
 // number only; nothing a client sends can ask for it.
-func grantKeyPhoneChange(e *core.RequestEvent, form *forms.RecordUpsert, collection *core.Collection) {
-	if key := APIKeyFromRequest(e); key != nil && key.CanSetPhone(collection.Name) && keyOwnerMayChangePhone(e, collection) {
+func grantKeyPhoneChange(e *core.RequestEvent, form *forms.RecordUpsert, collection *core.Collection, data map[string]any) {
+	if key := APIKeyFromRequest(e); key != nil && key.CanSetPhone(collection.Name) && keyOwnerMayChangePhone(e, collection) &&
+		keyPhoneData(collection, data) {
 		form.GrantPhoneChange()
 	}
+}
+
+// keyPhoneData is keyPhoneBody for the data of a request that did not pass
+// enforceKeyPatch (a batch sub-request): the phone field alone, non-empty.
+func keyPhoneData(collection *core.Collection, data map[string]any) bool {
+	field := phoneKeyField(collection)
+	v, _ := data[field].(string)
+
+	return field != "" && len(data) == 1 && strings.TrimSpace(v) != ""
 }
 
 // keyOwnerMayChangePhone is the use-time half of core.APIKeyOwnerMayChangePhone:

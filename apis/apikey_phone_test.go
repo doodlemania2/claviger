@@ -446,3 +446,35 @@ func TestAPIKeyPhoneScopeOwnerMustBeOutsideTheCollection(t *testing.T) {
 		env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550177"}, key)
 	}
 }
+
+// Batch sub-requests never pass enforceKeyPatch, so the grant itself must see
+// that the body is the phone field alone.
+func TestAPIKeyPhoneGrantIsNotGivenInsideBatch(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	env.allowUsersToUpdate()
+	env.app.Settings().Batch.Enabled = true
+	if err := env.app.Save(env.app.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := env.verifiedBidder(phoneOldNumber)
+	key := env.mintKey("users", akUserId, "*", "phone:bidders")
+
+	batch := func(body map[string]any) (int, map[string]any) {
+		return env.do(http.MethodPost, "/api/batch", map[string]any{"requests": []map[string]any{{
+			"method": "PATCH", "url": "/api/collections/bidders/records/" + rec.Id, "body": body,
+		}}}, key)
+	}
+
+	// the phone with a verified flag: no grant, so the lock holds
+	s, b := batch(map[string]any{"phone": phoneNewNumber, "phoneVerified": true})
+	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber || !fresh.GetBool("phoneVerified") {
+		t.Errorf("a batch with an extra field changed the account: %d %v", s, b)
+	}
+
+	// the phone alone is the case the route allows; batch gets the same grant
+	if s, b := batch(map[string]any{"phone": phoneNewNumber}); s != http.StatusOK {
+		t.Errorf("a batch with the phone alone: %d %v", s, b)
+	}
+}
