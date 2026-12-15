@@ -46,7 +46,7 @@ func TestAccountPages(t *testing.T) {
 		"/auth/confirm-email-change/" + change:  {200, []string{`data-kind="confirm-email-change"`, `name="password"`}, nil},
 		"/auth/confirm-passkey-reset/" + passkeyReset: {200, []string{
 			`data-kind="confirm-passkey-reset"`, `data-collection="users"`, `<strong>test@example.com</strong>`,
-			`name="credentialName"`, `name="totpCode"`, `id="totpField" hidden`, `href="/passkeys"`, `/api/account-pages.js`,
+			`name="credentialName"`, `name="totpCode"`, `id="totpField" hidden`, `href="/passkeys?collection=users"`, `/api/account-pages.js`,
 		}, []string{"/_/", "<script>"}},
 		// a token with a forged signature is not accepted, whatever it claims
 		"/auth/confirm-passkey-reset/" + forged: {400, []string{"invalid or has expired"}, []string{"account-pages.js", "evil@example.com"}},
@@ -177,6 +177,58 @@ func TestAccountPagePasskeyResetScript(t *testing.T) {
 		ExpectedContent: []string{"/confirm-passkey-reset/", `base + "begin"`, `base + "finish"`, "navigator.credentials.create", "totpCode"},
 		ExpectedEvents:  map[string]int{"*": 0},
 	}).Test(t)
+}
+
+// fork-local: the sign-in link after a passkey reset names the collection, or
+// /passkeys would default to `users` and refuse a collection without WebAuthn.
+func TestAccountPagePasskeyResetSignInLinkNamesTheCollection(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"fedhome_users", "Users_2"} {
+		app, _ := tests.NewTestApp()
+
+		col, err := app.FindCollectionByNameOrId("users")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		col.Name = name
+
+		for i, idx := range col.Indexes {
+			col.Indexes[i] = strings.ReplaceAll(idx, "users", name)
+		}
+
+		col.PasskeyResetToken.Secret = "fixed-passkey-reset-secret-for-tests-0123456789"
+
+		if err := app.Save(col); err != nil {
+			app.Cleanup()
+			t.Fatal(err)
+		}
+
+		rec, err := app.FindAuthRecordByEmail(name, "test@example.com")
+		if err != nil {
+			app.Cleanup()
+			t.Fatal(err)
+		}
+
+		token, err := rec.NewPasskeyResetToken()
+		if err != nil {
+			app.Cleanup()
+			t.Fatal(err)
+		}
+
+		want := `href="/passkeys?collection=` + name + `"`
+
+		(&tests.ApiScenario{
+			Name:            name,
+			Method:          http.MethodGet,
+			URL:             "/auth/confirm-passkey-reset/" + token,
+			TestAppFactory:  func(testing.TB) *tests.TestApp { return app },
+			ExpectedStatus:  200,
+			ExpectedContent: []string{want},
+			ExpectedEvents:  map[string]int{"*": 0},
+		}).Test(t)
+	}
 }
 
 // fixPasskeyResetSecret gives users a known passkey reset secret, so a token

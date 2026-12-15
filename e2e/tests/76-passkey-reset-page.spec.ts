@@ -77,7 +77,13 @@ test("Passkey reset: the emailed link opens the hosted page and registers a pass
     await page.getByRole("button", { name: "Register new passkey" }).click();
 
     await expect(page.locator("#status")).toContainText("Your new passkey is registered");
-    await expect(page.getByRole("link", { name: "Go to the sign-in page" })).toHaveAttribute("href", "/passkeys");
+    await expect(page.getByRole("link", { name: "Go to the sign-in page" })).toHaveAttribute("href", "/passkeys?collection=users");
+    // the link lands on that collection's sign-in, not a WebAuthn-disabled error
+    await page.getByRole("link", { name: "Go to the sign-in page" }).click();
+    await expect(page).toHaveURL(/\/passkeys\?collection=users$/);
+    expect(new URL(page.url()).searchParams.get("collection")).toBe("users");
+    await expect(page.locator("body")).not.toContainText("not configured to allow WebAuthn");
+    await page.goBack();
 
     const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
     expect(credentials).toHaveLength(1);

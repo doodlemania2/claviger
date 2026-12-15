@@ -186,7 +186,7 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <div id="totpField" hidden><label>{{.Text.T "js.account.passkey.code"}}<input name="totpCode" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="status"></label></div>
 <button type="submit">{{.Text.T "js.account.passkey.button"}}</button>
 </form>
-<p id="done" class="sub" hidden><a href="/passkeys">{{.Text.T "js.account.passkey.signIn"}}</a></p>
+<p id="done" class="sub" hidden><a href="/passkeys?collection={{.Collection}}">{{.Text.T "js.account.passkey.signIn"}}</a></p>
 {{else}}<form id="form">
 <p class="sub">{{.Text.T "js.account.emailChange.lead"}}</p>
 <label>{{.Text.T "js.passwordLabel"}}<input name="password" type="password" autocomplete="current-password" required aria-describedby="status"></label>
