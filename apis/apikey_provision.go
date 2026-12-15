@@ -183,8 +183,20 @@ func grantKeyPhoneChange(e *core.RequestEvent, form *forms.RecordUpsert, collect
 	if key := APIKeyFromRequest(e); key != nil && key.CanSetPhone(collection.Name) && keyOwnerMayChangePhone(e) &&
 		keyPhoneData(collection, data) {
 		form.GrantPhoneChange()
+		e.Set(requestEventKeyPhoneKey, true)
 	}
 }
+
+// requestEventKeyPhoneKey marks a request that was made with a phone key and
+// carries nothing but the phone field: its answer is 204 (bindKeyPhoneChange).
+const requestEventKeyPhoneKey = "__clavigerPhoneKeyRequest"
+
+// noBodyResponse swallows whatever the handler writes; the status and the body
+// of a phone-key request are written once, by bindKeyPhoneChange.
+type noBodyResponse struct{ http.ResponseWriter }
+
+func (noBodyResponse) Write(b []byte) (int, error) { return len(b), nil }
+func (noBodyResponse) WriteHeader(int)             {}
 
 // keyPhoneData is keyPhoneBody for the data of a request that did not pass
 // enforceKeyPatch (a batch sub-request): the phone field alone, non-empty.
@@ -206,31 +218,55 @@ func keyOwnerMayChangePhone(e *core.RequestEvent) bool {
 // and the token key is rotated so every token the account holds stops working.
 // The new number is not trusted: the verified flag goes false (model hook
 // registerSMSOTPHooks) and only a code sent to it makes it true again. The
-// update is audited as any other, with the key id in the entry's meta.
+// update is audited as any other, with the key id in the entry's meta. The
+// answer is 204 with no body.
 func bindKeyPhoneChange(app core.App) {
 	app.OnRecordUpdateRequest().Bind(&hook.Handler[*core.RecordRequestEvent]{
 		Id:       "__clvKeyPhoneChange__",
 		Priority: -1000,
 		Func: func(e *core.RecordRequestEvent) error {
-			key := APIKeyFromRequest(e.RequestEvent)
-			field := phoneKeyField(e.Collection)
-			if key == nil || field == "" || !key.CanSetPhone(e.Collection.Name) ||
-				e.Record.GetString(field) == e.Record.Original().GetString(field) {
-				return e.Next()
+			if marked, _ := e.Get(requestEventKeyPhoneKey).(bool); marked {
+				return answerKeyPhoneChange(e)
 			}
-
-			number := e.Record.GetString(field)
-			if core.NormalizePhone(number) != number || !e.Collection.SMSOTP.AllowsRegion(core.PhoneRegionOf(number)) {
-				return e.BadRequestError("Failed to update record.", validation.Errors{
-					field: validation.NewError("validation_invalid_phone", "Must be a valid phone number in an allowed region."),
-				})
-			}
-
-			e.Record.RefreshTokenKey()
 
 			return e.Next()
 		},
 	})
+}
+
+// answerKeyPhoneChange runs the update of a phone-key request and answers 204
+// with no body: the record, its expansions and its fields are not returned.
+func answerKeyPhoneChange(e *core.RecordRequestEvent) error {
+	original := e.Response
+	e.Response = noBodyResponse{original}
+
+	err := changeKeyPhone(e)
+
+	e.Response = original
+	if err != nil {
+		return err
+	}
+
+	return e.NoContent(http.StatusNoContent)
+}
+
+// changeKeyPhone validates the number and rotates the token key, then runs the update.
+func changeKeyPhone(e *core.RecordRequestEvent) error {
+	field := phoneKeyField(e.Collection)
+	if e.Record.GetString(field) == e.Record.Original().GetString(field) {
+		return e.Next()
+	}
+
+	number := e.Record.GetString(field)
+	if core.NormalizePhone(number) != number || !e.Collection.SMSOTP.AllowsRegion(core.PhoneRegionOf(number)) {
+		return e.BadRequestError("Failed to update record.", validation.Errors{
+			field: validation.NewError("validation_invalid_phone", "Must be a valid phone number in an allowed region."),
+		})
+	}
+
+	e.Record.RefreshTokenKey()
+
+	return e.Next()
 }
 
 // readKeyJSONBody reads a JSON object body and puts the bytes back for the handler.

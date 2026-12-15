@@ -5,6 +5,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
@@ -99,7 +100,7 @@ func TestAPIKeyPhoneChange(t *testing.T) {
 			url := "/api/collections/bidders/records/" + rec.Id
 
 			status, body := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, key)
-			if status != http.StatusOK {
+			if status != http.StatusNoContent {
 				t.Fatalf("change: %d %v", status, body)
 			}
 
@@ -325,8 +326,8 @@ func TestAPIKeyPhoneScopeLeavesTheLockAlone(t *testing.T) {
 	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneOldNumber {
 		t.Fatal("the number changed before the allowed request")
 	}
-	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusOK {
-		t.Errorf("phone only: expected 200, got %d %v", s, b)
+	if s, b := env.do(http.MethodPatch, url, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusNoContent {
+		t.Errorf("phone only: expected 204, got %d %v", s, b)
 	}
 }
 
@@ -435,7 +436,7 @@ func TestAPIKeyPhoneChangeKeepsTheProofOfAnOperatorVerifiedAccount(t *testing.T)
 	rec := env.operatorVerifiedBidder(phoneOldNumber)
 
 	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
-	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusOK {
+	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id, map[string]any{"phone": phoneNewNumber}, key); s != http.StatusNoContent {
 		t.Fatalf("change: %d %v", s, b)
 	}
 
@@ -504,8 +505,8 @@ func TestAPIKeyPhoneScopeIsForSuperusersOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
-	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550166"}, key); s != http.StatusOK {
-		t.Errorf("superuser owner: expected 200, got %d %v", s, b)
+	if s, b := env.do(http.MethodPatch, "/api/collections/bidders/records/"+other.Id, map[string]any{"phone": "+12125550166"}, key); s != http.StatusNoContent {
+		t.Errorf("superuser owner: expected 204, got %d %v", s, b)
 	}
 }
 
@@ -556,4 +557,44 @@ func validationCode(body map[string]any, field string) string {
 	code, _ := f["code"].(string)
 
 	return code
+}
+
+// A phone key gets nothing back: 204 and no body, whatever the query asks to
+// expand or select. An unchanged number is a no-op that touches nothing.
+func TestAPIKeyPhoneChangeAnswersNoContent(t *testing.T) {
+	t.Parallel()
+
+	env := newSMSEnv(t, false)
+	rec, oldToken := env.verifiedBidder(phoneOldNumber)
+	key := env.mintKey("_superusers", akSuperuserId, "phone:bidders")
+
+	patch := func(query, number string) (int, string) {
+		req := httptest.NewRequest(http.MethodPatch, "/api/collections/bidders/records/"+rec.Id+query, strings.NewReader(`{"phone":"`+number+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", key)
+		rr := httptest.NewRecorder()
+		env.mux.ServeHTTP(rr, req)
+
+		return rr.Code, rr.Body.String()
+	}
+
+	// the same number: nothing changes, the sessions and the flag stay
+	if s, b := patch("", phoneOldNumber); s != http.StatusNoContent || b != "" {
+		t.Fatalf("unchanged number: %d %q", s, b)
+	}
+	same, _ := env.app.FindRecordById(env.col, rec.Id)
+	if same.TokenKey() != rec.TokenKey() || !same.GetBool("phoneVerified") {
+		t.Error("an unchanged number rotated the token key or cleared the flag")
+	}
+	if _, err := env.app.FindAuthRecordByToken(oldToken, core.TokenTypeAuth); err != nil {
+		t.Errorf("an unchanged number ended a session: %v", err)
+	}
+
+	// a change: no body, even when the query asks for fields and expansions
+	if s, b := patch("?expand=rel&fields=id,phone", phoneNewNumber); s != http.StatusNoContent || b != "" {
+		t.Fatalf("change: %d %q", s, b)
+	}
+	if fresh, _ := env.app.FindRecordById(env.col, rec.Id); fresh.GetString("phone") != phoneNewNumber || fresh.GetBool("phoneVerified") {
+		t.Error("the change was not made")
+	}
 }

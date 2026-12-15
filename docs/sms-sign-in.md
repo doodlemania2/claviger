@@ -201,7 +201,11 @@ is `403`. The number must be written the way sign-in reads it: strict E.164 in o
 `allowedRegions`, else the answer is `400` (`validation_invalid_phone`) and nothing changes. A number that another
 account already uses answers `400` with `validation_not_unique`, as an update by a superuser does.
 
-What happens when it succeeds:
+The answer is `204 No Content` with no body: nothing about the account is returned, and `expand` and `fields` in the
+query are ignored. Sending the number the account already has is a no-op that also answers `204` and changes nothing
+(no flag cleared, no sessions ended).
+
+What happens when the number changes:
 
 1. The account has the new number, and the old number finds nobody.
 2. The verified flag goes false. The new number is not trusted until a code sent to it proves it.
