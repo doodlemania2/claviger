@@ -150,34 +150,40 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 
 // DeleteOrphanAPIKeys deletes the API key rows whose owner no longer exists:
 // the owner record, or its whole collection, is gone.
+//
+// The whole job runs in one transaction, and the collections are judged by the
+// database in the statement that deletes (a subquery), not by a list read
+// earlier: a collection created while the job runs keeps its keys.
 func (app *BaseApp) DeleteOrphanAPIKeys() error {
-	authCollections, err := app.FindAllCollections(CollectionTypeAuth)
-	if err != nil {
-		return err
-	}
+	return app.RunInTransaction(func(txApp App) error {
+		authCollections, err := txApp.FindAllCollections(CollectionTypeAuth)
+		if err != nil {
+			return err
+		}
 
-	ids := make([]any, 0, len(authCollections))
-	for _, c := range authCollections {
-		ids = append(ids, c.Id)
+		for _, c := range authCollections {
+			orphans, err := txApp.FindAllRecords(CollectionNameAPIKeys,
+				dbx.HashExp{"collectionRef": c.Id},
+				dbx.NewExp("[[recordRef]] NOT IN (SELECT [[id]] FROM {{"+c.Name+"}})"),
+			)
+			if err != nil {
+				return err
+			}
+			if err := deleteRecords(txApp, orphans); err != nil {
+				return err
+			}
+		}
 
-		orphans, err := app.FindAllRecords(CollectionNameAPIKeys,
-			dbx.HashExp{"collectionRef": c.Id},
-			dbx.NewExp("[[recordRef]] NOT IN (SELECT [[id]] FROM {{"+c.Name+"}})"),
+		orphans, err := txApp.FindAllRecords(CollectionNameAPIKeys,
+			dbx.NewExp("[[collectionRef]] NOT IN (SELECT [[id]] FROM {{_collections}} WHERE [[type]] = {:auth})",
+				dbx.Params{"auth": CollectionTypeAuth}),
 		)
 		if err != nil {
 			return err
 		}
-		if err := deleteRecords(app, orphans); err != nil {
-			return err
-		}
-	}
 
-	orphans, err := app.FindAllRecords(CollectionNameAPIKeys, dbx.NotIn("collectionRef", ids...))
-	if err != nil {
-		return err
-	}
-
-	return deleteRecords(app, orphans)
+		return deleteRecords(txApp, orphans)
+	})
 }
 
 func deleteRecords(app App, rows []*Record) error {

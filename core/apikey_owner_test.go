@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"errors"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -254,5 +255,48 @@ func TestAPIKeyWithACollectionNameRefDoesNotAuthenticate(t *testing.T) {
 
 	if _, _, err := core.AuthenticateAPIKey(app, key); err == nil {
 		t.Error("a key that names its owner collection by name authenticates")
+	}
+}
+
+// the whole job runs in one transaction: a failure part way leaves every row,
+// and a collection created while it runs is judged by the database when the
+// last statement runs, not by a list read at the start
+func TestDeleteOrphanAPIKeysIsOneTransaction(t *testing.T) {
+	t.Parallel()
+
+	app, _ := tests.NewTestApp()
+	defer app.Cleanup()
+
+	gone, _ := app.FindRecordById("users", ownerTestUserId)
+	_, orphan := mintOwnerKey(t, app, gone, core.APIKeyScopeAll)
+
+	su, _ := app.FindRecordById("_superusers", ownerTestSuperuserId)
+	_, stray := mintOwnerKey(t, app, su, core.APIKeyScopeAll)
+	stray.Set("collectionRef", "no_such_collection")
+	if err := app.Save(stray); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.DB().NewQuery("DELETE FROM {{users}} WHERE [[id]] = {:id}").Bind(dbx.Params{"id": gone.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	// the row of a missing collection is the last one the job deletes
+	app.OnRecordDeleteExecute(core.CollectionNameAPIKeys).BindFunc(func(e *core.RecordEvent) error {
+		if e.Record.Id == stray.Id {
+			return errors.New("injected failure")
+		}
+
+		return e.Next()
+	})
+
+	if err := app.DeleteOrphanAPIKeys(); err == nil {
+		t.Fatal("the injected failure must surface")
+	}
+
+	for _, r := range []*core.Record{orphan, stray} {
+		if _, err := app.FindRecordById(core.CollectionNameAPIKeys, r.Id); err != nil {
+			t.Errorf("a failed run must leave %s in place: %v", r.Id, err)
+		}
 	}
 }
