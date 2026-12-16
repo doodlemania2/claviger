@@ -148,6 +148,21 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 		},
 	})
 
+	app.registerAPIKeyCollectionDeleteHook()
+
+	// keys of owners deleted before the hook existed: they cannot authenticate
+	// (the owner lookup fails), this only removes the rows
+	app.Cron().Add(apiKeyOrphanCronId, "23 3 * * *", func() {
+		if err := app.DeleteOrphanAPIKeys(); err != nil {
+			app.Logger().Warn("Failed to delete the API keys of deleted owners", "error", err)
+		}
+	})
+}
+
+// registerAPIKeyCollectionDeleteHook deletes the keys of an auth collection in the
+// transaction that drops it: a collection re-imported under the same ids must not
+// revive them.
+func (app *BaseApp) registerAPIKeyCollectionDeleteHook() {
 	app.OnCollectionDeleteExecute().Bind(&hook.Handler[*CollectionEvent]{
 		Id:       "__clvAPIKeyOwnerCollectionDelete__",
 		Priority: apiKeyOwnerHookPriority,
@@ -156,8 +171,6 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 				return e.Next()
 			}
 
-			// the keys go in the transaction that drops the collection: a collection
-			// re-imported under the same ids must not revive them
 			originalApp := e.App
 			err := originalApp.RunInTransaction(func(txApp App) error {
 				e.App = txApp
@@ -172,14 +185,6 @@ func (app *BaseApp) registerAPIKeyOwnerHooks() {
 
 			return err
 		},
-	})
-
-	// keys of owners deleted before the hook existed: they cannot authenticate
-	// (the owner lookup fails), this only removes the rows
-	app.Cron().Add(apiKeyOrphanCronId, "23 3 * * *", func() {
-		if err := app.DeleteOrphanAPIKeys(); err != nil {
-			app.Logger().Warn("Failed to delete the API keys of deleted owners", "error", err)
-		}
 	})
 }
 
