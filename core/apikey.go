@@ -181,25 +181,56 @@ func (k *APIKeyInfo) CanSetPhone(collectionName string) bool {
 	return slices.Contains(k.Scopes, APIKeyScopePhonePrefix+collectionName)
 }
 
-// APIKeyOwnerMayHoldPhone reports whether an account may own a key with a
-// "phone:<collection>" scope: only a superuser. The scope, not the account,
-// bounds what the key can do, and the account that owns it is one dedicated to
-// minting it. Anyone else who passes the collection's update rule could mint
-// such a key and take over accounts by pointing them at a number they hold.
-func APIKeyOwnerMayHoldPhone(owner *Record) bool {
+// apiKeyRestrictedScopePrefixes start the scopes that only a superuser-owned
+// key may carry: they write to accounts of an auth collection.
+var apiKeyRestrictedScopePrefixes = []string{
+	APIKeyScopeProvisionPrefix,
+	APIKeyScopeManagePrefix,
+	APIKeyScopePhonePrefix,
+}
+
+func isAPIKeyRestrictedScope(scope string) bool {
+	return slices.ContainsFunc(apiKeyRestrictedScopePrefixes, func(p string) bool {
+		return strings.HasPrefix(scope, p)
+	})
+}
+
+// APIKeyOwnerMayHoldRestrictedScopes reports whether an account may own a key
+// with a "provision:", "manage:" or "phone:" scope: only a superuser. The scope,
+// not the account, bounds what the key can do, and the account that owns it is
+// one dedicated to minting it. Anyone else who passes the collection's rules
+// could mint such a key and take over accounts, or keep creating, re-mailing
+// and deleting them with a credential that outlives a session.
+func APIKeyOwnerMayHoldRestrictedScopes(owner *Record) bool {
 	return owner != nil && owner.Collection() != nil && owner.Collection().Name == CollectionNameSuperusers
 }
 
-// ValidateAPIKeyPhoneScopes refuses the "phone:<collection>" scopes when the
-// owner of the new key is not a superuser (see [APIKeyOwnerMayHoldPhone]).
-func ValidateAPIKeyPhoneScopes(owner *Record, scopes []string) error {
+// ValidateAPIKeyRestrictedScopes refuses the "provision:", "manage:" and
+// "phone:" scopes when the owner of the new key is not a superuser (see
+// [APIKeyOwnerMayHoldRestrictedScopes]).
+func ValidateAPIKeyRestrictedScopes(owner *Record, scopes []string) error {
+	if APIKeyOwnerMayHoldRestrictedScopes(owner) {
+		return nil
+	}
+
 	for _, scope := range scopes {
-		if strings.HasPrefix(scope, APIKeyScopePhonePrefix) && !APIKeyOwnerMayHoldPhone(owner) {
+		if isAPIKeyRestrictedScope(scope) {
 			return fmt.Errorf("the scope %q can only be held by a superuser", scope)
 		}
 	}
 
 	return nil
+}
+
+// effectiveAPIKeyScopes is the use-time half of [ValidateAPIKeyRestrictedScopes]:
+// a key row made before the rule, or by hand, for an account that may not hold
+// the restricted scopes loses them whenever it is used.
+func effectiveAPIKeyScopes(owner *Record, scopes []string) []string {
+	if APIKeyOwnerMayHoldRestrictedScopes(owner) {
+		return scopes
+	}
+
+	return slices.DeleteFunc(slices.Clone(scopes), isAPIKeyRestrictedScope)
 }
 
 // GenerateAPIKey returns a new full key together with its prefix and the
@@ -327,8 +358,8 @@ func AuthenticateAPIKey(app App, token string) (*Record, *APIKeyInfo, error) {
 		return nil, nil, ErrInvalidAPIKey
 	}
 
-	ownerCollection, err := app.FindCachedCollectionByNameOrId(keyRecord.GetString("collectionRef"))
-	if err != nil || !ownerCollection.IsAuth() {
+	ownerCollection := apiKeyOwnerCollection(app, keyRecord)
+	if ownerCollection == nil {
 		return nil, nil, ErrInvalidAPIKey
 	}
 
@@ -347,7 +378,21 @@ func AuthenticateAPIKey(app App, token string) (*Record, *APIKeyInfo, error) {
 	var scopes []string
 	_ = keyRecord.UnmarshalJSONField("scopes", &scopes)
 
-	return owner, &APIKeyInfo{Id: keyRecord.Id, Prefix: prefix, Scopes: scopes}, nil
+	return owner, &APIKeyInfo{Id: keyRecord.Id, Prefix: prefix, Scopes: effectiveAPIKeyScopes(owner, scopes)}, nil
+}
+
+// apiKeyOwnerCollection returns the auth collection the key row refers to, or
+// nil. The row must hold the collection id: the revoke and delete helpers match
+// the id only, so a row that holds the name would outlive them.
+func apiKeyOwnerCollection(app App, keyRecord *Record) *Collection {
+	ref := keyRecord.GetString("collectionRef")
+
+	c, err := app.FindCachedCollectionByNameOrId(ref)
+	if err != nil || !c.IsAuth() || c.Id != ref {
+		return nil
+	}
+
+	return c
 }
 
 // touchAPIKeyLastUsed records the use at most once per APIKeyLastUsedInterval.

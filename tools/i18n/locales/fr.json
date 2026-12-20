@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "Supprimer cette clé d'accès ?",
   "js.passkeys.deleteFailed": "Échec de la suppression : {error}",
   "js.passkeys.loadFailed": "Échec du chargement des identifiants : {error}",
+  "js.passkeys.sessionEnded": "Votre session a expiré. Reconnectez-vous.",
   "js.passkeys.unsupported": "Ce navigateur ne prend pas en charge WebAuthn / les clés d'accès.",
   "js.passkeys.unsupportedDomain": "Ce navigateur ne peut pas encore utiliser les clés d’accès pour {domain}. Utilisez Chrome, Edge ou Safari, ou connectez-vous autrement.",
   "js.passkeys.otherBrowser": "Ouvrez ce lien dans Chrome, Edge ou Safari pour créer votre clé d’accès.",

@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "هل تريد حذف مفتاح المرور هذا؟",
   "js.passkeys.deleteFailed": "فشل الحذف: {error}",
   "js.passkeys.loadFailed": "فشل تحميل بيانات الاعتماد: {error}",
+  "js.passkeys.sessionEnded": "انتهت جلستك. سجّل الدخول مرة أخرى.",
   "js.passkeys.unsupported": "هذا المتصفح لا يدعم WebAuthn / مفاتيح المرور.",
   "js.passkeys.unsupportedDomain": "لا يمكن لهذا المتصفح استخدام مفاتيح المرور لـ {domain} بعد. استخدم Chrome أو Edge أو Safari، أو سجّل الدخول بطريقة أخرى.",
   "js.passkeys.otherBrowser": "افتح هذا الرابط في Chrome أو Edge أو Safari لإنشاء مفتاح المرور.",

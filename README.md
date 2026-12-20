@@ -227,6 +227,49 @@ and removes the record's OAuth2 links, so the new address must be proven again. 
 allow those two writes. A collection whose auth rule requires `verified` will refuse accounts made
 this way, because a key cannot set it.
 
+**Only a superuser can own a key with one of the three scopes** (`provision:`, `manage:`, `phone:`).
+Creating one as any other account is refused with `400`, and a key row that exists for another owner
+loses those scopes whenever it is used (every request that needs them is `403`). Run the backend's keys
+from a dedicated service superuser, and give them an expiry of one year at most.
+
+### Key lifetime
+
+A key dies with its owner. Whenever the token key of the owning account changes, every key the account
+owns is revoked in the same transaction as the change: if the revoke fails, the change fails. Superusers
+are no exception. The rows stay for the audit trail, and the key list shows them as revoked. A revoked
+key is never restored. These are the triggers, and nothing else revokes a key:
+
+- a password change (including saving the same password again: the new hash rotates the key);
+- an email change;
+- a ban (permanent: lifting the ban does not bring the keys back, and a banned account's keys do not
+  authenticate while the ban lasts);
+- a passkey reset confirmed with the emailed link;
+- an erasure of the account (the account is anonymized, which rotates the key);
+- invalidating all tokens of an account (`invalidateAllTokens` on `POST /api/sessions/revoke-all`);
+- "sign out everywhere": the account's own `POST /api/sessions/revoke-others` and an administrator's
+  `POST /api/sessions/revoke-all`, in every variant, with or without `invalidateAllTokens`;
+- an account takeover: the credentials of the earlier registrant are removed, and their keys are
+  deleted rather than revoked;
+- any other save that rotates the account's token key (verifying an account that has OAuth2 links, a
+  key-made email or number change).
+
+Deleting the account deletes its keys. Signing in, refreshing a token and using a key do not touch the
+token key, so they revoke nothing. A key whose owner collection is recorded by name instead of by id does
+not authenticate. A daily job also removes the key rows of owners deleted before this rule existed;
+those keys could never authenticate.
+
+Never run `claviger superuser upsert` or `claviger superuser update` against a service superuser that
+owns keys: saving a password, even the same one, produces a new hash, rotates the token key and revokes
+every key of that account. Rotating the password of such an account means minting its keys again.
+
+So that a password change of a person does not take a backend down:
+
+- Mint the backend's keys on a dedicated service superuser that nobody signs in as, one per backend.
+- Give every key an expiry of one year at most, and rotate it before then.
+- Existing keys of an account whose password will change (for example the `provision:`/`manage:` keys of
+  a backend, owned by an operator's superuser) must be minted again from the service superuser before the
+  owner's next password change, or they stop working at that moment.
+
 ## Telemetry
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export logs, traces and metrics over OTLP/HTTP. Without

@@ -1604,6 +1604,7 @@ func (app *BaseApp) registerBaseHooks() {
 	app.registerMFAHooks()
 	app.registerOTPHooks()
 	app.registerAuthOriginHooks()
+	app.registerAPIKeyOwnerHooks() // fork-local (key hardening)
 	app.registerNotifyWatcherHooks()
 	app.registerMultiReplicaHooks() // fork-local (#106 M7)
 	app.registerPermanentHooks()    // fork-local (#87)

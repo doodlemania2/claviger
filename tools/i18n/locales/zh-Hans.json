@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "确定删除此通行密钥吗？",
   "js.passkeys.deleteFailed": "删除失败：{error}",
   "js.passkeys.loadFailed": "无法加载凭据：{error}",
+  "js.passkeys.sessionEnded": "您的会话已结束。请重新登录。",
   "js.passkeys.unsupported": "此浏览器不支持 WebAuthn / 通行密钥。",
   "js.passkeys.unsupportedDomain": "此浏览器暂时无法为 {domain} 使用通行密钥。请使用 Chrome、Edge 或 Safari，或改用其他方式登录。",
   "js.passkeys.otherBrowser": "请在 Chrome、Edge 或 Safari 中打开此链接来创建通行密钥。",

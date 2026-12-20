@@ -121,6 +121,7 @@
     "cmd/superuser_totp.go",
     "core/apikey.go",
     "core/apikey_cleanup.go",
+    "core/apikey_owner.go",
     "core/audit_actor.go",
     "core/audit_admin.go",
     "core/audit_model.go",

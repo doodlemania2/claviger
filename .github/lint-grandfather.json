@@ -536,12 +536,6 @@
     },
     {
       "file": "core/apikey.go",
-      "func": "AuthenticateAPIKey",
-      "kind": "cyclo",
-      "value": 11
-    },
-    {
-      "file": "core/apikey.go",
       "func": "ValidateAPIKeyScopes",
       "kind": "cyclo",
       "value": 14

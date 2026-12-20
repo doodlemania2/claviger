@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "Xóa khóa truy cập này?",
   "js.passkeys.deleteFailed": "Xóa không thành công: {error}",
   "js.passkeys.loadFailed": "Không thể tải thông tin xác thực: {error}",
+  "js.passkeys.sessionEnded": "Phiên của bạn đã kết thúc. Hãy đăng nhập lại.",
   "js.passkeys.unsupported": "Trình duyệt này không hỗ trợ WebAuthn / khóa truy cập.",
   "js.passkeys.unsupportedDomain": "Trình duyệt này chưa thể dùng khóa truy cập cho {domain}. Hãy dùng Chrome, Edge hoặc Safari, hoặc đăng nhập bằng cách khác.",
   "js.passkeys.otherBrowser": "Hãy mở liên kết này trong Chrome, Edge hoặc Safari để tạo khóa truy cập.",

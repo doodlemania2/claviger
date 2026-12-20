@@ -349,6 +349,7 @@
   "js.passkeys.confirmDelete": "¿Eliminar esta llave de acceso?",
   "js.passkeys.deleteFailed": "No se pudo eliminar: {error}",
   "js.passkeys.loadFailed": "No se pudieron cargar sus llaves de acceso: {error}",
+  "js.passkeys.sessionEnded": "Su sesión terminó. Inicie sesión de nuevo.",
   "js.passkeys.unsupported": "Este navegador no puede usar llaves de acceso. Pruebe con uno más reciente.",
   "js.passkeys.unsupportedDomain": "Este navegador aún no puede usar llaves de acceso para {domain}. Usa Chrome, Edge o Safari, o inicia sesión de otra forma.",
   "js.passkeys.otherBrowser": "Abre este enlace en Chrome, Edge o Safari para crear tu llave de acceso.",

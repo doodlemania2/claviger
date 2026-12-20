@@ -170,8 +170,8 @@ a support check), an API key can do exactly this and nothing else: the scope `ph
 
 - It is the narrowest of the key scopes, next to `provision:` and `manage:`. `*` does not grant it, and it grants none of
   the others.
-- **Only a superuser can own such a key.** Creating one as anyone else is refused (`400`), and a key row that exists
-  for another owner is refused (`403`) when it is used. Anyone else who passes the collection's `updateRule` could
+- **Only a superuser can own such a key** (the same holds for `manage:` and `provision:`). Creating one as anyone else
+  is refused (`400`), and a key row that exists for another owner is refused (`403`) when it is used. Anyone else who passes the collection's `updateRule` could
   otherwise mint a key and take over accounts. The key's owner is a superuser account dedicated to minting it and used
   for nothing else, and the key gets an expiry of one year at most. As with `manage:` and `provision:`, the scope, not
   the account, bounds what the key can do. The collection's `updateRule` does not matter for this scope.
