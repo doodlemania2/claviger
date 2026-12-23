@@ -371,26 +371,34 @@ func (app *BaseApp) registerSessionHooks() {
 				return e.Next()
 			}
 
-			err := e.Next()
-			if err != nil {
+			// one transaction: a key that changed while the old sessions stay
+			// alive must not be stored (audit 2)
+			err := runOwnerHookOnce(e, func(txApp App) error {
+				orig := e.Record.Original()
+
+				if err := e.Next(); err != nil {
+					return err
+				}
+
+				if orig == nil || orig.TokenKey() == e.Record.TokenKey() {
+					return nil
+				}
+
+				reason := SessionRevokedTokenKeyRotated
+				if orig.GetString(FieldNamePassword+":hash") != e.Record.GetString(FieldNamePassword+":hash") {
+					reason = SessionRevokedPasswordChanged
+				}
+
+				_, err := RevokeSessions(txApp, e.Record.Collection().Id, e.Record.Id, reason, "")
+
 				return err
+			})
+			if err == nil {
+				// again after the commit: a request may have cached a live row in between
+				InvalidateSessionCache(e.App)
 			}
 
-			orig := e.Record.Original()
-			if orig == nil || orig.TokenKey() == e.Record.TokenKey() {
-				return nil
-			}
-
-			reason := SessionRevokedTokenKeyRotated
-			if orig.GetString(FieldNamePassword+":hash") != e.Record.GetString(FieldNamePassword+":hash") {
-				reason = SessionRevokedPasswordChanged
-			}
-
-			if _, rerr := RevokeSessions(e.App, e.Record.Collection().Id, e.Record.Id, reason, ""); rerr != nil {
-				e.App.Logger().Warn("Failed to revoke the sessions after a token key change", "error", rerr, "recordId", e.Record.Id)
-			}
-
-			return nil
+			return err
 		},
 		Priority: 98,
 	})
