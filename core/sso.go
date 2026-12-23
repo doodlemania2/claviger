@@ -45,6 +45,7 @@ const (
 	AuditActionSSOLoginFailed  = "sso_login_failed"
 	AuditActionSSORoleSync     = "sso_role_sync"
 	AuditActionSSOBlocked      = "sso_password_blocked"
+	AuditActionSSOSAMLKeys     = "sso_saml_keys"
 
 	ssoSecretPrefix = "sso:enc:v1:"
 )

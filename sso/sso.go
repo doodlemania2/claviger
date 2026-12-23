@@ -189,6 +189,9 @@ type Connection struct {
 
 	// Config holds the settings of types that need more than the columns above.
 	Config map[string]any
+
+	// spKeys opens the service provider keys of a SAML connection.
+	spKeys func() ([]spKey, error)
 }
 
 // DefaultScopes are requested when a connection names none.
@@ -240,6 +243,7 @@ func LoadConnection(app core.App, rec *core.Record) (*Connection, error) {
 	}
 
 	c.ClientSecret = secret
+	c.spKeys = func() ([]spKey, error) { return openSPKeys(app, rec.GetString("samlKeys")) }
 
 	return c, nil
 }
