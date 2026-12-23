@@ -40,7 +40,7 @@ A person with a Claviger record token starts the same page with `POST /api/me/er
 
 | Account | Proof |
 |---|---|
-| Has a usable passkey | The passkey, and only that (the rule of `/api/me/erasure`) |
+| Has a usable passkey | The passkey, and only that (the rule of `/api/me/erasure`). It is checked on the page for this deletion only; no session is made |
 | No passkey, linked provider | A fresh sign-in with a provider that is already linked |
 | No passkey, password sign-in on | The password |
 
@@ -48,10 +48,10 @@ A provider proof is accepted only when all of these hold:
 
 - *Purpose.* The attempt at the provider is made by the server for this deletion. It reuses the same-window store (browser binding cookie, returning-browser ticket, single use) with a purpose field. The ordinary sign-in's finish route refuses an attempt that has a purpose, and the deletion refuses one that has none or another one. So a sign-in can never be used as a proof, nor a proof as a sign-in. The PKCE verifier and the code stay on the server.
 - *Person.* The identity (provider, provider id) must be the `_externalAuths` row of the subject. An email match is never enough, nothing is linked, and no account is created.
-- *Freshness.* The id_token must carry the nonce of this attempt when there is an id_token. Claviger asks for a real sign-in where the provider can: `prompt=login` (Microsoft, OIDC) and `max_age=0` (OIDC).
+- *Freshness.* The id_token must carry the nonce of this attempt when there is an id_token. Claviger asks for a real sign-in where the provider documents a way: `prompt=login` (Microsoft, OIDC) and `max_age=0` (OIDC). Asking is not enough, because the person can edit the address and a live session at the provider then answers in silence. So the server also checks `auth_time` in the id_token (`apis/oauth2_fresh_login.go`).
 - *Short life.* A proof is good for 5 minutes and one confirmation.
 
-**Strong or not.** A proof is *strong* when Claviger can tell a real sign-in took place: a passkey; Apple; Microsoft or OIDC with an `auth_time` in the id_token that is not older than the attempt. An `auth_time` that is older is refused. Without one (Microsoft sends it only when the optional claim is on) the proof still counts, but not as strong. Google and the plain OAuth2 providers cannot force a sign-in, so they are never strong. The password is not strong. An account with an authenticator app, or in a collection with MFA, is strong only with a passkey.
+**Strong or not.** A proof is *strong* when Claviger can tell a real sign-in took place: a passkey; Microsoft or OIDC with an `auth_time` in the id_token that is not older than the attempt. Apple counts as strong too, but as a judgement, not as evidence: Apple documents no `prompt` or `max_age` and does not promise an `auth_time`, so Claviger can only know that Apple showed its sheet and the person accepted it. An `auth_time` that is older is refused. Without one (Microsoft sends it only when the optional claim is on) the proof still shows who it is, but not that they signed in just now, so it is not strong and the emailed link is always needed. Google and the plain OAuth2 providers cannot force a sign-in, so they are never strong. The password is not strong. An account with an authenticator app, or in a collection with MFA, is strong only with a passkey.
 
 **The emailed link** can be skipped only for a strong proof **and** only when the operator allowed it for that collection. The grace period can be set for a collection too. Both are settings, `erasure.collections.<name>` = `{graceDays, skipEmail}`; without an entry everything is as before. They are never taken from the request: an app, or someone with its token, must not be able to shorten the wait.
 
@@ -61,7 +61,7 @@ A provider proof is accepted only when all of these hold:
 
 The page returns `result` = `deleted`, `pending`, `cancelled` or `failed`, plus `state`. **It is a hint.** On a phone another app can claim the same custom scheme, and anyone can type an https address. So the redirect carries no secret, no account id and no code: whoever intercepts it learns only that some deletion ended.
 
-The proof for a server is the **status token**: 40 random characters returned once by the start call, never in a URL, kept by Claviger only as a hash. `POST /oidc/account-deletion/status` answers with the state of that one deletion and nothing else. It keeps working through a grace period, a restart, and for 90 days after the end, when the person's tokens are long dead. No API key is needed. A signed result was rejected: it would be true only at the moment of signing, which is wrong for a grace period.
+The proof for a server is the **status token**: 40 random characters returned once by the start call, never in a URL, kept by Claviger only as a hash. `POST /oidc/account-deletion/status` answers with the state of that one deletion and nothing else. It keeps working through a grace period and a restart, and as long as the request row exists, when the person's tokens are long dead. Before the confirmation the attempt is only in memory: after a restart its token is unknown (404), and nothing was deleted. No API key is needed. A signed result was rejected: it would be true only at the moment of signing, which is wrong for a grace period.
 
 An app with its own data deletes it **after** the status is `deleted`, from a stored job. Claviger goes first because only its step can still be refused or cancelled. A crash in between leaves a job that asks again; both deletions are idempotent.
 
@@ -73,7 +73,7 @@ An app with its own data deletes it **after** the status is `deleted`, from a st
 
 **At rest.** Between page and confirmation: process memory only. From the confirmation to the job: in a hidden field of the request, sealed with AES-256-GCM under a random key that is wrapped by the KEK of `tools/keys`, with the request id as authenticated data. Without a KEK the token is never written: it stays in memory and is lost at a restart (the result then says `failed`). It is removed on cancel, expiry, refusal, failure and success.
 
-**The call.** In the job, after the account is locked and before the links are deleted. One try of at most 10 seconds. A failure never stops the erasure: the result says `pending`, and the 10-minute job tries again with growing pauses, ten times over about four days, then says `failed` and logs a warning. The log has the HTTP status and Apple's error word, never a token. An account kept by a legal hold keeps its Apple connection.
+**The call.** In the job, after the account is locked and before the links are deleted. One try of at most 10 seconds. A failure never stops the erasure: the result says `pending`, and the 10-minute job tries again with growing pauses, ten tries over about three days, then says `failed` and logs a warning. The log has the HTTP status and Apple's error word, never a token. An account kept by a legal hold keeps its Apple connection.
 
 Only Apple is implemented, behind a small interface. Microsoft and Google have no such requirement.
 
