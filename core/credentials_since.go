@@ -16,6 +16,7 @@ type CredentialsRemoved struct {
 	Links         int
 	TOTP          int // the authenticator, with its backup codes
 	RecoveryCodes int
+	Phone         PhoneReset // set by ResetSMSPhone
 }
 
 // RemoveCredentialsSince deletes the passkeys, linked sign-ins and unused

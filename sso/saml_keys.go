@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"math/big"
 	"net/http"
 	"time"
@@ -204,7 +203,7 @@ func openSPKeys(app core.App, stored string) ([]spKey, error) {
 		app.Logger().Error("The SAML keys of a connection cannot be opened", "error", err.Error())
 
 		return nil, newErr(http.StatusConflict, "saml_keys_locked",
-			"The keys of this connection cannot be opened: the server's settings encryption key is missing, or is not the one they were encrypted with.")
+			"The keys of this connection cannot be opened: the server's settings encryption key is missing, or is not the one they were encrypted with.").asFault(true)
 	}
 
 	var keys []spKey
@@ -402,7 +401,7 @@ func (c *Connection) activeSPKey() (*spKey, []spKey, error) {
 
 	k := findSPKey(keys, SPKeyActive)
 	if k == nil {
-		return nil, nil, fmt.Errorf("connection %s has no service provider key", c.Id)
+		return nil, nil, newErr(http.StatusConflict, "saml_keys_missing", "This connection has no service provider key.").asFault(true)
 	}
 
 	return k, keys, nil

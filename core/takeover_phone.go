@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/doodlemania2/claviger/tools/dbutils"
@@ -54,4 +55,48 @@ func smsPhoneMayBeEmpty(col *Collection, field string) bool {
 	}
 
 	return true
+}
+
+// PhoneReset says what ResetSMSPhone did.
+type PhoneReset string
+
+const (
+	PhoneResetNone        PhoneReset = ""            // there was no number to sign in with
+	PhoneResetRemoved     PhoneReset = "removed"     // the account has no number any more
+	PhoneResetUnconfirmed PhoneReset = "unconfirmed" // the number stays, without its proof
+)
+
+// ResetSMSPhone takes the text-message sign-in away from an account whose
+// mailbox somebody else may have had (Claviger #92, sso/domain_return.go). The
+// number goes or, where the collection cannot hold an account without one, stays
+// without its verified flag and proof: a code on it is refused then, as long as
+// the account has a proved address, until the signed-in owner confirms the
+// number (first_proof.go).
+//
+// It does not spare a number that was proved long ago, because nothing tells:
+// the row in _smsOtpProofs is written at the first proof ever and keeps its date
+// when the number is changed and proved again.
+//
+// Call it in the transaction that saves record, before the save.
+func ResetSMSPhone(app App, record *Record) (PhoneReset, error) {
+	c := record.Collection().SMSOTP
+	if !c.Enabled || c.PhoneField == "" || record.GetString(c.PhoneField) == "" {
+		return PhoneResetNone, nil
+	}
+
+	out := PhoneResetRemoved
+
+	if smsPhoneMayBeEmpty(record.Collection(), c.PhoneField) {
+		ClearSquatterPhone(app, record)
+	} else {
+		if c.VerifiedField == "" { // stored before it was required: a code always signs in
+			return PhoneResetNone, errors.New("the phone number cannot be removed, and smsOtp has no verifiedField to mark it unconfirmed")
+		}
+
+		record.Set(c.VerifiedField, false)
+
+		out = PhoneResetUnconfirmed
+	}
+
+	return out, DeleteSMSNumberProof(app, record)
 }

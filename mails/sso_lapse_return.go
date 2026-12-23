@@ -42,6 +42,14 @@ func SendSSOLapseReturnNotice(app core.App, n *SSOLapseReturnNotice) error {
 		}
 	}
 
+	switch n.Removed.Phone {
+	case core.PhoneResetRemoved:
+		removed = append(removed, bundle.Raw(lang, key+"phone"))
+	case core.PhoneResetUnconfirmed:
+		removed = append(removed, bundle.Raw(lang, key+"phoneUnconfirmed"))
+	case core.PhoneResetNone:
+	}
+
 	since := "?"
 	if !n.Since.IsZero() {
 		since = n.Since.UTC().Format(time.DateOnly)

@@ -3,6 +3,7 @@ package sso
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 
@@ -27,7 +28,8 @@ type lapseReturn struct {
 // organization's own connection. Verifying the domain is not enough: whoever
 // had the mailbox during the lapse could get into the account and leave a way
 // back in. So everything that was added since the lapse began goes first, with
-// the password (nothing tells when it was set) and all sessions and API keys;
+// the password and the number for text message sign-in (nothing tells when they
+// were set) and all sessions and API keys;
 // an error anywhere rolls the whole sign-in back.
 //
 // The lapse began when the TXT record was last seen (_orgMembers.ssoLapsedSince),
@@ -67,8 +69,11 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 		return err
 	}
 
-	user.SetRandomPassword()          // and a new token key
-	core.ClearSquatterPhone(tx, user) // nothing tells when the number was set either
+	user.SetRandomPassword() // and a new token key
+
+	if removed.Phone, err = resetPhone(tx, ctx, user, id); err != nil {
+		return err
+	}
 
 	if err := tx.WithContext(ctx).Save(user); err != nil {
 		return err
@@ -88,7 +93,22 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 	return core.WriteSSOAudit(tx, ctx, core.AuditActionSSOLapseReturn, core.CollectionNameOrgMembers, m.Id, map[string]any{
 		"orgId": org.Id, "connection": c.Id, "domain": domain, "since": since.String(), "passwordReset": true,
 		"passkeys": removed.Passkeys, "links": removed.Links, "totp": removed.TOTP, "recoveryCodes": removed.RecoveryCodes,
+		"phone": removed.Phone,
 	})
+}
+
+// resetPhone takes the text message sign-in away. A number that has to stay is
+// refused only on an account with a verified address (without one, its first code
+// takes the account over, which drops the memberships), so the address is marked
+// verified when the provider vouches for it.
+func resetPhone(tx core.App, ctx context.Context, user *core.Record, id *Identity) (core.PhoneReset, error) {
+	out, err := core.ResetSMSPhone(tx.WithContext(ctx), user)
+
+	if out == core.PhoneResetUnconfirmed && id.EmailVerified && strings.EqualFold(strings.TrimSpace(id.Email), user.Email()) {
+		user.SetVerified(true)
+	}
+
+	return out, err
 }
 
 // provisionAndTell is ProvisionLogin, and the mail to a person who came back.
