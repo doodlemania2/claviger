@@ -343,13 +343,32 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 
 			isLoggedAuthRecord := authIsRecord(e.Auth, e.Record)
 
+			// does this sign-in prove the address the account has? Only then can it
+			// be the owner taking over an account someone else pre-registered.
+			// (the letter case is ignored, as in the lookup by email above)
+			provesEmail := e.Record.Email() != "" && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email)
+
 			// prevent pre-hijacking with password auth
 			//
 			// reset the unverified user password in case the record was precreated by a malicious actor
-			if !isLoggedAuthRecord && !e.Record.Verified() {
+			//
+			// fork: only when the address is proved. Otherwise the account stays
+			// unverified and each later sign-in would reset it again (audit 2, A2-11)
+			if !isLoggedAuthRecord && !e.Record.Verified() && provesEmail {
 				needUpdate = true
 				e.Record.SetRandomPassword()
+
+				// a passkey, an API key or a phone number set on the unverified
+				// record belongs to whoever pre-registered it (the same reasoning)
+				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
+					return err
+				}
+
+				core.ClearSquatterPhone(txApp, e.Record)
 			}
+
+			// fork: the provider an account already has may add or prove its address
+			becomesVerified := !e.Record.Verified() && (e.Record.Email() == "" || provesEmail)
 
 			// prevent pre-hijacking with different OAuth2 provider
 			//
@@ -359,7 +378,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			// while this would be also done automatically on unverified -> verified upgrade,
 			// doing it manually here ensures that a single unverified record could have
 			// max 1 OAuth2 link to prevent further abuse when mixed with other auth flows
-			if !e.Record.Verified() {
+			if becomesVerified || (!e.Record.Verified() && optExternalAuth == nil) {
 				// (not DeleteAllExternalAuthsByRecord, so that the unlinks keep the audit actor)
 				linked, err := txApp.FindAllExternalAuthsByRecord(e.Record)
 				if err != nil {
@@ -373,20 +392,6 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 				optExternalAuth = nil // clear to allow recreate below
 			}
 
-			// prevent pre-hijacking with a passkey or an API key: one made on the
-			// unverified record belongs to whoever pre-registered it (the same
-			// reasoning as the password reset)
-			if !isLoggedAuthRecord && !e.Record.Verified() {
-				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
-					return err
-				}
-
-				// only when the address is what is being proved
-				if e.Record.Email() != "" && e.Record.Email() == e.OAuth2User.Email {
-					core.ClearSquatterPhone(txApp, e.Record)
-				}
-			}
-
 			// update the existing auth record empty email if the data.OAuth2User has one
 			// (this is in case previously the auth record was created
 			// with an OAuth2 provider that didn't return an email address)
@@ -397,7 +402,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 
 			// update the existing auth record verified state
 			// (only if the auth record doesn't have an email or the auth record email match with the one in data.OAuth2User)
-			if !e.Record.Verified() && (e.Record.Email() == "" || e.Record.Email() == e.OAuth2User.Email) {
+			if becomesVerified {
 				needUpdate = true
 				e.Record.SetVerified(true)
 			}
