@@ -128,6 +128,7 @@ func enforceAPIKeyScopes(e *core.RequestEvent, key *core.APIKeyInfo) error {
 			case strings.HasPrefix(sub, "auth-"),
 				strings.HasPrefix(sub, "request-"),
 				strings.HasPrefix(sub, "confirm-"),
+				strings.HasPrefix(sub, "reject-"),
 				sub == "impersonate":
 				return apiKeyForbidden(e)
 			}

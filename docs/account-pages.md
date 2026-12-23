@@ -23,7 +23,15 @@ The verification page shows the email address of the account and two buttons: **
 POST /api/collections/{collection}/reject-verification   {"token": "..."}   -> {"next": "/auth/confirm-password-reset/..."}
 ```
 
-which removes everything that was set on the account (password, sessions, passkeys, API keys, authenticator, linked identities, memberships, an unproved phone number), marks the address verified and returns the page where the owner sets a sign-in: a new password, or a passkey when password sign-in is off (`next` is empty when the collection has neither). It works only while the account is unverified (`400` with `data.token.code == "verification_already_confirmed"` afterwards), only once per link, and at most 10 times in 5 minutes per client address. Opening the link does nothing by itself, so a mail scanner changes nothing. `confirm-verification` is unchanged.
+which removes everything that was set on the account (password, sessions, passkeys, API keys, authenticator, linked identities, memberships, an unproved phone number), marks the address verified and returns the page where the owner sets a sign-in: a new password, or a passkey when password sign-in is off (`next` is empty when the collection has neither). It works only while the account is unverified (`400` with `data.token.code == "verification_already_confirmed"` afterwards), only once per link, and at most 10 times in 5 minutes per client address. Opening the link does nothing by itself, so a mail scanner changes nothing. `confirm-verification` is unchanged. An API key cannot call it.
+
+**If your app has its own verification page** (a template that links elsewhere), people there get no such button: a click on your link confirms the account together with whatever password, passkeys and API keys a stranger may have set on it. Add the choice yourself:
+
+1. Show the email address and two buttons, and call nothing when the page opens (mail scanners open links).
+2. "Verify": `POST confirm-verification` with the token, as before.
+3. "I did not create this account": `POST reject-verification` with the same token, **instead of** confirming. After a confirmation it is refused.
+4. On `200`, send the person to `next` when it is not empty. It is a path on the Claviger host (put your `meta.appURL` before it) and holds a short-lived reset token, so do not log it. When it is empty, send them to your sign-in.
+5. On `400`, `data.token.code == "verification_already_confirmed"` means the account was confirmed before: offer a password reset. `data.email.code == "first_proof_other_owner"` means a confirmed phone number owns the account, and the address was taken off it. Any other `data.token` error is a spent or expired link.
 
 The pages read the collection from the token, and post the token to the ordinary endpoints (`confirm-verification`, `confirm-password-reset`, `confirm-email-change`, and `confirm-passkey-reset/begin` and `/finish`), which verify it. A token of the wrong kind or an unknown collection shows "This link is invalid or has expired" with status 400. The pages have no inline script or style, send `Referrer-Policy: no-referrer` (the token is in the URL), and are not indexed.
 

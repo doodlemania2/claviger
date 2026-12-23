@@ -72,17 +72,21 @@ func rejectedVerificationRecord(e *core.RequestEvent, collection *core.Collectio
 
 	// an old link must not empty an account that is in use
 	if record.Verified() {
-		return nil, e.BadRequestError("The account is already verified.", validation.Errors{
-			"token": validation.NewError("verification_already_confirmed", "The account is already verified."),
-		})
+		return nil, errAlreadyConfirmed(e)
 	}
 
 	return record, nil
 }
 
+func errAlreadyConfirmed(e *core.RequestEvent) error {
+	return e.BadRequestError("The account is already verified.", validation.Errors{
+		"token": validation.NewError("verification_already_confirmed", "The account is already verified."),
+	})
+}
+
 // takeOverByRejection does the clean-up of an emailed password reset of an
 // unverified account, in one transaction. It fails with a 409 when the account
-// changed hands since it was read.
+// changed hands since it was read, and with a 400 when it was confirmed.
 func takeOverByRejection(e *core.RequestEvent, record *core.Record) error {
 	loaded := record.Clone()
 
@@ -93,6 +97,16 @@ func takeOverByRejection(e *core.RequestEvent, record *core.Record) error {
 	return e.App.RunInTransaction(func(txApp core.App) error {
 		if err := core.RequireUnchangedOwner(txApp, loaded); err != nil {
 			return err
+		}
+
+		// confirming keeps the token key, so the row itself says whether a
+		// confirmation came first (read after the lock above)
+		stored, err := txApp.FindRecordById(record.Collection(), record.Id)
+		if err != nil {
+			return err
+		}
+		if stored.Verified() {
+			return errAlreadyConfirmed(e)
 		}
 
 		actx := txApp.WithContext(auditContextAs(e, record))

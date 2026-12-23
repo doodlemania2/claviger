@@ -381,6 +381,7 @@ func TestAPIKeyHardDenials(t *testing.T) {
 		{"POST", "/api/collections/users/auth-with-password", `{"identity":"a","password":"b"}`},
 		{"POST", "/api/collections/users/request-password-reset", `{"email":"test@example.com"}`},
 		{"POST", "/api/collections/users/confirm-email-change", `{}`},
+		{"POST", "/api/collections/users/reject-verification", `{}`},
 		{"POST", "/api/collections/users/request-email-change", `{"newEmail":"x@example.com"}`},
 		{"POST", "/api/collections/users/auth-with-webauthn/step-up-begin", `{}`},
 		{"POST", "/api/collections/users/impersonate/" + akUserId, `{}`},
