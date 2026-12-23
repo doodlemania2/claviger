@@ -968,12 +968,6 @@
     },
     {
       "file": "core/erasure.go",
-      "func": "BaseApp.registerErasureHooks",
-      "kind": "cyclo",
-      "value": 11
-    },
-    {
-      "file": "core/erasure.go",
       "func": "RequestErasure",
       "kind": "cyclo",
       "value": 44

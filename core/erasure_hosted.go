@@ -124,9 +124,8 @@ func replaceableErasure(r *Record) bool {
 // link, or, when the collection's settings allow it for this proof, starts the
 // grace period (or the job) at once.
 func RequestHostedErasure(app App, in HostedErasureInput) (*Record, error) {
-	ctx := in.Ctx
-	if ctx == nil {
-		ctx = context.Background()
+	if in.Ctx == nil {
+		in.Ctx = context.Background()
 	}
 
 	if in.Subject == nil || !in.Subject.Collection().IsAuth() || in.Subject.IsSuperuser() || in.Proof == "" {
@@ -143,7 +142,11 @@ func RequestHostedErasure(app App, in HostedErasureInput) (*Record, error) {
 		return nil, err
 	}
 
-	days := ErasureGraceDaysFor(app, in.Subject.Collection())
+	return startHostedErasure(app, in, skipEmail)
+}
+
+func startHostedErasure(app App, in HostedErasureInput, skipEmail bool) (*Record, error) {
+	ctx, days := in.Ctx, ErasureGraceDaysFor(app, in.Subject.Collection())
 
 	req, emailToken, err := createHostedErasure(app, ctx, in, skipEmail, days)
 	if err != nil {

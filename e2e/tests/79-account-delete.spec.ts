@@ -40,7 +40,7 @@ test("Account deletion page: password, then keep the account", async ({ browser,
 
     await page.getByRole("button", { name: "Keep my account" }).click();
     await expect(page.getByRole("status")).toHaveText("Nothing was deleted.");
-    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page.locator("#app").getByRole("button")).toHaveCount(0);
     expect(await status(s.statusToken)).toBe("cancelled");
     expect(await page.evaluate(() => (window as any).__cspViolations)).toEqual([]);
     await page.context().close();

@@ -5,6 +5,7 @@ import (
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 // errPasskeyAssertion is the one answer for every reason an assertion fails.
@@ -52,6 +53,11 @@ func finishOwnPasskeyAssertion(app core.App, record *core.Record, purpose, sessi
 		return errPasskeyAssertion
 	}
 
+	return checkOwnPasskeyAssertion(app, record, entry.Session, body)
+}
+
+// checkOwnPasskeyAssertion validates the answer of the authenticator.
+func checkOwnPasskeyAssertion(app core.App, record *core.Record, session *webauthn.SessionData, body []byte) error {
 	collection := record.Collection()
 
 	wa, err := initWebAuthnFor(app, collection)
@@ -69,7 +75,7 @@ func finishOwnPasskeyAssertion(app core.App, record *core.Record, purpose, sessi
 		return errPasskeyAssertion
 	}
 
-	cred, err := wa.ValidateLogin(&webauthnUserAdapter{record: record, credentials: creds}, *entry.Session, parsed)
+	cred, err := wa.ValidateLogin(&webauthnUserAdapter{record: record, credentials: creds}, *session, parsed)
 	if err != nil || cred == nil {
 		return errPasskeyAssertion
 	}

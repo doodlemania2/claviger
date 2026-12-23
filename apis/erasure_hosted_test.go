@@ -457,6 +457,20 @@ func TestHostedErasureBelongsToOneBrowser(t *testing.T) {
 		t.Fatalf("a second browser: %q", code)
 	}
 
+	// nor with a made-up cookie
+	site, _ := url.Parse(env.srv.URL)
+	for _, ck := range victim.Jar.Cookies(site) {
+		attacker.Jar.SetCookies(site, []*http.Cookie{{Name: ck.Name, Value: "made-up", Path: "/"}})
+	}
+
+	if len(attacker.Jar.Cookies(site)) == 0 {
+		t.Fatal("the first browser has no cookie to imitate")
+	}
+
+	if _, code := env.call(t, attacker, "account-deletion/state", ref, nil); code != "other_browser" {
+		t.Fatalf("a made-up cookie: %q", code)
+	}
+
 	// neither can it use a sign-in the first browser made
 	state := env.appleRoundTrip(t, victim, ref)
 	if _, code := env.call(t, attacker, "oauth2-same-window/erasure", ref, map[string]any{"state": state}); code != "other_browser" {

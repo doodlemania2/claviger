@@ -406,11 +406,14 @@ func retryErasureRevocation(app App, req *Record) error {
 
 	done := map[string]string{}
 
+	if !usable {
+		tokens = nil // they cannot be read any more: given up
+	}
+
 	for _, t := range tokens {
-		switch {
-		case usable && revokeErasureToken(app, ctx, col, req.Id, t):
+		if revokeErasureToken(app, ctx, col, req.Id, t) {
 			done[t.Provider] = ErasureProviderRevoked
-		case usable && attempts < erasureRevokeAttempts:
+		} else if attempts < erasureRevokeAttempts {
 			left = append(left, t)
 		}
 	}
@@ -420,25 +423,23 @@ func retryErasureRevocation(app App, req *Record) error {
 	settleErasureProviders(res, done, left)
 	req.Set("result", res)
 
-	if len(left) > 0 {
-		err = scheduleErasureRevocation(app, ctx, req, left, attempts)
-	} else {
+	if len(left) == 0 {
 		dropErasureTokens(app, req)
-
-		err = nil
-	}
-
-	if err != nil {
+	} else if err := scheduleErasureRevocation(app, ctx, req, left, attempts); err != nil {
 		return err
 	}
 
+	warnFailedRevocations(app, req, res)
+
+	return app.UnsafeWithoutHooks().SaveNoValidate(req)
+}
+
+func warnFailedRevocations(app App, req *Record, res *ErasureResult) {
 	for _, p := range res.Providers {
 		if p.Status == ErasureProviderFailed {
 			app.Logger().Warn("Gave up revoking a provider token of an erasure", "request", req.Id, "provider", p.Provider)
 		}
 	}
-
-	return app.UnsafeWithoutHooks().SaveNoValidate(req)
 }
 
 // settleErasureProviders moves the pending entries on: revoked, still pending,
