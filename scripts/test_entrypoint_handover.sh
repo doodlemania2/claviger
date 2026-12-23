@@ -8,7 +8,8 @@
 #
 # Needs a POSIX sh and util-linux-style flock (`brew install flock dash` on
 # macOS). Usage: scripts/test_entrypoint_handover.sh [path-to-old-entrypoint]
-# The optional old entrypoint enables T3, the pre-#54 -> #54 transition.
+# The optional old entrypoint enables T3: the pre-#54 -> #54 transition, or, when
+# it already has the #54 ack, a rollout from it and a rollback to it.
 
 # shellcheck disable=SC2015 # the pass/fail helpers always return 0, so `A && pass || fail` is an if/else here
 set -u
@@ -45,6 +46,40 @@ while :; do sleep 1 & wait $!; done
 EOF
 chmod +x "$FAKE_PB"
 
+# A replica started with PATH="$NFS_PATH" NFS_NEG_DIR=dir NFS_NEG_TTL=n sees the
+# volume the way a Linux NFS client does (#64): a lookup that found NO file is
+# remembered for n seconds (the parent directory's cached attributes, 30 to 60s
+# by default), so a file another client creates stays invisible that long. A
+# file that exists is read fresh (close-to-open), and an open with O_CREAT,
+# `cat <> file`, always goes to the server and so is not modelled here.
+NFS_PATH="$WORK/bin-nfs:$PATH"
+mkdir -p "$WORK/bin-nfs"
+cat > "$WORK/bin-nfs/cat" <<'EOF'
+#!/bin/sh
+case "${1:-}" in */.pb_handover|*/.pb_handover_ack|*/.pb_owner|*/.pb_released) ;; *) exec /bin/cat "$@" ;; esac
+neg="$NFS_NEG_DIR/${1##*/}"
+mkdir -p "$NFS_NEG_DIR"
+now=$(date +%s)
+if [ -f "$neg" ] && [ $((now - $(/bin/cat "$neg"))) -lt "$NFS_NEG_TTL" ]; then exit 1; fi
+if [ -e "$1" ]; then rm -f "$neg"; exec /bin/cat "$1"; fi
+echo "$now" > "$neg"
+exit 1
+EOF
+chmod +x "$WORK/bin-nfs/cat"
+
+# With PATH="$SLOW_PATH" the outgoing replica needs 3s more between dropping the
+# lock and writing the ack (it trims .pb_released in between). On NFS that gap
+# is a handful of round trips; an incoming replica that looks for the ack inside
+# it finds none, and its cache then keeps saying so (#64).
+SLOW_PATH="$WORK/bin-slow:$PATH"
+mkdir -p "$WORK/bin-slow"
+cat > "$WORK/bin-slow/tail" <<EOF
+#!/bin/sh
+case "\$*" in *.pb_released) sleep 3 ;; esac
+exec $(command -v tail) "\$@"
+EOF
+chmod +x "$WORK/bin-slow/tail"
+
 fail() { echo "  FAIL: $*"; FAILS=$((FAILS + 1)); }
 pass() { echo "  ok:   $*"; }
 
@@ -72,11 +107,13 @@ wait_until() {
     return 1
 }
 
-# Kill a replica's whole process tree, the way a container restart would.
+# Kill a replica's whole process tree at once, the way a container restart would.
+# The entrypoint dies first: it must not get to see its server exit.
 kill_replica() {
-    pkill -KILL -P "$1" 2>/dev/null
-    kill -KILL "$1" 2>/dev/null
-    for p in $(pgrep -P "$1" 2>/dev/null); do pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; done
+    tree=$(pgrep -P "$1" 2>/dev/null)
+    for p in $tree; do tree="$tree $(pgrep -P "$p" 2>/dev/null)"; done
+    # shellcheck disable=SC2086 # a list of pids
+    kill -KILL "$1" $tree 2>/dev/null
     sleep 1
 }
 
@@ -130,7 +167,19 @@ no_overlap "$D"
 cleanup_scenario
 
 if [ -n "$OLD_ENTRYPOINT" ] && grep -q HANDOVER_ACK "$OLD_ENTRYPOINT"; then
-    echo "T3: skipped — the given old entrypoint already has the #54 ack"
+    echo "T3: rollout from the deployed entrypoint, then a rollback to it"
+    D="$WORK/t3"; mkdir -p "$D"; PIDS=""
+    C=ca-auth--azd-1000000300-cccc-ccccc
+    pa=$(start_replica "$D" "$A" "$OLD_ENTRYPOINT"); PIDS="$PIDS $pa"
+    wait_until 15 serving "$D" "$A" && pass "old A serving" || fail "old A never started"
+    pb=$(start_replica "$D" "$B" "$NEW"); PIDS="$PIDS $pb"
+    wait_until 30 serving "$D" "$B" && pass "new B serving" || fail "new B never started"
+    pc=$(start_replica "$D" "$C" "$OLD_ENTRYPOINT"); PIDS="$PIDS $pc"
+    wait_until 30 serving "$D" "$C" && pass "old C serving" || fail "old C never started"
+    [ "$(grep -c "single writer confirmed" "$D/.pb_handover.log")" = "3" ] && ! grep -q WARN "$D/.pb_handover.log" \
+        && pass "B and C confirmed by ack" || fail "a mixed-version handover fell back: $(cat "$D/.pb_handover.log")"
+    no_overlap "$D"
+    cleanup_scenario
 elif [ -n "$OLD_ENTRYPOINT" ]; then
     echo "T3: transition — outgoing runs the pre-#54 entrypoint and holds NO lock (prod 2026-09-28)"
     D="$WORK/t3"; mkdir -p "$D"; PIDS=""
@@ -290,6 +339,97 @@ wait_until 10 serving "$D" "$A" && pass "A serving" || fail "A never started: $(
 grep -q -- "--handover" "$D/.args.$A" && fail "--handover passed alongside Litestream" || pass "no --handover"
 grep -q "using the shell handover" "$D/.console.$A" && pass "fallback WARN logged" || fail "no fallback WARN: $(tail -3 "$D/.console.$A")"
 [ -e "$D/.pb_owner" ] && pass "shell handover took the volume" || fail "shell handover did not run"
+cleanup_scenario
+
+# handed_over DATA ID MAX — ID took the volume by proof, without a WARN, within MAX seconds
+handed_over() {
+    n=$(sed -n 's/.*ours after \([0-9]*\)s — single writer confirmed.*/\1/p' "$1/.console.$2" | tail -1)
+    if [ -n "$n" ] && [ "$n" -le "$3" ]; then pass "confirmed after ${n}s"; else fail "not confirmed within ${3}s: $(tail -1 "$1/.console.$2")"; fi
+    if grep -q WARN "$1/.pb_handover.log"; then fail "$(grep WARN "$1/.pb_handover.log")"; else pass "no WARN"; fi
+}
+
+echo "T15: the incoming replica looks between the lock release and the ack, and its NFS cache then hides the ack (#64, prod 2026-09-28)"
+D="$WORK/t15"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW" PATH="$SLOW_PATH"); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=15 PATH="$NFS_PATH" NFS_NEG_DIR="$WORK/neg15b" NFS_NEG_TTL=60); PIDS="$PIDS $pb"
+wait_until 40 serving "$D" "$B" && pass "B serving" || fail "B never started"
+handed_over "$D" "$B" 10
+no_overlap "$D"
+cleanup_scenario
+
+echo "T16: the outgoing replica's NFS cache hides the request as well (#64, prod 2026-10-16)"
+D="$WORK/t16"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW" PATH="$WORK/bin-slow:$NFS_PATH" NFS_NEG_DIR="$WORK/neg16a" NFS_NEG_TTL=9); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+sleep 2 # let A's watcher look for a request and find none
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=20 PATH="$NFS_PATH" NFS_NEG_DIR="$WORK/neg16b" NFS_NEG_TTL=60); PIDS="$PIDS $pb"
+wait_until 45 serving "$D" "$B" && pass "B serving" || fail "B never started"
+handed_over "$D" "$B" 10
+no_overlap "$D"
+cleanup_scenario
+
+echo "T17: the previous owner released for a replica that then died (#64, prod 2026-10-12)"
+D="$WORK/t17"; mkdir -p "$D"; PIDS=""
+C=ca-auth--azd-1000000200-bbbb-ccccc # platform replacement: same revision as B
+pa=$(start_replica "$D" "$A" "$NEW"); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+echo "$B" > "$D/.pb_handover" # B asks and is never seen again
+wait_until 15 grep -q "released to '$B'" "$D/.pb_handover.log" && pass "A released for B and parked" || fail "A did not release"
+pc=$(start_replica "$D" "$C" "$NEW" PB_HANDOVER_TIMEOUT=12); PIDS="$PIDS $pc"
+wait_until 30 serving "$D" "$C" && pass "C serving" || fail "C never started"
+handed_over "$D" "$C" 3
+no_overlap "$D"
+cleanup_scenario
+
+echo "T18: the previous owner was stopped cleanly by the platform before anyone asked"
+D="$WORK/t18"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW"); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+kill -TERM "$pa"
+wait_until 15 grep -q "shutdown complete" "$D/.console.$A" && pass "A stopped" || fail "A did not stop"
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=12); PIDS="$PIDS $pb"
+wait_until 30 serving "$D" "$B" && pass "B serving" || fail "B never started"
+handed_over "$D" "$B" 3
+no_overlap "$D"
+cleanup_scenario
+
+echo "T19: the previous owner stops cleanly while the incoming replica already waits"
+D="$WORK/t19"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW" PB_HANDOVER_POLL=60); PIDS="$PIDS $pa" # never looks at the request
+wait_until 15 serving "$D" "$A" || fail "A never started"
+sleep 1
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=20); PIDS="$PIDS $pb"
+sleep 3
+serving "$D" "$B" && fail "B started next to A" || pass "B waits"
+kill -TERM "$pa"
+wait_until 30 serving "$D" "$B" && pass "B serving" || fail "B never started"
+handed_over "$D" "$B" 10
+no_overlap "$D"
+cleanup_scenario
+
+echo "T20: a previous owner that was killed proves nothing: still the full wait and the WARN"
+D="$WORK/t20"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW"); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+kill_replica "$pa"; rm -f "$D/.serving/$A"
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=5); PIDS="$PIDS $pb"
+wait_until 20 serving "$D" "$B" && pass "B started anyway" || fail "B never started (fail-open broken)"
+grep -q "lock held, but the previous replica ($A) never acknowledged within 5s" "$D/.console.$B" && pass "WARN text unchanged" || fail "no WARN: $(tail -1 "$D/.console.$B")"
+cleanup_scenario
+
+echo "T21: a clean stop is no proof once a replica without the lock has served since"
+D="$WORK/t21"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW"); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+kill -TERM "$pa"
+wait_until 15 grep -q "shutdown complete" "$D/.console.$A" || fail "A did not stop"
+C=ca-auth--azd-1000000300-cccc-ccccc
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=0 FAKE_PB_STOP_DELAY=3); PIDS="$PIDS $pb"
+wait_until 15 serving "$D" "$B" && pass "B serving with the kill switch on" || fail "B never started"
+pc=$(start_replica "$D" "$C" "$NEW" PB_HANDOVER_TIMEOUT=20); PIDS="$PIDS $pc"
+wait_until 30 serving "$D" "$C" && pass "C serving" || fail "C never started"
+no_overlap "$D"
 cleanup_scenario
 
 echo
