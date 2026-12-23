@@ -77,6 +77,7 @@ import "./collections/oauth2/larkOptions";
 import "./collections/oauth2/selfhostOptions";
 import "./collections/oauth2/oidcOptions";
 import "./collections/oauth2/appleOptions";
+import "./collections/oauth2/freshSignInOption";
 import "./logs/logsSettingsModal";
 import "./logs/logPreviewModal";
 import "./audit/auditEntryPreviewModal";

@@ -60,6 +60,7 @@ function connectionModal(org, info, conn, onsave) {
         jit: conn ? !!conn.jit : true,
         ssoRequired: !!conn?.ssoRequired,
         enabled: !!conn?.enabled,
+        requireAuthTime: !!cfg.requireAuthTime,
         // SAML (config of the connection)
         samlMetadataUrl: cfg.metadataUrl || "",
         samlMetadataXml: cfg.metadataXml || "",
@@ -100,6 +101,7 @@ function connectionModal(org, info, conn, onsave) {
             if (data.type == "saml") {
                 body.config = {
                     ...cfg,
+                    requireAuthTime: data.requireAuthTime,
                     metadataUrl: data.samlMetadataUrl.trim(),
                     metadataXml: data.samlMetadataXml.trim(),
                     emailAttribute: data.samlEmailAttr.trim(),
@@ -110,6 +112,7 @@ function connectionModal(org, info, conn, onsave) {
                 body.issuer = data.issuer.trim();
                 body.clientId = data.clientId.trim();
                 body.scopes = words(data.scopes);
+                body.config = { ...cfg, requireAuthTime: data.requireAuthTime };
                 if (data.clientSecret) {
                     body.clientSecret = data.clientSecret;
                 }
@@ -297,6 +300,12 @@ function connectionModal(org, info, conn, onsave) {
                     "Single sign-on required",
                     "ssoRequired",
                     "Refuses password and email-code sign-in for addresses at the verified domains. Passkeys and recovery still work. Check that you can sign in through the provider first.",
+                ),
+                toggle(
+                    "requireAuthTime",
+                    "Refuse a sign-in that is not proven new",
+                    "requireAuthTime",
+                    "Only when an app asks for a new sign-in. Needs a provider that says when the person signed in (auth_time, or AuthnInstant for SAML) and asks again when it is told to; otherwise it refuses every such sign-in.",
                 ),
                 toggle("enabled", "Enabled", "enabled", "A disabled connection routes nobody and requires nothing."),
                 () => data.error ? t.div({ className: "alert danger" }, data.error) : null,
