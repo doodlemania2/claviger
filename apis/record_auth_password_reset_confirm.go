@@ -46,6 +46,10 @@ func recordConfirmPasswordReset(e *core.RequestEvent) error {
 			if err == nil && authRecord.Email() == cast.ToString(payload[core.TokenClaimEmail]) {
 				// mark as verified if the email hasn't changed
 				authRecord.SetVerified(true)
+
+				if !authIsRecord(e.Auth, authRecord) {
+					core.ClearSquatterPhone(e.App, authRecord)
+				}
 			}
 		}
 

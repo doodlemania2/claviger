@@ -88,6 +88,12 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 				e.Record.SetRandomPassword()
 			}
 
+			// nor may the number the account was created with sign anybody in
+			// (someone already signed in to it proves both)
+			if !authIsRecord(e.Auth, e.Record) {
+				core.ClearSquatterPhone(e.App, e.Record)
+			}
+
 			// the save and the clean-up of what the pre-registerer attached are
 			// one transaction: a failure fails the sign-in and changes nothing
 			if err := verifyOTPAccount(e, otpId); err != nil {

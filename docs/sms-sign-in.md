@@ -263,7 +263,12 @@ numbers you have proved yourself.
 
 The same clean-up runs when the real owner proves the address on the other squatter paths (email code, password reset
 confirmation, OAuth2 sign-in to an unverified account); the single sign-on path drops the credentials but keeps the
-membership it is about to grant.
+membership it is about to grant. Those paths prove the **email address**, so they also empty the account's phone number
+and forget its proof, unless the request is signed in to the account already: the number was set before the address was
+proved and may be the creator's, who could otherwise keep signing in by code. The owner sets their number again (or a
+manager does). To add an address to an account without losing the number, verify it with the verification email.
+**Exception:** a phone field that is required, or whose unique index has no `WHERE phone != ''`, cannot be emptied; the
+number stays and a warning with the record id is logged.
 
 **Credential inserts racing a takeover.** An API key, passkey, TOTP enrollment or OAuth2 link made while signed in
 runs in a transaction that locks the account row and compares its token key with the one the request authenticated

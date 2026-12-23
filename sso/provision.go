@@ -263,6 +263,7 @@ func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Re
 	u.SetVerified(true)
 	u.SetRandomPassword()
 	u.RefreshTokenKey()
+	core.ClearSquatterPhone(tx, u)
 
 	actx := tx.WithContext(core.WithAuditContext(base, core.NewSelfAuditActor(u), ip))
 	if err := actx.Save(u); err != nil {

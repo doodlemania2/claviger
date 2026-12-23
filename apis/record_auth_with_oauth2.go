@@ -341,9 +341,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 		} else {
 			var needUpdate bool
 
-			isLoggedAuthRecord := e.Auth != nil &&
-				e.Auth.Id == e.Record.Id &&
-				e.Auth.Collection().Id == e.Record.Collection().Id
+			isLoggedAuthRecord := authIsRecord(e.Auth, e.Record)
 
 			// prevent pre-hijacking with password auth
 			//
@@ -381,6 +379,11 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			if !isLoggedAuthRecord && !e.Record.Verified() {
 				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
 					return err
+				}
+
+				// only when the address is what is being proved
+				if e.Record.Email() != "" && e.Record.Email() == e.OAuth2User.Email {
+					core.ClearSquatterPhone(txApp, e.Record)
 				}
 			}
 
@@ -530,6 +533,11 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 	}
 
 	return filesystem.NewFileFromBytes(buf.Bytes(), path.Base(url))
+}
+
+// authIsRecord reports whether auth (nil for a guest) is record itself.
+func authIsRecord(auth, record *core.Record) bool {
+	return auth != nil && auth.Id == record.Id && auth.Collection().Id == record.Collection().Id
 }
 
 // dropPreRegisteredSecrets deletes the passkeys, API keys and TOTP of an unverified
