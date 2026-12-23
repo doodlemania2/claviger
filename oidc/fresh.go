@@ -2,10 +2,12 @@ package oidc
 
 import (
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
 // A client asks for a new sign-in with prompt=login (which the library turns
@@ -17,7 +19,8 @@ import (
 //
 // The person at the browser can edit the authorize address before it gets here
 // and drop the demand. An app sees that in its ID token (amr "fed" without a
-// recent provider_auth_time, see docs/oidc.md).
+// recent provider_auth_time, see docs/oidc.md); a client with requireFreshSignIn
+// does not depend on the address at all.
 
 // demandKey names a request in the token of a sign-in that met its demand.
 func demandKey(requestID string) string { return hashToken("fresh-sign-in\x00" + requestID) }
@@ -41,6 +44,40 @@ func demandOf(req *authRequest) *signInDemand {
 	}
 }
 
+// deviceDemandOf: the device flow has no prompt, only the client's setting.
+func deviceDemandOf(row *deviceRow, client *Client) *signInDemand {
+	if !client.RequireFresh {
+		return nil
+	}
+
+	return &signInDemand{key: demandKey("device\x00" + row.Id), startedAt: row.Expires.Time().Add(-deviceLifetime)}
+}
+
+// maxAge is the max_age that counts for the client: its own demand (0) or the
+// one of the request.
+func (c *Client) maxAge(asked *uint) *uint {
+	if c.RequireFresh {
+		return new(uint)
+	}
+
+	return asked
+}
+
+// alwaysFresh adds the client's own demand to what the address asks.
+func (c *Client) alwaysFresh(d requestData) requestData {
+	if !c.RequireFresh {
+		return d
+	}
+
+	d.MaxAge = c.maxAge(nil)
+
+	if !slices.Contains(d.Prompt, oidc.PromptLogin) {
+		d.Prompt = append(slices.Clone(d.Prompt), oidc.PromptLogin)
+	}
+
+	return d
+}
+
 // freshDemand is the demand of the request whose sign-in page returnTo is.
 func (m *module) freshDemand(returnTo string) *apis.FreshSignInDemand {
 	u, err := url.Parse(returnTo)
@@ -50,10 +87,13 @@ func (m *module) freshDemand(returnTo string) *apis.FreshSignInDemand {
 
 	var d *signInDemand
 
-	if u.Path == mountPath+"/login" {
+	switch u.Path {
+	case mountPath + "/login":
 		if req, err := m.store.requestByID(u.Query().Get("authRequestID")); err == nil {
 			d = demandOf(req)
 		}
+	case mountPath + "/device/verify":
+		d = m.deviceDemand(u.Query().Get("ref"))
 	}
 
 	if d == nil {
@@ -61,6 +101,20 @@ func (m *module) freshDemand(returnTo string) *apis.FreshSignInDemand {
 	}
 
 	return &apis.FreshSignInDemand{Key: d.key, MaxAge: d.maxAge}
+}
+
+func (m *module) deviceDemand(ref string) *signInDemand {
+	row, err := m.store.deviceByRef(ref)
+	if err != nil {
+		return nil
+	}
+
+	client, err := m.store.findClient(row.ClientId)
+	if err != nil {
+		return nil
+	}
+
+	return deviceDemandOf(row, client)
 }
 
 // freshEnough returns the message to refuse with when the sign-in does not

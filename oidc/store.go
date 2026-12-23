@@ -241,7 +241,7 @@ func (s *Store) CreateAuthRequest(ctx context.Context, r *oidc.AuthRequest, _ st
 		// no user interface may be shown: one of the browser's accounts has to
 		// carry the request as it is, or the client gets an error. Which
 		// accounts exist is never part of the error.
-		entry, code := decideNone(s.ssoEntries(ssoFromContext(ctx), c, r.MaxAge), r.LoginHint)
+		entry, code := decideNone(s.ssoEntries(ssoFromContext(ctx), c, c.maxAge(r.MaxAge)), r.LoginHint)
 		if entry == nil {
 			if code == "account_selection_required" {
 				return nil, errAccountSelectionRequired()
@@ -270,7 +270,7 @@ func (s *Store) CreateAuthRequest(ctx context.Context, r *oidc.AuthRequest, _ st
 		LoginHint:    r.LoginHint,
 	}
 
-	raw, _ := json.Marshal(d)
+	raw, _ := json.Marshal(c.alwaysFresh(d))
 	requestID := randomToken(32)
 
 	s.purgeExpired()

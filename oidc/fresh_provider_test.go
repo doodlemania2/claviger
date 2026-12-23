@@ -427,6 +427,79 @@ func TestProviderAsTheFirstOfTwoFactors(t *testing.T) {
 	})
 }
 
+// A client with requireFreshSignIn does not depend on what the address says.
+func TestClientThatAlwaysRequiresANewSignIn(t *testing.T) {
+	p := newStubProvider(t)
+	e, plain := newProviderEnv(t, p.config("microsoft", nil))
+	always, _ := e.createClient(map[string]any{
+		"public": true, "firstParty": true, "requireFreshSignIn": true, "allowDeviceFlow": true, "name": "Shared tablet",
+	})
+
+	b := e.browser()
+	b.login(plain, authOpts{}) // the account is signed in here
+	account := ssoIDOf(t, e, e.user().Id)
+
+	if got := b.authorizeKind(plain, authOpts{}); got.kind != "code" {
+		t.Fatalf("another client changed: %s", got.kind)
+	}
+
+	for name, extra := range map[string]url.Values{
+		"nothing asked": nil, "max_age": maxAgeHour, "select_account": {"prompt": {"select_account"}}, "login_hint": {"login_hint": {testEmail}},
+	} {
+		got := b.authorizeKind(always, authOpts{extra: extra})
+		if got.kind != "login" {
+			t.Fatalf("%s: expected the sign-in page, got %s", name, got.kind)
+		}
+
+		if status, out := b.selectAccount(got.req, account); status != http.StatusBadRequest {
+			t.Fatalf("%s: the chooser went around it: %d %v", name, status, out)
+		}
+	}
+
+	if got := b.authorizeKind(always, authOpts{extra: url.Values{"prompt": {"none"}}}); got.kind != "error" || got.errCode() != "login_required" {
+		t.Fatalf("prompt=none: %s %v", got.kind, got.to)
+	}
+
+	t.Run("a provider is asked", func(t *testing.T) {
+		tr := b.newTrip(always, "microsoft", nil)
+		tr.leave()
+
+		if tr.sent.Get("prompt") != "login" {
+			t.Fatalf("the provider was asked with %v", tr.sent)
+		}
+
+		p.claims = jwt.MapClaims{"nonce": tr.sent.Get("nonce"), "auth_time": time.Now().Add(-time.Hour).Unix()}
+		if status, out := tr.back(); oauth2Code(out) != "oauth2_not_fresh" {
+			t.Fatalf("a live session was accepted: %d %v", status, out)
+		}
+	})
+
+	t.Run("on a device", func(t *testing.T) {
+		ref, _ := b.enterCode(e.mustDeviceStart(always, "", "openid").userCode)
+		b.deviceSignIn(ref, testEmail, testPass) // shows the sign-in page, not the chooser
+
+		ref, _ = b.enterCode(e.mustDeviceStart(always, "", "openid").userCode)
+		page := "/oidc/device/verify?ref=" + url.QueryEscape(ref)
+
+		if status, out := b.json("POST", "/oidc/account/select", map[string]any{"flow": "device", "ref": ref, "account": account}, nil); status != http.StatusBadRequest {
+			t.Fatalf("the chooser went around it: %d %v", status, out)
+		}
+
+		tr := &trip{b: b, provider: "microsoft", returnTo: page}
+		if tr.leave(); tr.sent.Get("prompt") != "login" {
+			t.Fatalf("the provider was asked with %v", tr.sent)
+		}
+
+		tr.code, tr.verify = "code-direct", "verifier"
+		p.claims = jwt.MapClaims{}
+		_, out := tr.redeem()
+
+		if status, out := b.json("POST", "/oidc/device/finish", map[string]any{"ref": ref}, map[string]string{"Authorization": out["token"].(string)}); status != http.StatusUnauthorized {
+			t.Fatalf("a provider that was not asked was accepted: %d %v", status, out)
+		}
+	})
+}
+
 // The demand belongs to the authorize request on the server: a browser that
 // leaves it out of the calls of the page gets a sign-in the request refuses.
 func TestFreshSignInDemandCannotBeLeftOut(t *testing.T) {
