@@ -142,8 +142,13 @@ func retainedListHTML(b interface {
 		return sb.String()
 	}
 
+	apple := ""
+	if appleNeedsTheirHand(res) {
+		apple = "<p>" + html.EscapeString(b.Raw(lang, "email.erasureResult.apple")) + "</p>"
+	}
+
 	if len(res.Retained) == 0 {
-		return "<p>" + b.Raw(lang, "email.erasureResult.nothingKept") + "</p>"
+		return "<p>" + b.Raw(lang, "email.erasureResult.nothingKept") + "</p>" + apple
 	}
 
 	sb.WriteString("<p>" + b.Raw(lang, "email.erasureResult.kept") + "</p><ul>")
@@ -157,5 +162,17 @@ func retainedListHTML(b interface {
 
 	sb.WriteString("</ul>")
 
-	return sb.String()
+	return sb.String() + apple
+}
+
+// appleNeedsTheirHand: Sign in with Apple may still list the app, and the
+// person can remove it there (there was no token, or Apple did not answer).
+func appleNeedsTheirHand(res *core.ErasureResult) bool {
+	for _, p := range res.Providers {
+		if p.Provider == "apple" && p.Status != core.ErasureProviderRevoked && p.Status != core.ErasureProviderKept {
+			return true
+		}
+	}
+
+	return false
 }
