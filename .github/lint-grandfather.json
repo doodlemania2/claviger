@@ -104,12 +104,6 @@
     },
     {
       "file": "apis/oauth2_same_window.go",
-      "func": "oauth2SameWindowFinish",
-      "kind": "cyclo",
-      "value": 16
-    },
-    {
-      "file": "apis/oauth2_same_window.go",
       "func": "oauth2SameWindowReturnTo",
       "kind": "cyclo",
       "value": 11
