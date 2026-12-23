@@ -260,3 +260,16 @@ func TestReleaseAfterAFailedRestart(t *testing.T) {
 		t.Fatal("no release after the failed restart")
 	}
 }
+
+// The released list is trimmed in place: a rename would swap the file under a
+// replica that reads it over NFS.
+func TestTrimKeepsTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	_ = os.WriteFile(path, []byte("1\n2\n3\n"), 0o644)
+	before, _ := os.Stat(path)
+	trimFile(path, 2)
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) || readTrim(path) != "2\n3" {
+		t.Fatalf("replaced or not trimmed: %q %v", readTrim(path), err)
+	}
+}

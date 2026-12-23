@@ -2,7 +2,6 @@ package handover
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -93,8 +92,8 @@ func (h *Handover) forgetOwner() {
 	}
 }
 
-// trimFile keeps the last n lines. Best-effort: the event log and the released
-// list must never be what stops a replica from starting.
+// trimFile keeps the last n lines, in place (see above). Best-effort: the event
+// log and the released list must never be what stops a replica from starting.
 func trimFile(path string, n int) {
 	b, err := os.ReadFile(path)
 	if err != nil || bytes.Count(b, []byte("\n")) <= n {
@@ -107,8 +106,5 @@ func trimFile(path string, n int) {
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
-	if os.WriteFile(tmp, bytes.Join(lines, nil), 0o644) != nil || os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = os.WriteFile(path, bytes.Join(lines, nil), 0o644)
 }

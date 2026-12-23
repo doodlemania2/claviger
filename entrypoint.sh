@@ -104,12 +104,15 @@ multi_replica_on_postgres() {
 # Every handover event is now appended to $EVENT_LOG on the volume, and WARNs
 # are also exported to the OTLP collector, where they can be alerted on.
 
-# Rewrite a file keeping only its last N lines. Best-effort: the event log and
-# the released list must never be what stops a replica from starting.
+# Keep only the last N lines of a file, once it has more. In place, never by a
+# rename: the other replica reads these files over NFS (#64). Best-effort: the
+# event log and the released list must never be what stops a replica from
+# starting.
 trim_file() {
-    [ -f "$1" ] || return 0
-    # shellcheck disable=SC2015 # intentional: if the rewrite or the mv fails, drop the temp file
-    tail -n "$2" "$1" > "$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1" 2>/dev/null || rm -f "$1.tmp.$$" 2>/dev/null
+    lines=$({ wc -l < "$1"; } 2>/dev/null) || return 0
+    [ "${lines:-0}" -gt "$2" ] 2>/dev/null || return 0
+    kept=$(tail -n "$2" "$1" 2>/dev/null) && [ -n "$kept" ] || return 0
+    { printf '%s\n' "$kept" > "$1"; } 2>/dev/null || true
     return 0
 }
 
