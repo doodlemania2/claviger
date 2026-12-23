@@ -1,0 +1,18 @@
+# Regular suite tests that cannot run on MySQL: name, a tab, the reason (see scripts/test_postgres_suites.sh).
+
+TestMigrateDBFixture	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBVerificationCatchesDamage	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBDryRun	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBRefusesNonEmptyTarget	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBRefusesLiveSource	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBResume	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBRefusesOldSource	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBForkFeatures	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBSkipViews	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBCommand	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestVacuum	asserts that one VACUUM statement is sent; MySQL has no such maintenance statement and the call does nothing there
+TestDeleteView/demo1	expects an error for DROP VIEW on a table; MySQL reports it as a warning and drops nothing
+TestImportCollections/minimal_collection_import_\(trigger_field_settings_validation\)	expects a failed import to leave no collection; DDL commits implicitly in MySQL (docs/datastores.md)
+TestDefaultRateLimitMiddleware	runs inside a testing/synctest bubble, and Go aborts the process when a pooled MySQL connection (its driver keeps a goroutine per connection) opened outside of it is used inside; the limits live in memory and auxiliary.db, not in the data database
+TestCollectionsImport/authorized_as_superuser_\+_collections_validator_failure	same as TestImportCollections: the collections created before the failure stay, because DDL commits implicitly in MySQL
+TestCollectionTruncate/authorized_as_superuser_but_collection_with_required_cascade_delete_references	counts the events up to the refused record, which depends on the row order of a query without a sort (InnoDB returns the primary key order); the request is refused and rolled back as on SQLite

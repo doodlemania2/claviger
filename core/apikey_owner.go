@@ -175,6 +175,14 @@ func (app *BaseApp) registerAPIKeyCollectionDeleteHook() {
 			err := originalApp.RunInTransaction(func(txApp App) error {
 				e.App = txApp
 
+				// fork (#106): the DROP TABLE commits on MySQL, the keys have to go first
+				if ddlCommits(txApp) {
+					if err := deleteAPIKeysByCollection(txApp, e.Collection.Id); err != nil {
+						return err
+					}
+					return e.Next()
+				}
+
 				if err := e.Next(); err != nil {
 					return err
 				}

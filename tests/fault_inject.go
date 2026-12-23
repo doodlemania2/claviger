@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 )
 
 var faultNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -18,7 +19,8 @@ var faultNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // underscores, unique per test. The returned function removes the trigger again.
 //
 // SQLite takes a trigger that raises ABORT. PostgreSQL has no inline trigger body, so a
-// plpgsql function carries the failure. Test databases are private clones, so neither
+// plpgsql function carries the failure. MySQL has no "UPDATE OF column", its trigger
+// compares the old and the new value of the column. Test databases are private clones, so neither
 // outlives the test.
 func BlockWrites(t testing.TB, app core.App, name, table, event, ofColumn string) (release func()) {
 	t.Helper()
@@ -42,6 +44,19 @@ func BlockWrites(t testing.TB, app core.App, name, table, event, ofColumn string
 
 		if _, err := app.DB().NewQuery(q).Execute(); err != nil {
 			t.Fatalf("BlockWrites: %v\n%s", err, q)
+		}
+	}
+
+	if core.DialectOf(app).Name() == dialect.MySQLName {
+		fail := "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'write blocked by a test'"
+		if ofColumn != "" {
+			fail = fmt.Sprintf("IF NOT (NEW.`%s` <=> OLD.`%s`) THEN %s; END IF", ofColumn, ofColumn, fail)
+		}
+		exec(fmt.Sprintf("CREATE TRIGGER `%s` BEFORE %s ON {{%s}} FOR EACH ROW %s", name, event, table, fail))
+
+		return func() {
+			t.Helper()
+			exec(fmt.Sprintf("DROP TRIGGER `%s`", name))
 		}
 	}
 

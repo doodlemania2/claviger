@@ -343,9 +343,13 @@ func (r *MigrationsRunner) lastAppliedMigrations(limit int) ([]string, error) {
 
 // appliedOrderExpr unifies the microseconds and seconds applied times.
 func (r *MigrationsRunner) appliedOrderExpr() string {
-	if dialectOf(r.app).Name() == dialect.MSSQLName {
-		// fork (#106): SQL Server concatenates with + and numbers need a cast
+	switch dialectOf(r.app).Name() { // fork (#106)
+	case dialect.MSSQLName:
+		// SQL Server concatenates with + and numbers need a cast
 		return "SUBSTRING(CAST([applied] AS NVARCHAR(32)) + '0000000000000000', 1, 16)"
+	case dialect.MySQLName:
+		// a substring from position 0 is empty
+		return "SUBSTR(applied||'0000000000000000', 1, 16)"
 	}
 
 	return "substr(applied||'0000000000000000', 0, 17)"

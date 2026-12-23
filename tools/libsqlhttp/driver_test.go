@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -31,12 +34,12 @@ type fakeServer struct {
 }
 
 type recorded struct {
-	Host   string
-	Auth   string
-	Baton  string
-	Types  []string
-	Stmts  []stmt
-	SQLSeq string
+	Host  string
+	Auth  string
+	Baton string
+	Types []string
+	Stmts []stmt
+	Batch *batch
 }
 
 func newFake(t *testing.T) *fakeServer {
@@ -65,8 +68,8 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		if q.Stmt != nil {
 			rec.Stmts = append(rec.Stmts, *q.Stmt)
 		}
-		if q.Type == "sequence" {
-			rec.SQLSeq = q.SQL
+		if q.Batch != nil {
+			rec.Batch = q.Batch
 		}
 	}
 	f.requests = append(f.requests, rec)
@@ -90,8 +93,9 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		case "close":
 			closed = true
 			out.Results = append(out.Results, streamResult{Type: "ok", Response: &streamResponse{Type: "close"}})
-		case "sequence":
-			out.Results = append(out.Results, streamResult{Type: "ok", Response: &streamResponse{Type: "sequence"}})
+		case "batch":
+			raw, _ := json.Marshal(f.runBatch(q.Batch))
+			out.Results = append(out.Results, streamResult{Type: "ok", Response: &streamResponse{Type: "batch", Result: raw}})
 		case "execute":
 			var res *stmtResult
 			var serr *Error
@@ -115,6 +119,22 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// runBatch runs the steps with the handler, honoring their conditions.
+func (f *fakeServer) runBatch(b *batch) batchResult {
+	r := batchResult{StepResults: make([]*stmtResult, len(b.Steps)), StepErrors: make([]*Error, len(b.Steps))}
+	for i, step := range b.Steps {
+		if step.Condition != nil && r.StepResults[step.Condition.Step] == nil {
+			continue
+		}
+		if f.handler != nil {
+			r.StepResults[i], r.StepErrors[i] = f.handler(step.Stmt)
+		} else {
+			r.StepResults[i] = &stmtResult{}
+		}
+	}
+	return r
 }
 
 func (f *fakeServer) reqs() []recorded {
@@ -327,17 +347,46 @@ func TestBaseURL(t *testing.T) {
 	}
 }
 
-func TestMultiStatementUsesSequence(t *testing.T) {
+func TestMultiStatementIsABatch(t *testing.T) {
 	f := newFake(t)
+	f.handler = func(st *stmt) (*stmtResult, *Error) {
+		switch {
+		case strings.HasPrefix(st.SQL, "BAD"):
+			return nil, &Error{Message: "SQLite error: bad", Code: "SQLITE_ERROR"}
+		case strings.HasPrefix(st.SQL, "SELECT 2"):
+			return &stmtResult{Cols: []column{{Name: str("2")}}, Rows: [][]value{{{Type: "integer", Value: "2"}}}}, nil
+		}
+		return &stmtResult{AffectedRowCount: int64(len(st.SQL))}, nil
+	}
 	db := openDB(t, f.URL)
 
-	script := "CREATE TABLE a (x); INSERT INTO a VALUES ('1;2');\n-- c\nCREATE INDEX i ON a(x);"
-	if _, err := db.Exec(script); err != nil {
+	res, err := db.Exec("CREATE TABLE a (x); INSERT INTO a VALUES ('1;2');\n-- c\nINSERT INTO a VALUES (3);")
+	if err != nil {
 		t.Fatal(err)
 	}
+	if n, _ := res.RowsAffected(); n != int64(len("INSERT INTO a VALUES (3)")) {
+		t.Fatalf("the result must be the one of the last statement, got %d", n)
+	}
+
 	rs := f.reqs()
-	if len(rs) != 1 || rs[0].Types[0] != "sequence" || rs[0].SQLSeq != script {
+	if len(rs) != 1 || rs[0].Batch == nil || len(rs[0].Batch.Steps) != 3 {
 		t.Fatalf("%#v", rs)
+	}
+	for i, step := range rs[0].Batch.Steps {
+		if (i == 0) != (step.Condition == nil) || (i > 0 && *step.Condition != batchCond{Type: "ok", Step: i - 1}) {
+			t.Fatalf("step %d must depend on the one before it: %#v", i, step.Condition)
+		}
+	}
+
+	// a failure in the middle is reported and the rest does not run
+	if _, err := db.Exec("INSERT INTO a VALUES (1); BAD; INSERT INTO a VALUES (2)"); err == nil || !strings.Contains(err.Error(), "bad") {
+		t.Fatalf("the error of a later statement was lost: %v", err)
+	}
+
+	// a query returns the rows of the last statement
+	var two int
+	if err := db.QueryRow("SELECT 1; SELECT 2;").Scan(&two); err != nil || two != 2 {
+		t.Fatalf("%d, %v", two, err)
 	}
 
 	// one statement (semicolon in a literal, trailing semicolon) stays an execute
@@ -362,27 +411,31 @@ func TestMultiStatementUsesSequence(t *testing.T) {
 	}
 }
 
-func TestHasMultipleStatements(t *testing.T) {
-	for q, want := range map[string]bool{
-		"":                             false,
-		"SELECT 1":                     false,
-		"SELECT 1;":                    false,
-		"SELECT 1;;  ":                 false,
-		"SELECT 1; SELECT 2":           true,
-		"SELECT ';'; SELECT 2":         true,
-		"SELECT ';'":                   false,
-		"SELECT 'it''s; here'":         false,
-		"SELECT `a;b`, [c;d], \"e;f\"": false,
-		"SELECT 1; -- SELECT 2":        false,
-		"SELECT 1; /* SELECT 2 */":     false,
-		"SELECT 1; /* unterminated":    false,
-		"SELECT 1 -- ; SELECT 2\n":     false,
-		"SELECT 1 /* ; */ ":            false,
-		"BEGIN; SELECT 1; COMMIT":      true,
-		"CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END": true,
+func TestSplitStatements(t *testing.T) {
+	const trigger = "CREATE TEMP TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; SELECT CASE WHEN 1 THEN 2 END; END"
+
+	for q, want := range map[string][]string{
+		"":                             nil,
+		" ; -- x":                      nil,
+		"SELECT 1":                     {"SELECT 1"},
+		"SELECT 1;;  ":                 {"SELECT 1"},
+		"SELECT 1; SELECT 2":           {"SELECT 1", "SELECT 2"},
+		"SELECT ';'; SELECT 2":         {"SELECT ';'", "SELECT 2"},
+		"SELECT 'it''s; here'":         {"SELECT 'it''s; here'"},
+		"SELECT `a;b`, [c;d], \"e;f\"": {"SELECT `a;b`, [c;d], \"e;f\""},
+		"SELECT 1; -- SELECT 2":        {"SELECT 1"},
+		"SELECT 1; /* unterminated":    {"SELECT 1"},
+		"SELECT 'unterminated; x":      {"SELECT 'unterminated; x"},
+		"SELECT 1 -- ; SELECT 2\n;x":   {"SELECT 1", "x"},
+		"SELECT 1 /* ; */ + 1; y":      {"SELECT 1 /* ; */ + 1", "y"},
+		"/* c */ BEGIN; a; COMMIT":     {"BEGIN", "a", "COMMIT"},
+		trigger:                        {trigger},
+		trigger + "; SELECT 3;":        {trigger, "SELECT 3"},
+		"create table trigger_x(a);b":  {"create table trigger_x(a)", "b"},
+		"SELECT 1-1/1; é":              {"SELECT 1-1/1", "é"},
 	} {
-		if got := hasMultipleStatements(q); got != want {
-			t.Errorf("%q: got %v want %v", q, got, want)
+		if got := splitStatements(q); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q want %q", q, got, want)
 		}
 	}
 }
@@ -635,5 +688,44 @@ func TestPrepared(t *testing.T) {
 	}
 	if n := len(f.reqs()); n != 2 {
 		t.Fatal(n)
+	}
+}
+
+// Closing the database ends its TCP connections (a sqld has a limited number of them).
+func TestCloseEndsTheConnections(t *testing.T) {
+	var open atomic.Int32
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc((&fakeServer{keepBaton: true}).serve))
+	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		switch st {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+
+	c, err := NewConnector(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := sql.OpenDB(c)
+	if _, err := db.Exec("SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	if open.Load() != 1 {
+		t.Fatalf("%d connections", open.Load())
+	}
+
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100 && open.Load() > 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := open.Load(); n != 0 {
+		t.Fatalf("%d connections left open", n)
 	}
 }

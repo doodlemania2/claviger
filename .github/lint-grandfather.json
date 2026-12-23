@@ -427,12 +427,6 @@
       "value": 24
     },
     {
-      "file": "cmd/keys.go",
-      "func": "readFieldKeys",
-      "kind": "funlen",
-      "value": 118
-    },
-    {
       "file": "cmd/migrate_db.go",
       "func": "",
       "kind": "filelen",
@@ -2266,19 +2260,7 @@
       "file": "tools/dialect/mysql.go",
       "func": "",
       "kind": "filelen",
-      "value": 821
-    },
-    {
-      "file": "tools/dialect/mysql.go",
-      "func": "mysqlDialect.BuildIndexOn",
-      "kind": "cyclo",
-      "value": 28
-    },
-    {
-      "file": "tools/dialect/mysql.go",
-      "func": "mysqlDialect.BuildIndexOn",
-      "kind": "funlen",
-      "value": 106
+      "value": 685
     },
     {
       "file": "tools/dialect/mysql.go",
@@ -2506,7 +2488,7 @@
       "file": "tools/libsqlhttp/driver.go",
       "func": "",
       "kind": "filelen",
-      "value": 584
+      "value": 582
     },
     {
       "file": "tools/libsqlhttp/driver.go",
@@ -2531,12 +2513,6 @@
       "func": "decodeValue",
       "kind": "cyclo",
       "value": 17
-    },
-    {
-      "file": "tools/libsqlhttp/scan.go",
-      "func": "hasMultipleStatements",
-      "kind": "cyclo",
-      "value": 25
     },
     {
       "file": "tools/search/dialect.go",

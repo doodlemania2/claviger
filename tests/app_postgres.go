@@ -86,6 +86,22 @@ func ColumnType(sqlite string) string {
 		return sqlite
 	}
 
+	switch u := os.Getenv(TestPGURLEnv); {
+	case strings.HasPrefix(u, "mysql://"):
+		return strings.NewReplacer(
+			"TEXT DEFAULT ''", "LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT ('')",
+			"JSON DEFAULT '[]'", "JSON DEFAULT ('[]')",
+			`JSON DEFAULT '{"lon":0,"lat":0}'`, `JSON DEFAULT ('{"lon":0,"lat":0}')`,
+			"NUMERIC DEFAULT", "DOUBLE DEFAULT",
+		).Replace(sqlite)
+	case isMSSQLURL(u):
+		return strings.NewReplacer(
+			"TEXT DEFAULT", "NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 DEFAULT",
+			"JSON DEFAULT", "NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 DEFAULT",
+			"NUMERIC DEFAULT", "FLOAT DEFAULT",
+		).Replace(sqlite)
+	}
+
 	return strings.NewReplacer(
 		"TEXT DEFAULT", `TEXT COLLATE "C" DEFAULT`,
 		"JSON DEFAULT", "JSONB DEFAULT",
@@ -115,6 +131,9 @@ type testPostgres struct {
 	adminURL string
 	tplName  string
 	cloneMu  sync.Mutex
+
+	// the template of a MySQL server (see app_clone_mysql.go)
+	mysql *mysqlTemplate
 
 	// last time the template's timestamp comment was refreshed (guarded by cloneMu)
 	touched time.Time
@@ -261,8 +280,9 @@ func isMSSQLURL(u string) bool {
 }
 
 // canTemplate reports whether the server clones a database with CREATE DATABASE
-// ... TEMPLATE (PostgreSQL). MySQL and CockroachDB do not: every test app then
-// builds its own database from the fixture (a few seconds each, see clone).
+// ... TEMPLATE (PostgreSQL). SQL Server and CockroachDB do not: every test app then
+// builds its own database from the fixture (a few seconds each, see clone). MySQL
+// has its own template (app_clone_mysql.go).
 func canTemplate(adminURL string) bool {
 	if isMySQLURL(adminURL) || isMSSQLURL(adminURL) {
 		return false
@@ -306,12 +326,7 @@ func adminExec(adminURL string, query string) error {
 	}
 
 	if isMySQLURL(adminURL) {
-		u, err := url.Parse(adminURL)
-		if err != nil {
-			return err
-		}
-		pass, _ := u.User.Password()
-		db, err := sql.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/?multiStatements=true", u.User.Username(), pass, u.Host))
+		db, err := openMySQLAdmin(adminURL)
 		if err != nil {
 			return err
 		}
@@ -369,7 +384,11 @@ func dropDatabase(adminURL, name string) {
 }
 
 func (p *testPostgres) clone() (string, error) {
-	// no templates (MySQL, CockroachDB): build the database from the fixture
+	if p.mysql != nil {
+		return p.cloneMySQL()
+	}
+
+	// no templates (SQL Server, CockroachDB): build the database from the fixture
 	if p.tplName == "" {
 		name := randomDBName("pbt_")
 		if err := createDatabase(p.adminURL, name); err != nil {
@@ -410,8 +429,13 @@ func buildPostgresTemplate() (*testPostgres, error) {
 		return nil, fmt.Errorf("%s is not set", TestPGURLEnv)
 	}
 
+	if isMySQLURL(adminURL) {
+		p := &testPostgres{adminURL: adminURL}
+		return p, p.buildMySQLTemplate()
+	}
+
 	if !canTemplate(adminURL) {
-		// MySQL, CockroachDB: nothing to prepare, every app builds its database
+		// SQL Server, CockroachDB: nothing to prepare, every app builds its database
 		return &testPostgres{adminURL: adminURL}, nil
 	}
 
@@ -740,10 +764,14 @@ func CompactJSON(s string) string {
 	return buf.String()
 }
 
-// PostgresURL returns the connection URL of the Postgres database of the test
-// app, or an empty string if the app runs on SQLite (for tests that open the
+// PostgresURL returns the connection URL of the server database of the test app
+// (Postgres or the other engine that the run is on), or an empty string if the app runs on SQLite (for tests that open the
 // same database again, like the CLI commands do from the environment).
 func (t *TestApp) PostgresURL() string {
+	if IsLibSQL() {
+		return libsqlAppURL(t.DataDir())
+	}
+
 	testPGDBs.mu.Lock()
 	name := testPGDBs.byDir[t.DataDir()]
 	testPGDBs.mu.Unlock()

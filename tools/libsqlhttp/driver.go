@@ -84,6 +84,7 @@ type connector struct {
 	host    string // Host header, "" to use the one of baseURL
 	token   string
 	client  *http.Client
+	owned   bool // client was made here, so Close may end its connections
 }
 
 // NewConnector validates the URL (libsql://, http:// or https://) and returns
@@ -147,6 +148,7 @@ func NewConnector(rawURL string, opts ...Option) (driver.Connector, error) {
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.MaxIdleConnsPerHost = 32
 		c.client = &http.Client{Transport: tr}
+		c.owned = true
 	}
 
 	return c, nil
@@ -160,6 +162,15 @@ func (c *connector) Connect(context.Context) (driver.Conn, error) {
 
 // Driver implements [driver.Connector].
 func (c *connector) Driver() driver.Driver { return drv{} }
+
+// Close is called by [sql.DB.Close]: the idle TCP connections would otherwise
+// stay open on the server until they time out (90 seconds).
+func (c *connector) Close() error {
+	if c.owned {
+		c.client.CloseIdleConnections()
+	}
+	return nil
+}
 
 type drv struct{}
 
@@ -375,23 +386,9 @@ type result struct{ id, changes int64 }
 func (r result) LastInsertId() (int64, error) { return r.id, nil }
 func (r result) RowsAffected() (int64, error) { return r.changes, nil }
 
-// ExecContext runs query. Several statements without arguments (what the
-// system migrations send) go to the server as one Hrana "sequence", which
-// splits them itself, so no SQL parser is needed here; that call reports 0
-// affected rows and no insert id. Several statements WITH arguments are
-// refused, see the package notes in docs/datastores.md.
+// ExecContext runs one statement, or several without arguments (see run).
 func (c *conn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	if hasMultipleStatements(query) {
-		if len(args) > 0 {
-			return nil, errors.New("libsqlhttp: several statements with arguments are not supported, run them one by one")
-		}
-		if _, err := c.pipeline(ctx, streamRequest{Type: "sequence", SQL: query}); err != nil {
-			return nil, err
-		}
-		return result{}, nil
-	}
-
-	r, err := c.execute(ctx, query, args, false)
+	r, err := c.run(ctx, query, args, false)
 	if err != nil {
 		return nil, err
 	}
@@ -399,9 +396,9 @@ func (c *conn) ExecContext(ctx context.Context, query string, args []driver.Name
 	return result{id: r.lastInsertID(), changes: r.AffectedRowCount}, nil
 }
 
-// QueryContext runs one statement and buffers its rows.
+// QueryContext is ExecContext for the (buffered) rows of the last statement.
 func (c *conn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	r, err := c.execute(ctx, query, args, true)
+	r, err := c.run(ctx, query, args, true)
 	if err != nil {
 		return nil, err
 	}
@@ -543,6 +540,7 @@ type rows struct {
 var (
 	_ driver.Rows                           = (*rows)(nil)
 	_ driver.RowsColumnTypeDatabaseTypeName = (*rows)(nil)
+	_ driver.RowsColumnTypeNullable         = (*rows)(nil)
 )
 
 func (r *rows) Columns() []string {

@@ -8,6 +8,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/dbutils"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/hook"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/doodlemania2/claviger/tools/types"
@@ -717,6 +718,10 @@ func onCollectionDeleteExecute(e *CollectionEvent) error {
 
 	txErr := e.App.RunInTransaction(func(txApp App) error {
 		e.App = txApp
+
+		if engine, ok := dialectOf(txApp).(dialect.DDLCommitter); ok { // fork (#106)
+			return deleteCollectionDDLLast(e, engine)
+		}
 
 		// delete the related view or records table
 		if e.Collection.IsView() {

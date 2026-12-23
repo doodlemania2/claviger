@@ -105,7 +105,7 @@ func TestCreateInvitationReturnsAStorageError(t *testing.T) {
 
 	// the stamp of creation is unreadable: the room check cannot count the recent
 	// invitations and must refuse, not allow (the stale-invitation sweep before it still runs)
-	if _, err := f.app.DB().NewQuery("DROP INDEX IF EXISTS idx_invitations_created").Execute(); err != nil {
+	if err := core.DialectOf(f.app).DropIndexIfExists(f.app.DB(), "_invitations", "idx_invitations_created"); err != nil {
 		t.Fatal(err)
 	}
 

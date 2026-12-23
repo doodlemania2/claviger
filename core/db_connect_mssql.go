@@ -91,7 +91,7 @@ func MSSQLDBConnect(rawURL string) DBConnectFunc {
 		}
 
 		// the connector takes the ? placeholders that dbx's builder generates
-		sqlDB := sql.OpenDB(&mssqlConnector{mssql.NewConnectorWithProcessQueryText(cfg)})
+		sqlDB := sql.OpenDB(telemetryConnector(&mssqlConnector{mssql.NewConnectorWithProcessQueryText(cfg)}, "microsoft.sql_server"))
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

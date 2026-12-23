@@ -8,6 +8,8 @@ package pgtests
 // go test -tags postgres,libsql ./tests/pgtests/... with CLAVIGER_TEST_DB=libsql.
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -49,5 +51,42 @@ func TestLibSQLUsesTheLocalAuxiliaryDatabase(t *testing.T) {
 	}
 	if got := core.AuxDialectOf(app).Name(); got != dialect.SQLiteName {
 		t.Fatalf("aux dialect %q", got)
+	}
+}
+
+// A fresh libSQL database and a fresh SQLite one describe their tables the same
+// way (the regular TestTableInfo asserts the older shape of the fixture file),
+// and the maintenance calls that sqld rejects are silent no-ops.
+func TestLibSQLTableInfo(t *testing.T) {
+	if !isLibSQLServer(t) {
+		t.Fatal("the libsql build tag is for a run against a libSQL server (CLAVIGER_TEST_DB=libsql)")
+	}
+
+	app := newApp(t)
+
+	local := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir(), DBConnect: core.DefaultDBConnect})
+	if err := local.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = local.ClearBootstrap() }()
+
+	for _, table := range []string{"_params", "_collections", core.CollectionNameSuperusers, "users"} {
+		want, err := local.TableInfo(table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := app.TableInfo(table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(want) == 0 || !reflect.DeepEqual(want, got) {
+			w, _ := json.Marshal(want)
+			g, _ := json.Marshal(got)
+			t.Errorf("%s\nsqlite: %s\nlibsql: %s", table, w, g)
+		}
+	}
+
+	if err := app.Vacuum(); err != nil {
+		t.Errorf("Vacuum: %v", err)
 	}
 }
