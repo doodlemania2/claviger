@@ -144,7 +144,7 @@ func ssoDomainsDelete(e *core.RequestEvent) error {
 }
 
 // bindSSODomainRecheck registers the daily job: the verified claims, the roles
-// that rest on withheld groups. It is a shared job: with several replicas one of them runs it.
+// that rest on withheld groups, and keys that are not sealed yet. It is a shared job: with several replicas one of them runs it.
 func bindSSODomainRecheck(app core.App) {
 	app.Cron().Add(sso.DomainRecheckCronID, sso.DomainRecheckCronExpr, func() {
 		ctx := core.WithAuditContext(context.Background(), core.AuditActor{Type: core.AuditActorTypeSystem}, "")
@@ -152,6 +152,7 @@ func bindSSODomainRecheck(app core.App) {
 		if err := errors.Join(
 			sso.RecheckDomains(app, ctx, time.Now()),
 			sso.DropWithheldRoles(app, ctx, time.Now()),
+			sso.SealSAMLKeys(app, ctx),
 		); err != nil {
 			app.Logger().Error("The daily single sign-on job failed", "error", err.Error())
 		}

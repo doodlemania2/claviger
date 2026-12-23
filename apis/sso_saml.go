@@ -85,7 +85,7 @@ func ssoSAMLKeysList(e *core.RequestEvent) error {
 
 	keys, err := sso.SAMLKeys(e.App, rec)
 	if err != nil {
-		return e.InternalServerError("", err)
+		return ssoErr(e, err)
 	}
 
 	return e.JSON(http.StatusOK, map[string]any{"items": keys})

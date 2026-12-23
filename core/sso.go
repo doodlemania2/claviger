@@ -81,6 +81,12 @@ func SetSSOSecret(app App, secret string) (string, error) {
 	return ssoSecretPrefix + enc, nil
 }
 
+// CanSealSSOSecrets reports whether SetSSOSecret encrypts.
+func CanSealSSOSecrets(app App) bool { return os.Getenv(app.EncryptionEnv()) != "" }
+
+// IsSealedSSOSecret reports whether a stored value is encrypted.
+func IsSealedSSOSecret(stored string) bool { return strings.HasPrefix(stored, ssoSecretPrefix) }
+
 // OpenSSOSecret reverses SetSSOSecret.
 func OpenSSOSecret(app App, stored string) (string, error) {
 	if !strings.HasPrefix(stored, ssoSecretPrefix) {

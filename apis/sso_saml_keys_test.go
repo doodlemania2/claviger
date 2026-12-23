@@ -99,3 +99,92 @@ func TestSAMLTestActionWarnsWhenTheProviderWantsSignedRequests(t *testing.T) {
 		t.Fatalf("expected a warning: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func (e *samlEnv) connection(id string) *core.Record {
+	e.t.Helper()
+
+	rec, err := e.app.FindRecordById(core.CollectionNameSSOConnections, id)
+	orgMust(e.t, err)
+
+	return rec
+}
+
+func TestSAMLKeysNeedTheEncryptionKey(t *testing.T) {
+	url := func(id string) string { return "/api/orgs/" + orgP1 + "/sso/connections/" + id }
+
+	t.Run("without it neither option can be turned on, nor a key made", func(t *testing.T) {
+		env := newSAMLEnv(t)
+		t.Setenv(env.app.EncryptionEnv(), "")
+
+		connID := env.setupSAML(samlSetup{Enabled: true})
+		for _, k := range []string{"signRequests", "encryptedAssertions"} {
+			body := `{"config":{"metadataUrl":"https://idp.example.org/m","` + k + `":true}}`
+			if rec := env.admin(http.MethodPatch, url(connID), body); rec.Code != 400 || !strings.Contains(rec.Body.String(), "encryption key") {
+				t.Errorf("%s: %d %s", k, rec.Code, rec.Body.String())
+			}
+		}
+
+		if code, body := env.keysOp("alice", connID, "create"); code != 409 || env.connection(connID).GetString("samlKeys") != "" {
+			t.Errorf("create: %d %s", code, body)
+		}
+	})
+
+	t.Run("a connection that has unsealed keys keeps working, says so, and is sealed when it can be", func(t *testing.T) {
+		env := newSAMLEnv(t)
+		name := env.app.EncryptionEnv()
+		t.Setenv(name, strings.Repeat("k", 32))
+
+		connID := env.setupSAML(samlSetup{Enabled: true, Authoritative: true, Config: map[string]any{"signRequests": true}})
+		rec := env.connection(connID)
+		plain, err := core.OpenSSOSecret(env.app, rec.GetString("samlKeys"))
+		orgMust(t, err)
+		rec.Set("samlKeys", plain)
+		orgMust(t, env.app.UnsafeWithoutHooks().SaveNoValidate(rec))
+
+		t.Setenv(name, "")
+
+		if got := env.admin(http.MethodPatch, url(connID), `{"name":"Renamed"}`); got.Code != 200 || !strings.Contains(got.Body.String(), "saml_keys_unsealed") {
+			t.Fatalf("it can still be changed, with a notice: %d %s", got.Code, got.Body.String())
+		}
+
+		if _, start := env.start(env.browser(), connID); !strings.Contains(start.Header().Get("Location"), "&Signature=") {
+			t.Fatal("it still signs")
+		}
+
+		t.Setenv(name, strings.Repeat("k", 32))
+		env.runDaily()
+
+		if got := env.connection(connID).GetString("samlKeys"); !strings.HasPrefix(got, "sso:enc:v1:") {
+			t.Fatalf("the daily job seals them: %.20q", got)
+		}
+	})
+}
+
+func TestSAMLSealedKeysWithoutTheEncryptionKey(t *testing.T) {
+	env := newSAMLEnv(t)
+	name := env.app.EncryptionEnv()
+	t.Setenv(name, strings.Repeat("k", 32))
+
+	connID := env.setupSAML(samlSetup{Enabled: true, Authoritative: true, Config: map[string]any{"signRequests": true}})
+	stored := env.connection(connID).GetString("samlKeys")
+
+	for what, key := range map[string]string{"absent": "", "another": strings.Repeat("z", 32)} {
+		t.Run(what, func(t *testing.T) {
+			t.Setenv(name, key)
+
+			rec := env.browser().do(http.MethodGet, "/api/sso/start?connection="+connID+"&returnTo=%2Foidc%2Flogin", "", nil)
+			if rec.Code < 400 || rec.Header().Get("Location") != "" {
+				t.Fatalf("no unsigned request may go out: %d %s", rec.Code, rec.Header().Get("Location"))
+			}
+
+			keysURL := "/api/orgs/" + orgP1 + "/sso/connections/" + connID + "/saml/keys"
+			if got := env.admin(http.MethodGet, keysURL, ""); got.Code != 409 || !strings.Contains(got.Body.String(), "encryption key") {
+				t.Fatalf("the administrator learns why: %d %s", got.Code, got.Body.String())
+			}
+
+			if code, _ := env.keysOp("alice", connID, "rotate"); code != 409 || env.connection(connID).GetString("samlKeys") != stored {
+				t.Fatalf("the keys must stay as they are: %d", code)
+			}
+		})
+	}
+}

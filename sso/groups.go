@@ -126,6 +126,8 @@ func noteGroupsWithheld(app core.App, ctx context.Context, c *Connection, user *
 func ConnectionNotices(app core.App, rec *core.Record) []Notice {
 	out := []Notice{}
 
+	out = append(out, unsealedNotice(rec)...)
+
 	c, err := LoadConnection(app, rec)
 	if err != nil || len(c.RoleMapping) == 0 {
 		return out

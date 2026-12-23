@@ -307,7 +307,7 @@ func ssoSave(e *core.RequestEvent, rec *core.Record) error {
 	}
 
 	if err := sso.EnsureSAMLKeys(e.App, rec, conn); err != nil {
-		return e.InternalServerError("", err)
+		return ssoErr(e, err)
 	}
 
 	if err := e.App.WithContext(auditContext(e)).Save(rec); err != nil {

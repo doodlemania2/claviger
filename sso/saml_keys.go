@@ -191,7 +191,10 @@ func openSPKeys(app core.App, stored string) ([]spKey, error) {
 
 	raw, err := core.OpenSSOSecret(app, stored)
 	if err != nil {
-		return nil, err
+		app.Logger().Error("The SAML keys of a connection cannot be opened", "error", err.Error())
+
+		return nil, newErr(http.StatusConflict, "saml_keys_locked",
+			"The keys of this connection cannot be opened: the server's settings encryption key is missing, or is not the one they were encrypted with.")
 	}
 
 	var keys []spKey
@@ -275,6 +278,10 @@ func ChangeSAMLKeys(app core.App, ctx context.Context, connectionId, op string) 
 
 	// made outside the transaction: it takes a while, and a body may run again
 	if op == SAMLKeysCreate || op == SAMLKeysRotate {
+		if err := checkNewKeysSealed(app); err != nil {
+			return nil, err
+		}
+
 		k, err := newSPKey(connectionId)
 		if err != nil {
 			return nil, err
@@ -333,12 +340,20 @@ func changeSPKeys(tx core.App, ctx context.Context, connectionId, op string, fre
 // EnsureSAMLKeys gives an unsaved change of a connection that signs its
 // requests or takes encrypted assertions its first keys, when it has none.
 func EnsureSAMLKeys(app core.App, rec *core.Record, c *Connection) error {
+	if err := checkSAMLSealing(app, rec, c); err != nil {
+		return err
+	}
+
 	if c.Type != typeSAML || rec.GetString("samlKeys") != "" {
 		return nil
 	}
 
 	if s := samlConfig(c); !s.SignRequests && !s.EncryptedAssertions {
 		return nil
+	}
+
+	if err := checkNewKeysSealed(app); err != nil {
+		return err
 	}
 
 	id := c.Id

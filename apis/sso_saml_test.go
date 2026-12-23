@@ -25,7 +25,10 @@ type samlEnv struct {
 func newSAMLEnv(t testing.TB) *samlEnv {
 	t.Helper()
 
-	return &samlEnv{ssoEnv: newSSOEnv(t), saml: samltest.New(t)}
+	env := &samlEnv{ssoEnv: newSSOEnv(t), saml: samltest.New(t)}
+	t.Setenv(env.app.EncryptionEnv(), strings.Repeat("k", 32)) // private keys are made only with it
+
+	return env
 }
 
 type samlSetup struct {
