@@ -16,6 +16,13 @@ func orgSuspendedLeave(e *core.RequestEvent, sessionErr error) error {
 		return sessionErr
 	}
 
+	// Leaving would delete the note of the lapse, and the next single sign-on
+	// would make a new membership without the clean-up (sso/domain_return.go).
+	if domain := core.MemberSuspendedByLapse(m); domain != "" {
+		return e.Error(http.StatusConflict, "Your membership is suspended because your organization's claim to "+domain+
+			" lapsed. Ask an administrator of the organization to remove it.", nil)
+	}
+
 	if rerr := core.RemoveOrgMember(e.App, auditContext(e), core.NewOrgActor(e.App, o, e.Auth), o, m); rerr != nil {
 		return orgHTTP(e, rerr)
 	}

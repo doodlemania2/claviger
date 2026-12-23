@@ -55,12 +55,16 @@ type Identity struct {
 	Name          string
 	// Groups are the values of the configured groups claim (or SAML attribute).
 	Groups []string
+	// GroupsState says what an empty Groups means (groups.go); "" is GroupsListed.
+	GroupsState string
 	// Claims is the raw set of verified claims or attributes, for debugging and
 	// for mappings on other claims.
 	Claims map[string]any
 	// AuthTime is when the person signed in at the provider (OIDC "auth_time",
 	// SAML AuthnInstant); zero when it does not say.
 	AuthTime time.Time
+
+	returned *lapseReturn // set by ProvisionLogin (domain_return.go)
 }
 
 // BeginInput is what a Provider gets to start a sign-in.
@@ -194,6 +198,9 @@ type Connection struct {
 
 	// Config holds the settings of types that need more than the columns above.
 	Config map[string]any
+
+	// spKeys opens the service provider keys of a SAML connection.
+	spKeys func() ([]spKey, error)
 }
 
 // DefaultScopes are requested when a connection names none.
@@ -245,6 +252,7 @@ func LoadConnection(app core.App, rec *core.Record) (*Connection, error) {
 	}
 
 	c.ClientSecret = secret
+	c.spKeys = func() ([]spKey, error) { return openSPKeys(app, rec.GetString("samlKeys")) }
 
 	return c, nil
 }

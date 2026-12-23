@@ -431,13 +431,6 @@ func orgMembersList(e *core.RequestEvent) error {
 	})
 }
 
-type orgMemberBody struct {
-	User   string    `json:"user" form:"user"`
-	Role   *string   `json:"role" form:"role"`
-	Status *string   `json:"status" form:"status"`
-	Tags   *[]string `json:"tags" form:"tags"`
-}
-
 func orgMembersAdd(e *core.RequestEvent) error {
 	org, actor, err := orgSession(e)
 	if err != nil {
@@ -496,7 +489,7 @@ func orgMembersUpdate(e *core.RequestEvent) error {
 	}
 
 	updated, err := core.UpdateOrgMember(e.App, auditContext(e), actor, org, m,
-		core.OrgMemberPatch{Role: body.Role, Status: body.Status, Tags: body.Tags})
+		core.OrgMemberPatch{Role: body.Role, Status: body.Status, Tags: body.Tags, LapseSettled: body.ConfirmLapsedDomain})
 	if err != nil {
 		return orgHTTP(e, err)
 	}

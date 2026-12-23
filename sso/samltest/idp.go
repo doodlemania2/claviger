@@ -178,6 +178,12 @@ const (
 	// WrapCopySignature moves the signature of a genuine assertion onto an
 	// assertion for another person.
 	WrapCopySignature
+	// WrapReplace sends only an assertion for another person, carrying the
+	// signature of a genuine one.
+	WrapReplace
+	// WrapNested sends an assertion for another person with the genuine signed
+	// assertion hidden inside its Signature.
+	WrapNested
 )
 
 // Options shape one response. Zero values give a valid response for Email.
@@ -188,6 +194,13 @@ type Options struct {
 	Attrs        map[string][]string
 	Sign         int
 	Wrap         int
+
+	// EncryptTo encrypts every assertion to this certificate (encrypt.go).
+	EncryptTo *x509.Certificate
+	// Cipher and KeyTransport are XML Encryption algorithm URIs (default:
+	// AES-256-GCM and RSA-OAEP with SHA-256).
+	Cipher       string
+	KeyTransport string
 
 	Audience     string
 	Recipient    string
@@ -342,18 +355,14 @@ func (i *IdP) Response(t testing.TB, req *Request, o Options) string {
 		`<saml:Issuer>%s</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status></samlp:Response>`,
 		randID(), ts(time.Now()), esc(firstNonEmpty(o.Destination, req.ACS)), esc(firstNonEmpty(o.InResponseTo, req.ID)), esc(firstNonEmpty(o.Issuer, i.EntityID))))
 
-	for _, e := range extra {
-		resp.AddChild(e)
-	}
-
-	resp.AddChild(a)
+	i.addAssertions(t, resp, req, o, append(extra, a))
 
 	if o.Sign == SignResponse || o.Sign == SignBoth {
 		i.sign(t, resp, false)
 	}
 
 	if o.Wrap == WrapAppendAfterSign {
-		resp.AddChild(parseEl(t, i.assertionXML(req, o, o.EvilEmail, randID())))
+		resp.AddChild(encrypted(t, o, parseEl(t, i.assertionXML(req, o, o.EvilEmail, randID()))))
 	}
 
 	doc := etree.NewDocument()

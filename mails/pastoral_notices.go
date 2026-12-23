@@ -23,8 +23,9 @@ func init() {
 	core.PastoralHoldNotifier = SendPastoralHoldNotice
 }
 
-// sendPastoralNotice sends the template "email.<prefix>." to each recipient.
-func sendPastoralNotice(app core.App, prefix string, org *core.Record, who string, recipients []*core.Record) (int, error) {
+// sendOrgNotice sends the template "email.<prefix>." to each recipient. extra
+// holds the placeholders the template has besides the common ones.
+func sendOrgNotice(app core.App, prefix string, org *core.Record, extra map[string]string, recipients []*core.Record) (int, error) {
 	bundle := core.I18n(app)
 	meta := app.Settings().Meta
 
@@ -45,7 +46,10 @@ func sendPastoralNotice(app core.App, prefix string, org *core.Record, who strin
 			core.EmailPlaceholderAppURL:  strings.TrimRight(meta.AppURL, "/"),
 			EmailPlaceholderOrgName:      org.GetString("name"),
 			EmailPlaceholderOrgId:        org.Id,
-			EmailPlaceholderGrantee:      who,
+		}
+
+		for k, v := range extra {
+			raw[k] = v
 		}
 
 		escaped := make(map[string]any, len(raw))
@@ -93,10 +97,10 @@ func SendBreakGlassRequestNotice(app core.App, n *core.BreakGlassRequestNotice) 
 		who = n.Requester.Email()
 	}
 
-	return sendPastoralNotice(app, "breakGlassRequest", n.Org, who, n.Recipients)
+	return sendOrgNotice(app, "breakGlassRequest", n.Org, map[string]string{EmailPlaceholderGrantee: who}, n.Recipients)
 }
 
 // SendPastoralHoldNotice tells the org owners that a held note waits.
 func SendPastoralHoldNotice(app core.App, n *core.PastoralHoldNotice) (int, error) {
-	return sendPastoralNotice(app, "pastoralHold", n.Org, "", n.Recipients)
+	return sendOrgNotice(app, "pastoralHold", n.Org, nil, n.Recipients)
 }

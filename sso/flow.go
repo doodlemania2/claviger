@@ -250,14 +250,14 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 	id, proof, err := completeFresh(ctx, p, c, row, in)
 	if err != nil {
 		if e, ok := AsError(err); ok {
-			return fail(e, nil)
+			return fail(e, map[string]any{"detail": e.Message}) // the browser gets only the code
 		}
 
 		return fail(newErr(http.StatusBadGateway, "provider_failed", "The identity provider could not complete the sign-in."),
 			map[string]any{"error": err.Error()})
 	}
 
-	out, err := ProvisionLogin(app, ctx, in.IP, c, id)
+	out, err := provisionAndTell(app, ctx, in.IP, c, id)
 	if err != nil {
 		if e, ok := AsError(err); ok {
 			return fail(e, map[string]any{"subject": id.Subject})
@@ -293,7 +293,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 
 	_ = core.WriteSSOAudit(app, core.WithAuditContext(ctx, core.NewSelfAuditActor(out.User), in.IP), core.AuditActionSSOLogin,
 		core.CollectionNameSSOConnections, c.Id, map[string]any{
-			"orgId": c.OrgId, "connection": c.Id, "created": out.Created, "linked": out.Linked,
+			"orgId": c.OrgId, "connection": c.Id, "created": out.Created, "linked": out.Linked, "groups": id.GroupsState,
 		})
 
 	res.Code = code

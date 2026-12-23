@@ -26,6 +26,8 @@ import (
 //	PATCH  /api/orgs/{id}/sso/connections/{cid}                change
 //	DELETE /api/orgs/{id}/sso/connections/{cid}                delete (its domain claims go with it)
 //	POST   /api/orgs/{id}/sso/connections/{cid}/test           check the provider's discovery document
+//	GET    /api/orgs/{id}/sso/connections/{cid}/saml/keys      the SP certificates of a SAML connection
+//	POST   /api/orgs/{id}/sso/connections/{cid}/saml/keys      {action}: create, rotate, activate, retire
 //	GET    /api/orgs/{id}/sso/domains                          the org's domain claims
 //	POST   /api/orgs/{id}/sso/domains                          claim a domain {domain, connection}
 //	POST   /api/orgs/{id}/sso/domains/{did}/verify             look for the TXT record
@@ -46,6 +48,8 @@ func bindSSOApi(app core.App, rg *router.RouterGroup[*core.RequestEvent], orgs *
 	orgs.PATCH("/{id}/sso/connections/{cid}", ssoConnectionsUpdate)
 	orgs.DELETE("/{id}/sso/connections/{cid}", ssoConnectionsDelete)
 	orgs.POST("/{id}/sso/connections/{cid}/test", ssoConnectionsTest)
+	orgs.GET("/{id}/sso/connections/{cid}/saml/keys", ssoSAMLKeysList)
+	orgs.POST("/{id}/sso/connections/{cid}/saml/keys", ssoSAMLKeysChange)
 	orgs.GET("/{id}/sso/domains", ssoDomainsList)
 	orgs.POST("/{id}/sso/domains", ssoDomainsCreate)
 	orgs.POST("/{id}/sso/domains/{did}/verify", ssoDomainsVerify)
@@ -60,6 +64,7 @@ func bindSSOApi(app core.App, rg *router.RouterGroup[*core.RequestEvent], orgs *
 	pub.GET("/{connection}/saml/metadata", ssoSAMLMetadata)
 
 	bindSSORequired(app)
+	bindSSODomainRecheck(app)
 }
 
 func ssoErr(e *core.RequestEvent, err error) error {
@@ -131,7 +136,7 @@ func ssoAppOrigin(e *core.RequestEvent) string {
 
 // ---- connections -------------------------------------------------------------
 
-func ssoConnectionJSON(rec *core.Record) map[string]any {
+func ssoConnectionJSON(app core.App, rec *core.Record) map[string]any {
 	var mapping map[string]string
 
 	_ = rec.UnmarshalJSONField("roleMapping", &mapping)
@@ -164,6 +169,7 @@ func ssoConnectionJSON(rec *core.Record) map[string]any {
 		"roleMapping": mapping,
 		"defaultRole": rec.GetString("defaultRole"),
 		"config":      config,
+		"notices":     sso.ConnectionNotices(app, rec),
 		"created":     rec.GetDateTime("created"),
 		"updated":     rec.GetDateTime("updated"),
 	}
@@ -269,7 +275,7 @@ func ssoConnectionsList(e *core.RequestEvent) error {
 
 	items := make([]map[string]any, 0, len(recs))
 	for _, r := range recs {
-		items = append(items, ssoConnectionJSON(r))
+		items = append(items, ssoConnectionJSON(e.App, r))
 	}
 
 	return e.JSON(http.StatusOK, map[string]any{"items": items})
@@ -286,7 +292,7 @@ func ssoConnectionsView(e *core.RequestEvent) error {
 		return err
 	}
 
-	return e.JSON(http.StatusOK, ssoConnectionJSON(rec))
+	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
 // ssoSave validates the connection as it would be loaded and saves it.
@@ -298,6 +304,10 @@ func ssoSave(e *core.RequestEvent, rec *core.Record) error {
 
 	if err := sso.ValidateConnection(conn); err != nil {
 		return e.BadRequestError(err.Error(), nil)
+	}
+
+	if err := sso.EnsureSAMLKeys(e.App, rec, conn); err != nil {
+		return ssoErr(e, err)
 	}
 
 	if err := e.App.WithContext(auditContext(e)).Save(rec); err != nil {
@@ -336,7 +346,7 @@ func ssoConnectionsCreate(e *core.RequestEvent) error {
 		return err
 	}
 
-	return e.JSON(http.StatusOK, ssoConnectionJSON(rec))
+	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
 func ssoConnectionsUpdate(e *core.RequestEvent) error {
@@ -367,7 +377,7 @@ func ssoConnectionsUpdate(e *core.RequestEvent) error {
 		return err
 	}
 
-	return e.JSON(http.StatusOK, ssoConnectionJSON(rec))
+	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
 func ssoConnectionsDelete(e *core.RequestEvent) error {
@@ -377,158 +387,6 @@ func ssoConnectionsDelete(e *core.RequestEvent) error {
 	}
 
 	rec, err := ssoFindConnection(e, org)
-	if err != nil {
-		return err
-	}
-
-	if err := e.App.WithContext(auditContext(e)).Delete(rec); err != nil {
-		return e.BadRequestError(err.Error(), nil)
-	}
-
-	return e.NoContent(http.StatusNoContent)
-}
-
-func ssoConnectionsTest(e *core.RequestEvent) error {
-	org, _, err := ssoManager(e)
-	if err != nil {
-		return err
-	}
-
-	rec, err := ssoFindConnection(e, org)
-	if err != nil {
-		return err
-	}
-
-	if rec.GetString("type") == core.SSOTypeSAML {
-		conn, err := sso.LoadConnection(e.App, rec)
-		if err != nil {
-			return e.BadRequestError(err.Error(), nil)
-		}
-
-		if err := sso.TestSAML(e.Request.Context(), conn); err != nil {
-			return e.JSON(http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
-		}
-
-		return e.JSON(http.StatusOK, map[string]any{"ok": true})
-	}
-
-	if rec.GetString("type") != core.SSOTypeOIDC {
-		return e.BadRequestError("This connection type has no test.", nil)
-	}
-
-	if err := sso.Discover(e.Request.Context(), rec.GetString("issuer")); err != nil {
-		return e.JSON(http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
-	}
-
-	return e.JSON(http.StatusOK, map[string]any{"ok": true})
-}
-
-// ---- domains -------------------------------------------------------------------
-
-func ssoDomainJSON(rec *core.Record) map[string]any {
-	domain := rec.GetString("domain")
-	out := map[string]any{
-		"id":            rec.Id,
-		"org":           rec.GetString("org"),
-		"connection":    rec.GetString("connection"),
-		"domain":        domain,
-		"status":        rec.GetString("status"),
-		"verifiedAt":    rec.GetDateTime("verifiedAt"),
-		"lastCheckedAt": rec.GetDateTime("lastCheckedAt"),
-		"created":       rec.GetDateTime("created"),
-	}
-
-	if rec.GetString("status") != core.SSODomainVerified {
-		out["verification"] = map[string]any{
-			"type":  "TXT",
-			"name":  domain,
-			"alt":   sso.ChallengeLabel + domain,
-			"value": sso.VerificationValue(rec.GetString("token")),
-		}
-	}
-
-	return out
-}
-
-func ssoFindDomain(e *core.RequestEvent, org *core.Record) (*core.Record, error) {
-	rec, err := e.App.FindRecordById(core.CollectionNameSSODomains, e.Request.PathValue("did"))
-	if err != nil || rec.GetString("org") != org.Id {
-		return nil, e.NotFoundError("Domain not found.", nil)
-	}
-
-	return rec, nil
-}
-
-func ssoDomainsList(e *core.RequestEvent) error {
-	org, _, err := ssoManager(e)
-	if err != nil {
-		return err
-	}
-
-	recs, err := e.App.FindRecordsByFilter(core.CollectionNameSSODomains, "org={:org}", "domain", 0, 0, dbx.Params{"org": org.Id})
-	if err != nil {
-		return e.InternalServerError("", err)
-	}
-
-	items := make([]map[string]any, 0, len(recs))
-	for _, r := range recs {
-		items = append(items, ssoDomainJSON(r))
-	}
-
-	return e.JSON(http.StatusOK, map[string]any{"items": items})
-}
-
-func ssoDomainsCreate(e *core.RequestEvent) error {
-	org, _, err := ssoManager(e)
-	if err != nil {
-		return err
-	}
-
-	var body struct {
-		Domain     string `json:"domain"`
-		Connection string `json:"connection"`
-	}
-	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("Failed to read the request data.", err)
-	}
-
-	rec, err := sso.CreateDomain(e.App, auditContext(e), org, body.Connection, body.Domain)
-	if err != nil {
-		return ssoErr(e, err)
-	}
-
-	return e.JSON(http.StatusOK, ssoDomainJSON(rec))
-}
-
-func ssoDomainsVerify(e *core.RequestEvent) error {
-	org, _, err := ssoManager(e)
-	if err != nil {
-		return err
-	}
-
-	rec, err := ssoFindDomain(e, org)
-	if err != nil {
-		return err
-	}
-
-	verified, err := sso.CheckDomain(e.App, auditContext(e), rec)
-	if err != nil {
-		return ssoErr(e, err)
-	}
-
-	out := ssoDomainJSON(rec)
-	out["verified"] = verified
-
-	return e.JSON(http.StatusOK, out)
-}
-
-func ssoDomainsDelete(e *core.RequestEvent) error {
-	org, _, err := ssoManager(e)
-	if err != nil {
-		return err
-	}
-
-	rec, err := ssoFindDomain(e, org)
 	if err != nil {
 		return err
 	}
@@ -676,33 +534,6 @@ func ssoCallback(e *core.RequestEvent) error {
 	}
 
 	return e.Redirect(http.StatusSeeOther, res.URL())
-}
-
-// ssoSAMLMetadata serves the SP metadata of a SAML connection: the entity id
-// and the assertion consumer service the identity provider is configured with.
-// It holds nothing secret and is served whether or not the connection is
-// enabled yet, so it can be given to the identity provider first.
-func ssoSAMLMetadata(e *core.RequestEvent) error {
-	rec, err := e.App.FindRecordById(core.CollectionNameSSOConnections, e.Request.PathValue("connection"))
-	if err != nil || rec.GetString("type") != core.SSOTypeSAML {
-		return e.NotFoundError("Connection not found.", nil)
-	}
-
-	conn, err := sso.LoadConnection(e.App, rec)
-	if err != nil {
-		return e.InternalServerError("", err)
-	}
-
-	data, err := sso.SAMLServiceProviderMetadata(conn, ssoCallbackURL(e))
-	if err != nil {
-		return e.InternalServerError("", err)
-	}
-
-	e.Response.Header().Set("Content-Type", "application/samlmetadata+xml; charset=utf-8")
-
-	_, err = e.Response.Write(data)
-
-	return err
 }
 
 // ssoExchange trades the one-time code of a finished sign-in for the ordinary

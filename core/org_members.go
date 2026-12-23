@@ -93,6 +93,8 @@ type OrgMemberPatch struct {
 	Tags   *[]string
 	// ExternalId sets (or with "" clears) the identity provider's key (#79c).
 	ExternalId *string
+	// LapseSettled: reactivate although a lapsed domain suspended the member (org_member_lapse.go).
+	LapseSettled bool
 }
 
 // FindOrgUser resolves a user id or email of the member collection. The error
@@ -270,8 +272,8 @@ func UpdateOrgMember(app App, ctx context.Context, actor *OrgActor, org, member 
 			fresh.Set("role", *patch.Role)
 		}
 
-		if patch.Status != nil {
-			fresh.Set("status", *patch.Status)
+		if err := patchOrgMemberStatus(txApp, actor, fresh, patch); err != nil {
+			return err
 		}
 
 		if patch.ExternalId != nil {

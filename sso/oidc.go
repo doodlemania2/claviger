@@ -420,6 +420,7 @@ func identityFromClaims(c *Connection, claims map[string]any) (*Identity, error)
 
 	id.Groups = stringList(claimPath(claims, c.GroupsClaim))
 	id.AuthTime, _ = numericTime(claims["auth_time"])
+	id.GroupsState = oidcGroupsState(c, claims, id.Groups)
 
 	return id, nil
 }

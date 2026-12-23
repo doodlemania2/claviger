@@ -62,7 +62,8 @@ func MapRole(c *Connection, groups []string) string {
 //  5. The person becomes a member of the org: role from the mapped groups, else
 //     the connection's default role, else "member". A member whose source is
 //     "sso" follows the mapping on every sign-in; a member added another way
-//     keeps their role. Nobody is made owner, a suspended member stays
+//     keeps their role, and so does everybody for a few days when the
+//     provider withheld the groups that the mapping needs (withheld.go). Nobody is made owner, a suspended member stays
 //     suspended.
 func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection, id *Identity) (*Outcome, error) {
 	if id == nil || id.Subject == "" {
@@ -109,7 +110,7 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 
 		// 3. an existing account by email
 		if out.User == nil {
-			u, err := claimByEmail(tx, base, ip, c.OrgId, col, email, id.EmailVerified)
+			u, err := claimByEmail(tx, base, ip, c, col, email, id)
 			if err != nil {
 				return err
 			}
@@ -201,21 +202,7 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 	ctx := core.WithAuditContext(base, core.NewSelfAuditActor(user), ip)
 	actor := &core.OrgActor{Record: user, System: true}
 
-	mapped := MapRole(c, id.Groups)
-
-	want := mapped
-	if want == "" {
-		want = c.DefaultRole
-	}
-
-	if want == "" {
-		want = core.OrgRoleMember
-	}
-
-	// never owner, whatever a stored mapping says
-	if want == core.OrgRoleOwner {
-		want = core.OrgRoleAdmin
-	}
+	want, known := wantedRole(c, id)
 
 	member, err := core.FindOrgMember(tx, org.Id, user.Id)
 	if err != nil {
@@ -226,7 +213,11 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error())
 		}
 
-		return m, nil
+		return m, memberSignedIn(tx, ctx, c, m, user, id, known)
+	}
+
+	if err := memberSignedIn(tx, ctx, c, member, user, id, known); err != nil || !known {
+		return member, err
 	}
 
 	if member.GetString("source") == core.OrgSourceSSO &&
@@ -251,15 +242,14 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 // was never verified. It returns nil when there is none for this person: no
 // account, or one that a proved phone number owns, whose address then comes off
 // (core/first_proof.go).
-func claimByEmail(tx core.App, base context.Context, ip, orgId string, col *core.Collection, email string, emailVerified bool) (*core.Record, error) {
+func claimByEmail(tx core.App, base context.Context, ip string, c *Connection, col *core.Collection, email string, id *Identity) (*core.Record, error) {
 	u, err := tx.FindAuthRecordByEmail(col, email)
 	if err != nil {
 		return nil, nil //nolint:nilerr // no account with this address
 	}
 
-	if !emailVerified {
-		return nil, newErr(http.StatusForbidden, "email_unverified",
-			"An account with this address exists, but the identity provider does not confirm the address.")
+	if err := checkEmailLink(tx, c, id, u); err != nil {
+		return nil, err
 	}
 
 	released, err := core.ReleaseClaimedEmail(tx.WithContext(system(base, ip)), u)
@@ -271,7 +261,7 @@ func claimByEmail(tx core.App, base context.Context, ip, orgId string, col *core
 		return nil, err
 	}
 
-	return u, takeOverUnverified(tx, base, ip, orgId, u)
+	return u, takeOverUnverified(tx, base, ip, c.OrgId, u)
 }
 
 // takeOverUnverified claims a pre-registered, unverified account for the person
