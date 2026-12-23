@@ -400,7 +400,7 @@ func (mysqlDialect) StrFTime(format string, timeValue string, timeValueIsNumber 
 		out = "CONCAT(" + strings.Join(parts, ", ") + ")"
 	}
 
-	return strings.ReplaceAll(out, "@@TS@@", ts), nil
+	return fillStrFTime(format, out, ts)
 }
 
 // ---------------------------------------------------------------------
