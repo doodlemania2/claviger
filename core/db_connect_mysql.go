@@ -100,6 +100,10 @@ func mysqlDSN(rawURL string) (string, error) {
 	cfg.Collation = "utf8mb4_bin"
 	cfg.ParseTime = false
 	cfg.MultiStatements = true // the system migrations send scripts
+	// RowsAffected is the number of rows that an UPDATE matched, like on the
+	// other engines, not of those whose values changed: the app reads 0 as
+	// "somebody else took the row" (compare and swap) or "there is no such row"
+	cfg.ClientFoundRows = true
 	cfg.Params = map[string]string{
 		"sql_mode":  "'" + mysqlSQLMode + "'",
 		"time_zone": "'+00:00'",
@@ -117,7 +121,7 @@ func mysqlDSN(rawURL string) (string, error) {
 		switch strings.ToLower(key) {
 		case "tls":
 			cfg.TLSConfig = values[0]
-		case "sql_mode", "time_zone", "collation", "parsetime", "multistatements", "optimizer_switch":
+		case "sql_mode", "time_zone", "collation", "parsetime", "multistatements", "optimizer_switch", "clientfoundrows":
 			// owned by Claviger
 		default:
 			cfg.Params[key] = values[0]
