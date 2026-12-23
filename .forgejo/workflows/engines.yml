@@ -14,7 +14,7 @@
 name: Engines
 
 # Report-only CI for the other data stores of #106: CockroachDB, MySQL, SQL Server and libSQL.
-# The tagged suite of tests/pgtests (and, for libSQL, samples of the regular suites) runs against a
+# The tagged suite of tests/pgtests (and, for libSQL, the regular suites in full) runs against a
 # real server of each engine, the way the `postgres` job of test.yml does for PostgreSQL.
 #
 # Report-only on purpose (owner's decision, 2026-12-05): the jobs run on pushes to master and on
@@ -187,7 +187,7 @@ jobs:
                 || github.event.pull_request.flow != 0)) }}
     name: libsql (sqld 0.24.33)
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
-    timeout-minutes: 45
+    timeout-minutes: 120
     continue-on-error: true
     env:
       CI_ID: ${{ github.run_id }}-${{ github.job }}
@@ -211,7 +211,9 @@ jobs:
       - name: Start sqld
         run: |
           sqld="sqld-$CI_ID"
+          # every namespace keeps several files open
           docker run -d --name "$sqld" --label "ci.job=$CI_ID" --network "$NET" \
+            --ulimit nofile=65536:65536 \
             ghcr.io/tursodatabase/libsql-server:v0.24.33 \
             /bin/sqld --enable-namespaces --admin-listen-addr 0.0.0.0:8081
           for _ in $(seq 60); do
@@ -227,12 +229,12 @@ jobs:
           go test -tags postgres,libsql -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 320
 
-      # Samples of the regular suites (every test app is a namespace forked from a template);
-      # the full suites were not run on libSQL (docs/datastores.md).
-      - name: Run samples of the regular suites on libSQL
-        run: |
-          go test -count=1 ./core -run '^TestRecord|^TestCollection' -timeout 20m
-          go test -count=1 ./apis -run '^TestRecordCrud' -timeout 30m
+      # The regular suites, in full: every test app is a namespace forked from a template. The
+      # script fails on a skip that is not in tests/libsql_skip.txt and on a run that passes too little.
+      - name: Run the regular suites on libSQL
+        env:
+          PG_SUITES_PACKAGES: ./tests ./core ./apis ./oidc ./cmd ./forms ./mails ./plugins/jsvm ./plugins/migratecmd
+        run: scripts/test_postgres_suites.sh
 
       - name: Remove this job's containers
         if: always()

@@ -1,0 +1,31 @@
+# Tests of the regular suites that are skipped when the test apps run on libSQL
+# (CLAVIGER_TEST_DB=libsql, see tests/app_libsql.go). Same format and rules as
+# postgres_skip.txt, which does not apply here: libSQL speaks SQLite's SQL, so what is
+# listed needs the data.db file on the local disk, the local SQLite driver, or another
+# engine. The list may only shrink.
+
+TestEncryptedBackupRestore	opens the data.db inside a decrypted SQLite archive; the archive of a libSQL app has no database (tests/pgtests TestBackupsOnPostgres covers encrypted archives without one)
+TestEncryptedBackupVerify	same as TestEncryptedBackupRestore: verification checks the archived data.db
+TestEncryptedBackupVerifyTamper	same as TestEncryptedBackupRestore: it tampers with chunks of an archive holding a data.db
+TestCollectionSaveViewWrapping/no_wrapping_-_select_field	the converted fixture declares demo1.select_many as JSON, the SQLite fixture file as TEXT (an artifact of the conversion, not of libSQL)
+TestNotifyWatcher_CollectionsUpdate	opens two SQLite apps on a shared pb_data and does not use libSQL at all; it runs in the SQLite `test` job
+TestNotifyWatcher_SettingsUpdate	same as TestNotifyWatcher_CollectionsUpdate
+TestDumpHostedPagesForBrandCheck	a tool for scripts/check-brand-hosted.sh, not a test
+TestVerifyBackup	expects the manifest to list the tables of data.db; the archive of a libSQL app holds auxiliary.db only and its verification is reported as skipped (tests/pgtests TestBackupsOnPostgres)
+TestVacuum	expects one VACUUM statement on the data database; sqld rejects VACUUM, so the dialect does nothing (docs/datastores.md)
+TestTableInfo/2__params	asserts the column order and defaults of the _params table of the old fixture file; the converted fixture has the current ones (the shape is asserted by pgtests TestLibSQLTableInfo)
+TestSQLRun/invalid_query	asserts the error text of the SQLite driver ("SQL logic error"); sqld has its own ("SQL string could not be parsed")
+TestSQLRun/multiple_write_queries_\(transaction_rollback\)	same as invalid_query; the rollback is asserted by TestSQLRunScriptFailsAsAWhole
+TestSQLRun/single_write_query	asserts that a CREATE TABLE reports 1 affected row, a quirk of the SQLite driver; sqld reports 0
+TestDefaultRateLimitMiddleware	runs inside a testing/synctest bubble, and Go aborts the process when a pooled HTTP connection opened outside of it (every libSQL statement is an HTTP request) is used inside; the limits live in memory and auxiliary.db, not in the data database
+TestMigrateDBFixture	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBVerificationCatchesDamage	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBDryRun	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBRefusesNonEmptyTarget	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBRefusesLiveSource	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBResume	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBRefusesOldSource	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBForkFeatures	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBSkipViews	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestMigrateDBCommand	migrates a SQLite file into PostgreSQL (needs CLAVIGER_TEST_PG_URL); `migrate-db` has no libSQL target
+TestRecordUpsertSMSGrantedPhoneChangeSurvivesARetriedTransaction	needs a serialization failure of a server engine that retries a transaction body; libSQL has one writer and never replays one

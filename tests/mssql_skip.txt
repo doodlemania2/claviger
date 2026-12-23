@@ -1,0 +1,1 @@
+# Regular suite tests that cannot run on SQL Server: name, a tab, the reason (see scripts/test_postgres_suites.sh).

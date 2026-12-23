@@ -15,19 +15,16 @@ package tests
 // host name in the URL.
 
 import (
-	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
-	"github.com/doodlemania2/claviger/tools/dialect"
-	"github.com/doodlemania2/claviger/tools/libsqlhttp"
 	"github.com/doodlemania2/claviger/tools/security"
 )
 
@@ -72,20 +69,24 @@ var (
 
 // libsqlNamespaceConnect opens the namespace of the test server.
 func libsqlNamespaceConnect(serverURL, namespace string) core.DBConnectFunc {
-	return func(_ string) (*dbx.DB, error) {
-		connector, err := libsqlhttp.NewConnector("http://"+namespace+".libsql.test", libsqlhttp.WithProxy(serverURL))
-		if err != nil {
-			return nil, err
-		}
+	return core.LibSQLDBConnect(libsqlNamespaceURL(serverURL, namespace))
+}
 
-		sqlDB := sql.OpenDB(connector)
-		if err := sqlDB.Ping(); err != nil {
-			_ = sqlDB.Close()
-			return nil, err
-		}
+func libsqlNamespaceURL(serverURL, namespace string) string {
+	return "http://" + namespace + ".libsql.test?proxy=" + url.QueryEscape(serverURL)
+}
 
-		return dbx.NewFromDB(sqlDB, dialect.LibSQLName), nil
+// libsqlAppURL is [TestApp.PostgresURL] for an app on libSQL.
+func libsqlAppURL(dataDir string) string {
+	testLSDBs.mu.Lock()
+	name := testLSDBs.byDir[dataDir]
+	testLSDBs.mu.Unlock()
+
+	if name == "" {
+		return ""
 	}
+
+	return libsqlNamespaceURL(testLS.url, name)
 }
 
 func libsqlAdmin(method, adminURL, path string) error {
