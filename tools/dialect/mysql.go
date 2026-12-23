@@ -18,7 +18,8 @@ package dialect
 //   - MySQL has no partial indexes, no COLLATE NOCASE and cannot index a TEXT
 //     column whole. BuildIndexOn (the index builder that looks at the column
 //     types) uses a prefix key for a plain index, and for a unique index on
-//     text a unique expression index over SHA2(column, 256). A partial unique
+//     text a unique expression index over SHA2(column, 256), led by a prefix key
+//     of the first column so that lookups can use it. A partial unique
 //     index (WHERE cond) becomes an expression that is NULL when cond is false
 //     (NULLs do not collide), so "unique where email != ''" keeps its meaning.
 //     A partial plain index is created without its WHERE.
@@ -406,143 +407,6 @@ func (mysqlDialect) StrFTime(format string, timeValue string, timeValueIsNumber 
 // ---------------------------------------------------------------------
 // DDL
 // ---------------------------------------------------------------------
-
-// BuildIndex renders the portable index without knowing the column types: a
-// plain CREATE INDEX with backtick quoted identifiers (COLLATE NOCASE becomes
-// a LOWER() expression key). See [mysqlDialect.BuildIndexOn] for the version
-// that the app uses.
-func (d mysqlDialect) BuildIndex(idx dbutils.Index) string {
-	sql, _ := d.BuildIndexOn(nil, idx)
-	return sql
-}
-
-// IndexBuilder is implemented by dialects whose CREATE INDEX depends on the
-// types of the indexed columns (they are read from the database).
-type IndexBuilder interface {
-	BuildIndexOn(db dbx.Builder, idx dbutils.Index) (string, error)
-}
-
-// BuildIndexFor renders idx for d, asking the database for the column types
-// when the dialect needs them.
-func BuildIndexFor(d Dialect, db dbx.Builder, idx dbutils.Index) (string, error) {
-	if b, ok := d.(IndexBuilder); ok {
-		return b.BuildIndexOn(db, idx)
-	}
-	return d.BuildIndex(idx), nil
-}
-
-const mysqlMaxPrefix = 191
-
-var mysqlIdentRe = regexp.MustCompile("^`?([A-Za-z0-9_$]+)`?$")
-
-// BuildIndexOn is the MySQL CREATE INDEX of a portable index, see the file
-// comment. db may be nil, then every column is taken for a non text one.
-func (d mysqlDialect) BuildIndexOn(db dbx.Builder, idx dbutils.Index) (string, error) {
-	if !idx.IsValid() {
-		return "", nil
-	}
-
-	types := map[string]string{}
-	if db != nil {
-		rows := []struct {
-			Name string `db:"name"`
-			Type string `db:"type"`
-		}{}
-		_ = db.NewQuery(`SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS
-			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {:table}`).
-			Bind(dbx.Params{"table": idx.TableName}).All(&rows)
-		for _, r := range rows {
-			types[strings.ToLower(r.Name)] = strings.ToLower(r.Type)
-		}
-	}
-
-	isText := func(col string) bool {
-		switch types[strings.ToLower(col)] {
-		case "text", "tinytext", "mediumtext", "longtext", "json", "blob", "longblob":
-			return true
-		}
-		return false
-	}
-
-	where := strings.TrimSpace(idx.Where)
-
-	// a JSON column is compared with a string as a JSON value in MySQL (an
-	// array is never equal to '[]'): compare its text, like SQLite does
-	for col, typ := range types {
-		if typ == "json" && where != "" {
-			where = regexp.MustCompile("(?i)`?\\b"+regexp.QuoteMeta(col)+"\\b`?").ReplaceAllString(where, "CAST(`"+col+"` AS CHAR)")
-		}
-	}
-
-	var keys []string
-	for _, col := range idx.Columns {
-		name := strings.TrimSpace(col.Name)
-		if name == "" {
-			continue
-		}
-
-		var plain string // the bare column when it is one
-		if m := mysqlIdentRe.FindStringSubmatch(name); m != nil {
-			plain = m[1]
-		}
-
-		expr := name
-		if plain != "" {
-			expr = d.QuoteIdent(plain)
-		}
-
-		if strings.EqualFold(strings.TrimSpace(col.Collate), "NOCASE") {
-			expr = "LOWER(" + expr + ")"
-			plain = ""
-		}
-
-		var key string
-		switch {
-		case idx.Unique && where != "":
-			// partial unique index: NULL (never equal) when the condition is false
-			value := expr
-			if plain == "" || isText(plain) {
-				value = "SHA2(" + expr + ", 256)"
-			}
-			key = "((CASE WHEN " + where + " THEN " + value + " END))"
-		case idx.Unique && (isText(plain) || plain == ""):
-			key = "((SHA2(" + expr + ", 256)))"
-		case plain != "" && isText(plain):
-			key = expr + "(" + strconv.Itoa(mysqlMaxPrefix) + ")"
-		case plain == "":
-			// a functional key part cannot be a TEXT: cast it (a prefix key, like the plain columns)
-			key = "((CAST(" + expr + " AS CHAR(" + strconv.Itoa(mysqlMaxPrefix) + "))))"
-		default:
-			key = expr
-		}
-
-		if col.Sort != "" && !strings.HasPrefix(key, "(") {
-			key += " " + strings.ToUpper(col.Sort)
-		}
-
-		keys = append(keys, key)
-	}
-
-	var str strings.Builder
-	str.WriteString("CREATE ")
-	if idx.Unique {
-		str.WriteString("UNIQUE ")
-	}
-	str.WriteString("INDEX ")
-	str.WriteString(d.QuoteIdent(idx.IndexName))
-	str.WriteString(" ON ")
-	str.WriteString(d.QuoteIdent(idx.TableName))
-	str.WriteString(" (" + strings.Join(keys, ", ") + ")")
-
-	// the portable definition travels in the index comment, so that
-	// TableIndexes can return exactly what the collection stored (the keys
-	// above are rewritten and cannot be turned back)
-	if portable := idx.Build(); portable != "" && len(portable) <= 1000 {
-		str.WriteString(" COMMENT '" + strings.ReplaceAll(portable, "'", "''") + "'")
-	}
-
-	return str.String(), nil
-}
 
 // MySQL does not cascade and leaves a view that lost its table dangling, like SQLite.
 func (mysqlDialect) DropSuffix() string { return "" }
