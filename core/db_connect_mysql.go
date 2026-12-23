@@ -52,10 +52,12 @@ func MySQLDBConnect(rawURL string) DBConnectFunc {
 			return nil, redactDBURL(err, rawURL)
 		}
 
-		sqlDB, err := sql.Open("mysql", dsn)
+		connector, err := (&mysql.MySQLDriver{}).OpenConnector(dsn)
 		if err != nil {
 			return nil, redactDBURL(err, rawURL)
 		}
+
+		sqlDB := sql.OpenDB(telemetryConnector(connector, "mysql"))
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

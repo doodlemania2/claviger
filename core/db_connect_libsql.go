@@ -135,7 +135,7 @@ func LibSQLDBConnect(rawURL string) DBConnectFunc {
 			return nil, redactLibSQLErr(err, rawURL, p.token)
 		}
 
-		sqlDB := sql.OpenDB(connector)
+		sqlDB := sql.OpenDB(telemetryConnector(connector, dialect.LibSQLName))
 
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

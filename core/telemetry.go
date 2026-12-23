@@ -10,6 +10,7 @@ package core
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math"
 	"os"
@@ -139,4 +140,14 @@ func openTelemetryPostgres(url string) (*dbx.DB, error) {
 		return nil, nil
 	}
 	return t.OpenDB("pgx", url, "postgres")
+}
+
+// telemetryConnector is [openTelemetryDB] for the data databases that are
+// opened with a connector (fork, #106): inner itself when telemetry is not active.
+func telemetryConnector(inner driver.Connector, system string) driver.Connector {
+	t := telemetry.Active()
+	if t == nil {
+		return inner
+	}
+	return t.WrapConnector(inner, system, system)
 }
