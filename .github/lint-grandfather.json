@@ -19,12 +19,6 @@
       "value": 17
     },
     {
-      "file": "apis/apikey_provision.go",
-      "func": "enforceKeyProvisioning",
-      "kind": "cyclo",
-      "value": 14
-    },
-    {
       "file": "apis/apikeys.go",
       "func": "apiKeyCreate",
       "kind": "cyclo",
