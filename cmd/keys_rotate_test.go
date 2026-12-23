@@ -131,6 +131,14 @@ func TestKeysCommandsRefuseDuringAHandover(t *testing.T) {
 	if _, err := runKeys(t, app, "rotate", "--offline-ok"); err != nil {
 		t.Fatal(err)
 	}
+
+	// the file stays behind, empty, once the handover is over (#64)
+	if err := os.WriteFile(filepath.Join(app.DataDir(), ".pb_handover"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runKeys(t, app, "rotate"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
 }
 
 func TestKeysCommandsEndToEnd(t *testing.T) {
