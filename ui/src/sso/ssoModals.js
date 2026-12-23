@@ -68,6 +68,7 @@ function connectionModal(org, info, conn, onsave) {
         samlGroupsAttr: cfg.groupsAttribute || "",
         samlSignRequests: cfg.signRequests === true,
         samlEncrypted: cfg.encryptedAssertions === true,
+        samlRequireEncrypted: cfg.requireEncryptedAssertions === true,
     });
 
     const currentPreset = () => (info.presets || []).find((p) => p.id == data.preset);
@@ -109,6 +110,7 @@ function connectionModal(org, info, conn, onsave) {
                     groupsAttribute: data.samlGroupsAttr.trim(),
                     signRequests: data.samlSignRequests,
                     encryptedAssertions: data.samlEncrypted,
+                    requireEncryptedAssertions: data.samlEncrypted && data.samlRequireEncrypted,
                 };
             } else {
                 body.issuer = data.issuer.trim();
@@ -235,7 +237,9 @@ function connectionModal(org, info, conn, onsave) {
         toggle("samlSignRequests", "Sign the requests", "samlSignRequests",
             "The certificate to give to the identity provider is in the metadata and under Certificates."),
         toggle("samlEncrypted", "Accept encrypted assertions", "samlEncrypted",
-            "Turn this on first, then encryption at the identity provider. AES-GCM, or AES-CBC when the identity provider also signs the response."),
+            "Turn this on first, then encryption at the identity provider. AES-GCM, or AES-CBC when the identity provider also signs the response. Plain signed assertions are still accepted."),
+        toggle("samlRequireEncrypted", "Refuse assertions that are not encrypted", "samlRequireEncrypted",
+            "Only with the option above. Turn it on when the identity provider encrypts; until then nobody could sign in."),
     ];
 
     return t.div(

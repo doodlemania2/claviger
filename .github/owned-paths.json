@@ -314,6 +314,8 @@
     "migrations/1780090500_add_webauthn_rpid.go",
     "migrations/1780090600_add_sso_saml_keys.go",
     "migrations/1780090610_add_sso_domain_recheck.go",
+    "migrations/1780090620_add_org_member_sso_state.go",
+    "migrations/1780090630_add_org_member_sso_lapsed.go",
     "pre_restart_signal.go",
     "pre_restart_signal_other.go",
     "tools/search/dialect.go",

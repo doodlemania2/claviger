@@ -75,7 +75,7 @@ The client secret is stored encrypted (AES-256-GCM, the key of the encrypted set
 4. **Account.** See [Accounts](#accounts-and-linking). A one-time code (2 minutes, hash stored) bound to the same browser is handed back to the page.
 5. **Exchange.** The page POSTs the code; the response is the ordinary Claviger auth response, so sessions, bans, login alerts and the collection's MFA rules apply exactly as for an OAuth2 sign-in (`authMethod` is `oauth2`).
 
-Failures send the browser back with an `sso_error` code (`email_unverified`, `no_account`, `domain_not_verified`, `invalid_token`, `other_browser`, `expired`, ...) and write an `sso_login_failed` audit entry; the hosted page shows a translated message for the ones a person can act on.
+Failures send the browser back with an `sso_error` code (`email_unverified`, `linked_elsewhere`, `no_account`, `domain_not_verified`, `invalid_token`, `other_browser`, `expired`, ...) and write an `sso_login_failed` audit entry; the hosted page shows a translated message for the ones a person can act on.
 
 ## Accounts and linking
 
@@ -83,7 +83,7 @@ The accounts live in the organization user collection (`CLAVIGER_ORGS_USER_COLLE
 
 1. **The email must be at a verified domain of this connection.** Otherwise the provider could assert any address, including that of an administrator of another organization (`domain_not_verified`).
 2. **An account already linked to this connection and subject** is the person. The email is not consulted, so a changed address does not lock anyone out. The link is an ordinary `_externalAuths` row (provider `sso:<connection id>`, provider id = the subject), so it shows in the person's linked sign-ins and is covered by data export and erasure.
-3. **An existing account with that email** is linked only when the provider **vouches for the address**: `email_verified: true`, or Entra's `xms_edov`. Otherwise the sign-in is refused (`email_unverified`) and nothing is linked. An account whose own email was never verified (someone may have registered the address first) is taken over for its owner: marked verified, password replaced with a random one, tokens revoked.
+3. **An existing account with that email** is linked only when the provider **vouches for the address**: `email_verified: true`, or Entra's `xms_edov`. Otherwise the sign-in is refused (`email_unverified`) and nothing is linked. An account that is already linked to the single sign-on of **another organization** is refused as well (`linked_elsewhere`, see [below](#when-somebody-else-owns-the-domain-now)). An account whose own email was never verified (someone may have registered the address first) is taken over for its owner: marked verified, password replaced with a random one, tokens revoked.
 4. **Otherwise an account is created** (just-in-time) when `jit` is on (`no_account` when off). It gets a random password (the person can set one through a reset, unless `ssoRequired`), the provider's name when the collection has a `name` field, and `verified` as the provider reported it. A collection with other required fields makes creation fail (`provision_failed`): use a collection whose only required fields are the standard ones.
 5. **Membership and role.** The person becomes a member with `source: "sso"`. The role is the highest-ranked role that any of their groups maps to in `roleMapping`; with no match, `defaultRole`; with none, `member`. Single sign-on **never assigns `owner`** (validated at save and again at sign-in). An `sso` member follows the mapping at every sign-in (a demotion is an `sso_role_sync` audit entry); a member added by hand, invitation or SCIM keeps their role. A suspended member stays suspended. The usual guards apply (the last owner cannot be demoted).
 
@@ -96,12 +96,14 @@ Mapping matches group values exactly (case-sensitive).
 | The provider says | Recognized by | An existing `sso` member | A new member |
 |---|---|---|---|
 | no groups | the claim or attribute is absent or empty | follows the mapping: falls back to `defaultRole` | `defaultRole` |
-| too many groups (Entra ID **overage**: over 200 in a token, over 150 in SAML) | OpenID Connect `_claim_names` for the groups claim, or `hasgroups`; SAML: the attribute `http://schemas.microsoft.com/claims/groups.link` | **keeps the role they have** | `defaultRole` |
-| Google over OpenID Connect, which has no groups | the issuer, with a `groupsClaim` other than `hd` | **keeps the role they have** | `defaultRole` |
+| too many groups (Entra ID **overage**: over 200 in a token, over 150 in SAML) | OpenID Connect `_claim_names` for the groups claim, or `hasgroups`; SAML: the attribute `http://schemas.microsoft.com/claims/groups.link` | **keeps the role they have, for 3 days** | the lowest of `defaultRole` and the mapped roles |
+| Google over OpenID Connect, which has no groups | the issuer, with a `groupsClaim` other than `hd` | **keeps the role they have** | the lowest of `defaultRole` and the mapped roles |
 
-In the last two cases every sign-in writes an `sso_groups_withheld` audit entry, the log gets a warning, and the connection carries a notice (`groups_overage` for 30 days after the last such sign-in, or `groups_unsupported`) in the API and the admin UI. Nothing changes for a connection without a `roleMapping`.
+**Three days.** A person can often put themselves over the provider's limit, with groups that anyone may create or join. So a role above `defaultRole` lasts at most 3 days after the provider last listed that person's groups. After that it is dropped to `defaultRole`, at the next sign-in or by the daily job (04:41 server time) when there is none, with an `sso_role_sync` audit entry (`meta.reason: "groups_withheld"`). Somebody who signs in less often than that is demoted at their first sign-in without groups. When the groups are listed again, the mapping applies again. For a membership from before this rule the 3 days start at its first sign-in without groups. Owners are never touched, so an organization cannot lose its last one this way.
 
-The other side of keeping the role: while a person is over the limit, taking them out of an administrators group at the provider does **not** demote them here. Change the role in Claviger too, or fix the cause at the provider: in Entra ID emit only the "groups assigned to the application", or map on **app roles** (`groupsClaim: "roles"`), which have no overage. For Google groups use the SAML connection type. Claviger does not look the groups up through Microsoft Graph: that needs an application permission to read the directory, granted by a tenant administrator.
+In the last two rows every sign-in writes an `sso_groups_withheld` audit entry and the log gets a warning. The connection carries a notice in the API and the admin UI: `groups_overage` names the people (up to 5) with their role and the day their groups were last listed, and goes away when they are listed again; `groups_unsupported` is about the connection. Nothing changes for a connection without a `roleMapping`. The limit does not apply to Google: nobody can switch themselves into that state, and a higher role there was given by hand.
+
+To fix the cause at the provider: in Entra ID emit only the "groups assigned to the application", or map on **app roles** (`groupsClaim: "roles"`), which have no overage. For Google groups use the SAML connection type. Claviger does not look the groups up through Microsoft Graph: that needs an application permission to read the directory, granted by a tenant administrator.
 
 ## When the DNS record disappears
 
@@ -109,11 +111,22 @@ Every verified claim is looked up again once a day (04:41 server time), at both 
 
 - **The record is there**: nothing happens.
 - **No usable answer** (a timeout, SERVFAIL): nothing changes. Only an answer that does not contain the record counts as missing.
-- **The record is missing**: a grace period of **30 days** starts. Single sign-on keeps working. From the second check in a row on, the organization's owners and admins get an email (the superusers when there is no owner or admin with an address): at once, every 7 days, and 2 days before the end. The claim shows `missing` (`since`, `lapsesAt`, `warnings`) and the TXT value to publish again. `POST .../verify` checks at once.
+- **The record is missing**: a grace period of **30 days** starts. Single sign-on keeps working. From the second check in a row on, the organization's owners and admins get an email (and the superusers, when none of them has an address outside the domain): at once, every 7 days, and 2 days before the end. The claim shows `missing` (`since`, `lapsesAt`, `warnings`) and the TXT value to publish again. `POST .../verify` checks at once.
 - **The record comes back**: everything is reset.
-- **The grace period is over**: the claim **lapses**. It goes back to `pending` with `lapsedAt`, and the administrators are told. Until it is verified again nobody at the domain is sent to the connection or can sign in through it, `ssoRequired` stops applying to the domain, and another organization can verify it. Accounts, memberships and links stay; people sign in with a passkey or set a password with a reset.
+- **The grace period is over**: the claim **lapses**. It goes back to `pending` with `lapsedAt`, and the administrators are told. Until it is verified again nobody at the domain is sent to the connection or can sign in through it, `ssoRequired` stops applying to the domain, and another organization can verify it. Memberships are suspended as described below. Accounts and links stay; people sign in with a passkey or set a password with a reset.
 
 A claim lapses only after at least 5 missing checks and at least 2 warnings that were really sent: a server that cannot send mail never lapses a claim (it logs a warning). `CLAVIGER_SSO_DOMAIN_GRACE_DAYS` sets the grace period (at least 7); `0` turns lapsing off and keeps the warnings. This also applies to claims verified before the check existed: if their record was removed, the grace period starts at the first check after the upgrade.
+
+The daily job asks for 8 claims at a time, 10 seconds each at most, and the organizations take turns, so a DNS server that does not answer holds up only its own organization. After 30 minutes no new claim is started; the rest comes first the next day.
+
+### When somebody else owns the domain now
+
+A record can be gone because the domain is. Its next owner receives its mail and can verify it for an organization of their own. What Claviger does:
+
+- **Memberships.** The lapse suspends the active memberships with `source: "sso"` whose account has an address at the domain. The last active owner is not suspended (`meta.lastOwnerKept` in the `sso_domain_lapsed` audit entry). When the organization verifies the domain again, exactly those memberships become active again; one whose status somebody changed in between stays as it is.
+- **Single sign-on of another organization.** An existing account that is linked to a connection of one organization is not linked by its address to a connection of another one (`linked_elsewhere`), also when the first claim was released instead of lapsing. For a deleted connection the audit entry of the link says whose it was; when that is gone too, the link is refused. If a domain really moves between two organizations of one server, a superuser removes the old entries from `_externalAuths`.
+
+What Claviger **cannot** do is tell the next owner of a mailbox from the person who had it. A password reset, a passkey reset, an email code, and an OAuth2 provider that confirms the address all prove control of the address, and they still open the **account** after a lapse (while the claim is verified, `ssoRequired` refuses password and email code sign-in). The suspended memberships limit what is behind it. What is left open: memberships given by hand, by invitation or by SCIM, a last owner at the domain, and data that belongs to the account itself. A second factor helps only when it does not go through the same mailbox (TOTP or a passkey, not an email code). So when a domain is given up on purpose, change or remove the accounts with an address there first, and keep one owner with an address elsewhere.
 
 ## SSO required
 
@@ -174,6 +187,7 @@ A response is accepted only when all of this holds, otherwise the sign-in fails 
 | `emailAttribute`, `nameAttribute`, `groupsAttribute` | attribute names (the `groupsClaim` column is the fallback for the groups attribute) |
 | `signRequests` | `true` signs the AuthnRequests (see [Signed requests](#signed-requests-and-certificates)) |
 | `encryptedAssertions` | `true` accepts encrypted assertions (see [Encrypted assertions](#encrypted-assertions)) |
+| `requireEncryptedAssertions` | `true` also refuses assertions that are not encrypted; needs `encryptedAssertions` |
 | `emailAuthoritative` | `true` when the identity provider is **authoritative for the connection's verified domains** (see below) |
 
 The metadata URL is fetched with the same client as OIDC discovery: it refuses private, loopback and link-local addresses (see [Provider URLs and the network](#provider-urls-and-the-network)), needs `https`, and is cached for ten minutes; pasting the XML needs no network at all. Metadata is not itself signature-checked: fetch it over https from the provider, or paste it, and watch for a certificate rotation (the sign-in fails with "untrusted signing certificate" until the metadata is refreshed; a URL refreshes within ten minutes, pasted XML must be replaced).
@@ -182,19 +196,20 @@ The metadata URL is fetched with the same client as OIDC discovery: it refuses p
 
 `signRequests: true` signs every AuthnRequest with RSA-SHA256 (the HTTP-Redirect query signature, over `SAMLRequest`, `RelayState` and `SigAlg`). Turn it on when the identity provider asks for it; the connection test returns the notice `provider_wants_signed_requests` when its metadata does. If the key cannot be read, the sign-in fails; it never falls back to an unsigned request.
 
-The first time `signRequests` or `encryptedAssertions` is turned on, the connection gets its own keys: one RSA 3072 pair for signing and a separate one for encryption, with self-signed certificates that are valid for 10 years. They are stored like the client secret (sealed with the settings encryption key when one is configured) and no route returns a private key. The certificates are in the SP metadata and at `GET .../saml/keys` (PEM, SHA-256 fingerprint, expiry). To register the certificate before signing starts, call `create` first.
+The first time `signRequests` or `encryptedAssertions` is turned on, the connection gets its own keys: one RSA 3072 pair for signing and a separate one for encryption, with self-signed certificates that are valid for 10 years. They are encrypted with the settings encryption key, and no route returns a private key. Without that key (`PB_ENCRYPTION_KEY` in the container) neither option can be turned on and no key can be made. A connection that has unencrypted keys from an earlier build keeps working and carries the notice `saml_keys_unsealed`; the daily job encrypts them once the server has a key, and they should be rotated then. If the encryption key is lost or changed, signed requests and encrypted assertions fail (`saml_keys_locked`). The certificates are in the SP metadata and at `GET .../saml/keys` (PEM, SHA-256 fingerprint, expiry). To register the certificate before signing starts, call `create` first.
 
 **Rotation** has three steps, `POST .../saml/keys` with an `action`:
 
 1. `rotate`: a new key is made. The metadata publishes **both** certificates; requests are still signed with the old key. Give the identity provider the new certificate (or let it refresh the metadata).
-2. `activate`: requests are signed with the new key, and only the new certificates are published. The old key still decrypts.
-3. `retire`: the old key is deleted. Do this once the identity provider encrypts to the new certificate.
+2. `activate`: requests are signed with the new key. The old signing certificate stays published after the new one, and the old key still decrypts.
+   If sign-in stops working, `reactivate` goes back: requests are signed with the old key again, and the new one waits for another `activate`. With `ssoRequired` on, try a sign-in in a private window before you close your own session.
+3. `retire`: the old key is deleted, and there is no way back. Do this once people sign in with the new certificate and the identity provider encrypts to it.
 
 An identity provider that holds only one certificate needs the new one at the same moment as `activate`. Each step is audited (`sso_saml_keys`).
 
 ### Encrypted assertions
 
-`encryptedAssertions: true` publishes an encryption certificate in the metadata and accepts encrypted assertions; plain signed ones still work. Turn it on here first, then at the identity provider. While it is off an encrypted assertion is refused.
+`encryptedAssertions: true` publishes an encryption certificate in the metadata and accepts encrypted assertions; plain signed ones still work. Turn it on here first, then at the identity provider. While it is off an encrypted assertion is refused. When the provider encrypts, set `requireEncryptedAssertions: true` as well: a plain assertion is then refused, even a signed one.
 
 - Encryption does not replace the signature. The certificate is public, so anyone can encrypt: the assertion must be signed inside the encryption, or the response around it must be signed.
 - Content encryption: **AES-GCM** (128, 192, 256). **AES-CBC** is accepted only when the **response** is signed, and that signature is checked before anything is decrypted; otherwise the server could be used as a padding oracle. 3DES is refused.

@@ -4,10 +4,10 @@
 const STATE_HELP = {
     active: "in use",
     next: "published, not in use yet",
-    previous: "still decrypts, no longer published",
+    previous: "still decrypts, and you can go back to it",
 };
 
-// what can be done next: rotate, then activate, then retire
+// what can be done next: rotate, then activate, then retire (or go back)
 function nextStep(keys) {
     if (!keys.length) {
         return { action: "create", label: "Create keys", hint: "Makes the signing and the encryption key of this connection." };
@@ -23,7 +23,7 @@ function nextStep(keys) {
         return {
             action: "retire",
             label: "Delete the old key",
-            hint: "Do this after the identity provider encrypts to the new certificate. Assertions encrypted to the old one are then refused.",
+            hint: "Do this when people can sign in with the new certificate and the identity provider encrypts to it. There is no way back after it.",
         };
     }
     return {
@@ -103,6 +103,18 @@ export function openSsoKeysModal(org, conn) {
         t.footer(
             { className: "modal-footer" },
             t.button({ type: "button", className: "btn transparent", onclick: () => app.modals.close() }, t.span({ className: "txt" }, "Close")),
+            () => data.keys?.some((k) => k.state == "previous")
+                ? t.button(
+                    {
+                        type: "button",
+                        id: "sso_keys_back",
+                        className: "btn secondary",
+                        disabled: () => data.isSaving,
+                        onclick: () => run("reactivate"),
+                    },
+                    t.span({ className: "txt" }, "Go back to the old key"),
+                )
+                : null,
             () => data.keys
                 ? t.button(
                     {

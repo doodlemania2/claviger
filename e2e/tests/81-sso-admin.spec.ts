@@ -87,6 +87,8 @@ test("SSO admin: request signing makes a key, and the rotation goes step by step
     const row = admin.locator("tr[data-sso-connection]");
     await row.getByRole("button", { name: "Edit" }).click();
     await admin.getByLabel("Sign the requests").check({ force: true });
+    await admin.getByLabel("Accept encrypted assertions").check({ force: true });
+    await admin.getByLabel("Refuse assertions that are not encrypted").check({ force: true });
     await admin.getByRole("button", { name: "Save", exact: true }).click();
     await expect(admin.locator(".sso-modal")).toHaveCount(0);
 
@@ -99,6 +101,9 @@ test("SSO admin: request signing makes a key, and the rotation goes step by step
     await expect(keys).toHaveCount(2);
     await admin.getByRole("button", { name: "Use the new key" }).click();
     await expect(admin.locator("[data-sso-key=previous]")).toHaveCount(1);
+    await admin.getByRole("button", { name: "Go back to the old key" }).click();
+    await expect(admin.locator("[data-sso-key=next]")).toHaveCount(1);
+    await admin.getByRole("button", { name: "Use the new key" }).click();
     await admin.getByRole("button", { name: "Delete the old key" }).click();
     await expect(keys).toHaveCount(1);
     await admin.getByRole("button", { name: "Close", exact: true }).click();
