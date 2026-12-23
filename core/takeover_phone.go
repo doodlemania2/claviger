@@ -66,6 +66,10 @@ const (
 	PhoneResetUnconfirmed PhoneReset = "unconfirmed" // the number stays, without its proof
 )
 
+// ErrPhoneNotResettable is a setting to repair, not something the person did.
+var ErrPhoneNotResettable = errors.New("the phone number cannot be removed from the account, because the collection requires one, " +
+	"and its smsOtp settings have no verifiedField to mark it unconfirmed")
+
 // ResetSMSPhone takes the text-message sign-in away from an account whose
 // mailbox somebody else may have had (Claviger #92, sso/domain_return.go). The
 // number goes or, where the collection cannot hold an account without one, stays
@@ -90,7 +94,7 @@ func ResetSMSPhone(app App, record *Record) (PhoneReset, error) {
 		ClearSquatterPhone(app, record)
 	} else {
 		if c.VerifiedField == "" { // stored before it was required: a code always signs in
-			return PhoneResetNone, errors.New("the phone number cannot be removed, and smsOtp has no verifiedField to mark it unconfirmed")
+			return PhoneResetNone, ErrPhoneNotResettable
 		}
 
 		record.Set(c.VerifiedField, false)

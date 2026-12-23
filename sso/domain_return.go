@@ -2,6 +2,7 @@ package sso
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -75,10 +76,12 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 		return err
 	}
 
-	if err := tx.WithContext(ctx).Save(user); err != nil {
+	dropped, err := saveKeepingLink(tx, ctx, c, user, id.Subject)
+	if err != nil {
 		return err
 	}
 
+	removed.Links += dropped
 	status := core.OrgStatusActive
 
 	if _, err := core.UpdateOrgMember(tx, ctx, &core.OrgActor{System: true}, org, m, core.OrgMemberPatch{Status: &status, LapseSettled: true}); err != nil {
@@ -103,12 +106,65 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 // verified when the provider vouches for it.
 func resetPhone(tx core.App, ctx context.Context, user *core.Record, id *Identity) (core.PhoneReset, error) {
 	out, err := core.ResetSMSPhone(tx.WithContext(ctx), user)
+	if errors.Is(err, core.ErrPhoneNotResettable) {
+		return out, newErr(http.StatusConflict, "phone_not_resettable", err.Error()).asFault(true)
+	}
 
 	if out == core.PhoneResetUnconfirmed && id.EmailVerified && strings.EqualFold(strings.TrimSpace(id.Email), user.Email()) {
 		user.SetVerified(true)
 	}
 
 	return out, err
+}
+
+// saveKeepingLink saves the account of a person who comes back. When that marks
+// the address verified, a hook deletes every linked sign-in of the account
+// (core/external_auth_model.go). The one of this connection was used just now
+// and is put back, with its age and origin; the number of the others is
+// returned, for the audit entry and the mail.
+func saveKeepingLink(tx core.App, ctx context.Context, c *Connection, user *core.Record, subject string) (int, error) {
+	var links []*core.ExternalAuth
+
+	if user.Verified() && !user.Original().Verified() {
+		var err error
+		if links, err = tx.FindAllExternalAuthsByRecord(user); err != nil {
+			return 0, err
+		}
+	}
+
+	if err := tx.WithContext(ctx).Save(user); err != nil {
+		return 0, err
+	}
+
+	dropped := 0
+
+	for _, old := range links {
+		if old.Provider() != ExternalAuthProvider(c.Id) || old.ProviderId() != subject {
+			dropped++
+			continue
+		}
+
+		if err := putLinkBack(tx, ctx, old); err != nil {
+			return 0, err
+		}
+	}
+
+	return dropped, nil
+}
+
+// putLinkBack stores a deleted link again, without hooks like linkExternalAuth.
+func putLinkBack(tx core.App, ctx context.Context, old *core.ExternalAuth) error {
+	raw := tx.UnsafeWithoutHooks()
+
+	ea := core.NewExternalAuth(raw)
+	ea.Id = core.GenerateDefaultRandomId()
+	ea.SetCollectionRef(old.CollectionRef())
+	ea.SetRecordRef(old.RecordRef())
+	ea.SetProvider(old.Provider())
+	ea.SetProviderId(old.ProviderId())
+	core.SetExternalAuthOrigin(ea, old, false)
+
+	return raw.WithContext(ctx).SaveNoValidate(ea)
 }
 
 // provisionAndTell is ProvisionLogin, and the mail to a person who came back.
