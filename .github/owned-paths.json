@@ -170,6 +170,7 @@
     "core/email_template_defaults.go",
     "core/erasure.go",
     "core/erasure_audit.go",
+    "core/erasure_gone.go",
     "core/erasure_hosted.go",
     "core/erasure_log.go",
     "core/erasure_pending.go",
