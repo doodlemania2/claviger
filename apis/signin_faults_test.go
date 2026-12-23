@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
 	"github.com/doodlemania2/claviger/tools/auth"
@@ -158,109 +157,64 @@ func TestSignInMeasuresOAuth2ProviderFaults(t *testing.T) {
 	down := &url.Error{Op: "Post", URL: "https://provider.test", Err: errors.New("connection refused")}
 
 	run("a stale or replayed code", "", &oauth2.RetrieveError{ErrorCode: "invalid_grant"}, nil, "")
-	described := func(description string) error {
-		return &oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorDescription: description}
+	answer := func(status int, code string) error {
+		return &oauth2.RetrieveError{Response: &http.Response{StatusCode: status}, ErrorCode: code}
 	}
-	run("a code that expired", "", described("AADSTS70008: The provided authorization code has expired."), nil, "")
-	run("the text of RFC 6749 names every cause", "", described("The provided authorization grant is invalid, expired, revoked, "+
-		"does not match the redirection URI used in the authorization request, or was issued to another client."), nil, "")
-	run("GitHub's stale code", "", &oauth2.RetrieveError{ErrorCode: "bad_verification_code"}, nil, "")
+
+	// a made-up code costs an outsider nothing, and providers refuse it in many ways
+	for _, code := range []string{"invalid_grant", "bad_verification_code", "invalid_request", "redirect_uri_mismatch", "access_denied", ""} {
+		run("refused with "+code, "", answer(400, code), nil, "")
+	}
+	run("an answer that is not JSON", "", errors.New("oauth2: cannot parse json"), nil, "")
 	run("unreachable", "", down, nil, "portal/error:1")
-	run("our client secret expired", "", &oauth2.RetrieveError{ErrorCode: "invalid_client"}, nil, "portal/error:2")
-	run("no user info", "", nil, down, "portal/error:3")
-	run("our redirect address is not registered", "", described("Incorrect redirect_uri"), nil, "portal/error:4")
-	run("the same at Microsoft", "", described("AADSTS500112: The reply address 'https://a.test' does not match the reply address 'https://b.test'"),
-		nil, "portal/error:5")
-	run("the same at GitHub", "", &oauth2.RetrieveError{ErrorCode: "redirect_uri_mismatch"}, nil, "portal/error:6")
-	run("connecting a provider while signed in", ceremonyUserToken, down, nil, "portal/error:6")
-	run("working again", "", nil, nil, "portal/error:6 portal/ok:1")
+	run("the provider's own fault", "", answer(503, ""), nil, "portal/error:2")
+	run("our client secret expired", "", answer(401, "invalid_client"), nil, "portal/error:3")
+	run("our client is blocked", "", answer(400, "unauthorized_client"), nil, "portal/error:4")
+	run("no user info", "", nil, down, "portal/error:5")
+	run("the provider's account is not active", "", nil, errors.New("the user is not active"), "portal/error:5")
+	run("connecting a provider while signed in", ceremonyUserToken, down, nil, "portal/error:5")
+	run("working again", "", nil, nil, "portal/error:5 portal/ok:1")
+
+	// a code of megabytes makes a provider drop the connection
+	faultyTokenErr = down
+	env.do(http.MethodPost, totpURL("users", "auth-with-oauth2"),
+		map[string]any{"provider": "test_faulty", "code": strings.Repeat("x", 20000), "redirectURL": "https://example.com"}, "")
+	m.signIns("an oversized code", "portal/error:5 portal/ok:1")
 }
 
-func TestSignInMeasuresSameWindowAnswers(t *testing.T) {
+// Anyone can open the redirect address with any error in it, so what it says is
+// no proof of a fault.
+func TestSignInMeasuresIgnoreTheRedirectAddress(t *testing.T) {
 	m := installMeasures(t, "collection:users=portal")
 	env := newSameWindowEnv(t)
 
-	link := ""
-	run := func(step, answer, want string) {
-		t.Helper()
+	for _, answer := range []string{"error=server_error", "error=temporarily_unavailable", "error=access_denied", ""} {
 		c := newBrowser(t)
-		state := env.start(t, c, link)
-		q := url.Values{"state": {state}}
-		if answer != "" {
-			q.Set("error", answer)
-		}
+		state := env.start(t, c, "")
+		q, _ := url.ParseQuery(answer)
+		q.Set("state", state)
 		env.answer(t, c, q)
 		if s, _ := env.finish(t, c, state); s != 400 {
-			t.Fatalf("%s: finish %d", step, s)
+			t.Fatalf("%q: finish %d", answer, s)
 		}
-		env.finish(t, c, state) // a replay
-		m.signIns(step, want)
 	}
-
-	run("cancel", "access_denied", "")
-	run("cancel at Apple", "user_cancelled_authorize", "")
-	run("provider fault", "server_error", "portal/error:1")
-	run("provider busy", "temporarily_unavailable", "portal/error:2")
-	run("no code and no reason", "", "portal/error:3")
-
-	// the provider was done, but this browser's cookies are gone
 	c := newBrowser(t)
 	state := env.start(t, c, "")
 	env.answer(t, c, url.Values{"state": {state}, "code": {"123"}})
 	env.finish(t, newBrowser(t), state)
-	m.signIns("the binding cookie is lost", "portal/error:4")
+	m.signIns("same window", "")
 
-	link = ceremonyUserToken
-	run("connecting while signed in", "server_error", "portal/error:4")
-}
-
-func TestSignInMeasuresPopUpAnswers(t *testing.T) {
-	m := installMeasures(t, "collection:users=portal")
-	env := newCeremonyEnv(t)
-
-	run := func(step, answer string, signedIn bool, want string) {
-		t.Helper()
-		client := subscriptions.NewDefaultClient()
-		client.Subscribe("@oauth2")
-		go func() { // the page that waits on the realtime connection
-			for range client.Channel() {
-			}
-		}()
-		if signedIn {
-			users, _ := env.app.FindCollectionByNameOrId("users")
-			client.Set("auth", core.NewRecord(users))
-		}
-		env.app.SubscriptionsBroker().Register(client)
-		for range 2 { // the second one is a replay
-			env.do(http.MethodGet, "/api/oauth2-redirect?state="+client.Id()+"&error="+answer, nil, "")
-		}
-		client.Discard()
-		m.signIns(step, want)
-	}
-
-	run("cancel", "access_denied", false, "")
-	// the redirect names no collection
-	run("provider fault", "server_error", false, "other/error:1")
-	run("connecting while signed in", "server_error", true, "other/error:1")
-
-	for _, state := range []string{"", "junk", strings.Repeat("a", 40), "clvsw_" + strings.Repeat("a", 40)} {
-		env.do(http.MethodGet, "/api/oauth2-redirect?error=server_error&state="+state, nil, "")
-	}
-	m.signIns("a junk or unknown state", "other/error:1")
-
-	// several replicas: the one that holds the connection counts
+	pop := newCeremonyEnv(t)
 	client := subscriptions.NewDefaultClient()
 	client.Subscribe("@oauth2")
-	go func() {
+	go func() { // the page that waits on the realtime connection
 		for range client.Channel() {
 		}
 	}()
 	defer client.Discard()
-	env.app.SubscriptionsBroker().Register(client)
-	apis.HandleRemoteOAuth2ForTest(env.app, strings.Repeat("a", 40), "server_error")
-	m.signIns("forwarded, but nobody waits for it", "other/error:1")
-	apis.HandleRemoteOAuth2ForTest(env.app, client.Id(), "server_error")
-	m.signIns("forwarded to the replica with the connection", "other/error:2")
+	pop.app.SubscriptionsBroker().Register(client)
+	pop.do(http.MethodGet, "/api/oauth2-redirect?state="+client.Id()+"&error=server_error", nil, "")
+	m.signIns("pop-up", "")
 }
 
 func TestSignInMeasuresSSOFaults(t *testing.T) {
@@ -278,9 +232,17 @@ func TestSignInMeasuresSSOFaults(t *testing.T) {
 	b := env.browser()
 	_, state := start(b)
 	b.do(http.MethodGet, "/api/sso/callback?error=server_error&state="+state, "", nil)
-	m.signIns("the provider reports a fault", "portal/error:1")
-	b.do(http.MethodGet, "/api/sso/callback?error=server_error&state="+state, "", nil)
-	m.signIns("a replayed callback", "portal/error:1")
+	m.signIns("the address reports a fault", "")
+
+	// all an outsider needs for these is the public start address
+	for _, query := range []string{"code=made-up", "code=", "code=" + strings.Repeat("x", 9000)} {
+		b = env.browser()
+		_, state = start(b)
+		b.do(http.MethodGet, "/api/sso/callback?"+query+"&state="+state, "", nil)
+	}
+	_, state = start(env.browser())
+	env.browser().do(http.MethodGet, "/api/sso/callback?code=x&state="+state, "", nil)
+	m.signIns("made-up codes and another browser", "")
 
 	// the exchange of our own page
 	b = env.browser()
@@ -288,23 +250,23 @@ func TestSignInMeasuresSSOFaults(t *testing.T) {
 	body := `{"code":"` + env.callback(b, code, state).Query().Get("sso_code") + `"}`
 	restore := hideTable(t, env.app, core.CollectionNameSSOFlows)
 	env.must(b.do(http.MethodPost, "/api/sso/exchange", body, nil), 500)
-	m.signIns("exchange with the database down", "portal/error:2")
+	m.signIns("exchange with the database down", "portal/error:1")
 	env.browser().do(http.MethodGet, "/api/sso/callback?code=x&state=y", "", nil)
-	m.signIns("callback with the database down", "portal/error:3")
+	m.signIns("callback with the database down", "portal/error:2")
 	restore()
 	env.must(b.do(http.MethodPost, "/api/sso/exchange", body, nil), 200)
-	m.signIns("exchange", "portal/error:3 portal/ok:1")
+	m.signIns("exchange", "portal/error:2 portal/ok:1")
 	env.must(b.do(http.MethodPost, "/api/sso/exchange", body, nil), 400)
-	m.signIns("a replayed exchange", "portal/error:3 portal/ok:1")
+	m.signIns("a replayed exchange", "portal/error:2 portal/ok:1")
 
 	env.browser().do(http.MethodGet, "/api/sso/start?connection=missing&returnTo=%2Foidc%2Flogin", "", nil)
-	m.signIns("a connection that is off", "portal/error:3 portal/ok:1")
+	m.signIns("a connection that is off", "portal/error:2 portal/ok:1")
 
 	b = env.browser()
 	code, state = start(b)
 	env.idp.srv.Close()
 	env.callback(b, code, state)
-	m.signIns("the provider went down", "portal/error:4 portal/ok:1")
+	m.signIns("the provider went down", "portal/error:3 portal/ok:1")
 }
 
 func TestSignInMeasuresSSOProviderUnreachableAtStart(t *testing.T) {

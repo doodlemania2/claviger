@@ -153,7 +153,7 @@ func (m *module) errorPage(e *core.RequestEvent, status int, message string) err
 
 func (m *module) bindPages(se *core.ServeEvent) {
 	se.Router.GET(mountPath+"/login", m.loginPage)
-	se.Router.POST(mountPath+"/login/finish", countedFinish(m.loginFinish))
+	se.Router.POST(mountPath+"/login/finish", countedFinish(m.loginFinish, func(b finishBody) string { return b.AuthRequestID }))
 	se.Router.GET(mountPath+"/consent", m.consentPage)
 	se.Router.POST(mountPath+"/consent", m.consentDecision)
 

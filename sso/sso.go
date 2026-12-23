@@ -150,9 +150,21 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+
+	fault bool
 }
 
 func (e *Error) Error() string { return e.Message }
+
+// IsFault reports whether sign-in is broken, on this server or at the provider,
+// as opposed to a refusal or an answer that anybody could have made up.
+func (e *Error) IsFault() bool { return e.fault || e.Status == http.StatusInternalServerError }
+
+// asFault marks an error that needs a real answer of the provider, or none.
+func (e *Error) asFault(proven bool) *Error {
+	e.fault = proven
+	return e
+}
 
 func newErr(status int, code, msg string) *Error {
 	return &Error{Status: status, Code: code, Message: msg}

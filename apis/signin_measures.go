@@ -1,20 +1,20 @@
 package apis
 
 import (
-	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/sso"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/router"
-	"github.com/doodlemania2/claviger/tools/subscriptions"
 	"github.com/doodlemania2/claviger/tools/telemetry"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"golang.org/x/oauth2"
@@ -40,6 +40,7 @@ const (
 	requestEventKeySignIn   = "__clavigerSignIn"
 	requestEventKeyCodeSend = "__clavigerCodeSend"
 	signInClientResolverKey = "__clavigerSignInClientResolver"
+	lostSignInsKey          = "__clavigerLostSignIns"
 )
 
 type signInStage int
@@ -62,7 +63,7 @@ type signInMark struct {
 	collection *core.Collection // nil when the request does not tell
 	ref        string           // instead of the header
 	broken     bool             // a fault that the status of the answer does not show
-	signedIn   bool             // signInFinish: the page sent the token of a sign-in
+	signedIn   bool             // signInFinish: the request is authenticated
 }
 
 // outcome reports whether the answer ends a sign-in, and how. A refusal (4xx)
@@ -72,11 +73,52 @@ func (m *signInMark) outcome(status int) (counts, ok bool) {
 		return true, true
 	}
 
-	if m.stage == signInFinish && m.signedIn && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
-		return true, false // the person did sign in, and we lost them
-	}
+	return m.broken || status >= http.StatusInternalServerError || m.lost(status), false
+}
 
-	return m.broken || status >= http.StatusInternalServerError, false
+// lost reports whether the hosted page's last step refused a person who did
+// sign in, because it lost the cookie or the session.
+func (m *signInMark) lost(status int) bool {
+	return m.stage == signInFinish && m.signedIn && (status == http.StatusUnauthorized || status == http.StatusForbidden)
+}
+
+const (
+	maxLostSignIns = 10000
+	lostSignInTTL  = 15 * time.Minute // longer than an authorize or device request lives
+)
+
+// lostSignIns are the hosted requests whose refused finish was counted, so that
+// posting the same one again and again counts once.
+type lostSignIns struct {
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+// first reports whether ref is new. When too many are kept, none is.
+func (l *lostSignIns) first(ref string, now time.Time) bool {
+	ref = strings.ToLower(strings.TrimSpace(ref)) // some databases compare ids that way
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if _, ok := l.seen[ref]; ok {
+		return false
+	}
+	if len(l.seen) >= maxLostSignIns {
+		maps.DeleteFunc(l.seen, func(_ string, at time.Time) bool { return now.Sub(at) > lostSignInTTL })
+	}
+	if len(l.seen) >= maxLostSignIns {
+		return false
+	}
+	l.seen[ref] = now
+	return true
+}
+
+func firstLostSignIn(app core.App, ref string) bool {
+	l, _ := app.Store().GetOrSet(lostSignInsKey, func() any {
+		return &lostSignIns{seen: map[string]time.Time{}}
+	}).(*lostSignIns)
+	return l != nil && l.first(ref, time.Now())
 }
 
 // SetSignInClientResolver registers the function that turns the reference of a
@@ -104,7 +146,7 @@ func beginSignInPrompt(e *core.RequestEvent, collection *core.Collection) {
 
 // BeginSignInFinish marks the last step of a hosted sign-in page.
 func BeginSignInFinish(e *core.RequestEvent, ref string) {
-	markSignIn(e, &signInMark{stage: signInFinish, ref: ref, signedIn: e.Request.Header.Get("Authorization") != ""})
+	markSignIn(e, &signInMark{stage: signInFinish, ref: ref, signedIn: e.Auth != nil})
 }
 
 // DropSignIn takes the mark back: the request ends no sign-in that has yet to
@@ -134,8 +176,17 @@ func isSignInFault(err error) bool {
 	var apiErr *router.ApiError
 	var invalid validation.Errors
 	var invalidValue validation.Error
-	return err != nil && !errors.Is(err, sql.ErrNoRows) &&
+	return err != nil && !errors.Is(err, sql.ErrNoRows) && !badInput(err) &&
 		!errors.As(err, &apiErr) && !errors.As(err, &invalid) && !errors.As(err, &invalidValue)
+}
+
+// badInput reports whether the database refused a value of the request.
+func badInput(err error) bool {
+	var apiErr *router.ApiError
+	if errors.As(err, &apiErr) {
+		err, _ = apiErr.RawData().(error)
+	}
+	return dialect.IsBadInput(err)
 }
 
 // signInLookup passes on the account found for an identity and notes a lookup
@@ -165,7 +216,7 @@ func recordSignIn(t *telemetry.Telemetry, e *core.RequestEvent, status int, err 
 	_ = signInFault(e, err) // a plain error is answered with 400, but nobody decided to refuse
 
 	counts, ok := mark.outcome(status)
-	if !counts || (!ok && e.Request.Context().Err() != nil) { // the client gave up
+	if !counts || (!ok && !errorCounts(e, mark, status, err)) {
 		return
 	}
 
@@ -175,6 +226,15 @@ func recordSignIn(t *telemetry.Telemetry, e *core.RequestEvent, status int, err 
 	}
 
 	t.RecordSignIn(app, ok)
+}
+
+// errorCounts leaves out the failures that are the client's: it gave up, sent
+// nonsense, or repeats a finish that was counted.
+func errorCounts(e *core.RequestEvent, mark *signInMark, status int, err error) bool {
+	if e.Request.Context().Err() != nil || badInput(err) {
+		return false
+	}
+	return !mark.lost(status) || firstLostSignIn(e.App, mark.ref)
 }
 
 // signInApp is the app of the OAuth client the sign-in is for (hosted), or of
@@ -219,75 +279,33 @@ func beginOAuth2SignIn(e *core.RequestEvent, collection *core.Collection, signed
 	}
 }
 
-// oauth2ExchangeFault notes a failed exchange of a provider's code, unless the
-// code is the reason (used, expired or made up). It returns err.
-func oauth2ExchangeFault(e *core.RequestEvent, err error) error {
-	if !staleOAuth2Code(err) {
+// maxOAuth2Input is more than any provider's code and address need. Somebody who
+// sends more can make a healthy provider drop the connection.
+const maxOAuth2Input = 8192
+
+// oauth2Fault notes a failed call to a provider when the failure proves a fault.
+// It returns err.
+func oauth2Fault(e *core.RequestEvent, form *recordOAuth2LoginForm, err error) error {
+	if len(form.Code)+len(form.CodeVerifier)+len(form.RedirectURL) <= maxOAuth2Input && oauth2ProviderBroken(err) {
 		breakSignIn(e)
 	}
 	return err
 }
 
-// staleOAuth2Code reports whether the provider refused the code itself.
-// "invalid_grant" also stands for a redirect address that does not match, which
-// is our configuration: only the description can tell, and a description that
-// lists every possible cause (the text of RFC 6749) is taken as a stale code.
-func staleOAuth2Code(err error) bool {
-	var re *oauth2.RetrieveError
-	if !errors.As(err, &re) {
+// oauth2ProviderBroken reports whether a call to a provider failed for a reason
+// that a made-up code cannot cause: the provider is unreachable, fails itself or
+// refuses our credentials.
+func oauth2ProviderBroken(err error) bool {
+	var unreachable *url.Error
+	if errors.As(err, &unreachable) {
+		return true
+	}
+	var refused *oauth2.RetrieveError
+	if !errors.As(err, &refused) {
 		return false
 	}
-	switch re.ErrorCode {
-	case "bad_verification_code": // GitHub's
-		return true
-	case "invalid_grant":
-		text := strings.ToLower(re.ErrorDescription)
-		return containsAny(text, "expired", "revoked", "redeemed", "already") ||
-			!containsAny(text, "redirect", "reply address", "reply url")
-	}
-	return false
-}
-
-func containsAny(text string, words ...string) bool {
-	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(text, word) })
-}
-
-// signInCancelled reports whether the error a provider redirected back with
-// means that the person pressed Cancel.
-func signInCancelled(providerError string) bool {
-	return providerError == "access_denied" || strings.HasPrefix(providerError, "user_cancel")
-}
-
-// failOAuth2SameWindow marks an attempt that came back from the provider without
-// a code, or to a browser that lost its cookies.
-func failOAuth2SameWindow(e *core.RequestEvent, f *oauth2SameWindowFlow) {
-	if f.linkToken != "" || signInCancelled(f.errMsg) || telemetry.Active() == nil {
-		return
-	}
-	col, _ := e.App.FindCachedCollectionByNameOrId(f.collection)
-	markSignIn(e, &signInMark{stage: signInStep, collection: col, ref: signInRefOf(f.returnTo), broken: true})
-}
-
-// countOAuth2RedirectFailure is [failOAuth2SameWindow] for the pop-up flow,
-// where the redirect does not tell the collection. client is the connection
-// that waits for the answer: without one nobody is signing in.
-func countOAuth2RedirectFailure(ctx context.Context, client subscriptions.Client, data OAuth2RedirectData) {
-	if (data.Error == "" && data.Code != "") || signInCancelled(data.Error) || ctx.Err() != nil {
-		return
-	}
-	if client.Get(RealtimeClientAuthKey) != nil {
-		return // connecting the provider to the signed-in account
-	}
-	telemetry.Active().RecordSignIn(telemetry.SignInAppOther, false)
-}
-
-// countForwardedOAuth2Failure is [countOAuth2RedirectFailure] on the replica
-// that holds the connection.
-func countForwardedOAuth2Failure(client subscriptions.Client, encoded []byte) {
-	var data OAuth2RedirectData
-	if telemetry.Active() != nil && json.Unmarshal(encoded, &data) == nil {
-		countOAuth2RedirectFailure(context.Background(), client, data)
-	}
+	return refused.ErrorCode == "invalid_client" || refused.ErrorCode == "unauthorized_client" ||
+		(refused.Response != nil && refused.Response.StatusCode >= http.StatusInternalServerError)
 }
 
 // ---- organization single sign-on -------------------------------------------------------
@@ -311,17 +329,6 @@ func beginSSOSignIn(e *core.RequestEvent) {
 	}
 }
 
-// ssoRefused are the correct refusals: a stale or replayed page, a connection
-// that is off, or a person the connection does not admit.
-func ssoRefused(code string) bool {
-	switch code {
-	case "invalid_state", "expired", "invalid_code", "unknown_connection",
-		"domain_not_verified", "no_account", "email_unverified", "org_unavailable":
-		return true
-	}
-	return false
-}
-
 // ssoSignInErr is [ssoErr] for the marked routes. An error without a status of
 // its own is a fault.
 func ssoSignInErr(e *core.RequestEvent, err error) error {
@@ -337,10 +344,7 @@ func ssoSignInErr(e *core.RequestEvent, err error) error {
 // exchange of its code.
 func recordSSOFailure(e *core.RequestEvent, res *sso.CallbackResult) {
 	t := telemetry.Active()
-	if t == nil || res.Err == nil || ssoRefused(res.Err.Code) || e.Request.Context().Err() != nil {
-		return
-	}
-	if res.Err.Code == "provider_error" && signInCancelled(e.Request.FormValue("error")) {
+	if t == nil || res.Err == nil || !res.Err.IsFault() || e.Request.Context().Err() != nil {
 		return
 	}
 

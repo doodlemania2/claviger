@@ -298,23 +298,31 @@ func (oidcProvider) Complete(ctx context.Context, c *Connection, in CompleteInpu
 
 	var tok tokenResponse
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&tok); err != nil {
-		return nil, fmt.Errorf("token response is not JSON (status %d)", res.StatusCode)
+		return nil, newErr(http.StatusBadGateway, "provider_failed", fmt.Sprintf("The identity provider could not complete the sign-in (status %d).", res.StatusCode)).
+			asFault(res.StatusCode >= http.StatusInternalServerError)
 	}
 
 	if res.StatusCode != http.StatusOK || tok.Error != "" {
-		return nil, newErr(http.StatusBadGateway, "token_failed", "The identity provider did not accept the sign-in ("+tok.Error+").")
+		return nil, newErr(http.StatusBadGateway, "token_failed", "The identity provider did not accept the sign-in ("+tok.Error+").").
+			asFault(tokenEndpointBroken(res.StatusCode, tok.Error))
 	}
 
 	if tok.IDToken == "" || len(tok.IDToken) > maxIDTokenSize {
-		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider sent no usable ID token.")
+		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider sent no usable ID token.").asFault(true)
 	}
 
 	claims, err := verifyIDToken(ctx, doc, c, tok.IDToken, in.Nonce)
 	if err != nil {
-		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The ID token could not be verified: "+err.Error())
+		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The ID token could not be verified: "+err.Error()).asFault(true)
 	}
 
 	return identityFromClaims(c, claims)
+}
+
+// tokenEndpointBroken tells a provider that fails or refuses our credentials
+// from one that refuses the code, which anybody can make up.
+func tokenEndpointBroken(status int, code string) bool {
+	return status >= http.StatusInternalServerError || code == "invalid_client" || code == "unauthorized_client"
 }
 
 func verifyIDToken(ctx context.Context, doc *discoveryDoc, c *Connection, raw, nonce string) (map[string]any, error) {

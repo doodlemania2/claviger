@@ -794,7 +794,7 @@ func (m *module) bindDeviceRoutes(se *core.ServeEvent) {
 	se.Router.GET(mountPath+"/device", m.deviceEntryPage)
 	se.Router.POST(mountPath+"/device", m.deviceLookup)
 	se.Router.GET(mountPath+"/device/verify", m.deviceVerify)
-	se.Router.POST(mountPath+"/device/finish", countedFinish(m.deviceFinish))
+	se.Router.POST(mountPath+"/device/finish", countedFinish(m.deviceFinish, func(b deviceBody) string { return b.Ref }))
 	se.Router.POST(mountPath+"/device/decision", m.deviceDecision)
 	se.Router.POST(mountPath+"/account/select", m.accountSelect)
 	se.Router.POST(mountPath+"/account/signout", m.accountSignout)

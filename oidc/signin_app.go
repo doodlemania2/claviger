@@ -1,7 +1,6 @@
 package oidc
 
 import (
-	"cmp"
 	"database/sql"
 	"errors"
 	"log/slog"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
@@ -33,7 +33,7 @@ func notFound(err, none error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows), dialect.IsBadInput(err):
 		return none
 	}
 
@@ -65,15 +65,12 @@ func (m *module) signInClient(ref string) string {
 }
 
 // countedFinish wraps the finish step of the hosted sign-in page, where its
-// sign-in is counted.
-func countedFinish(next func(e *core.RequestEvent) error) func(e *core.RequestEvent) error {
+// sign-in is counted. ref reads the reference the way next does.
+func countedFinish[T any](next func(e *core.RequestEvent) error, ref func(T) string) func(e *core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
-		var body struct {
-			AuthRequestID string `json:"authRequestID"`
-			Ref           string `json:"ref"`
-		}
+		var body T
 		if err := e.BindBody(&body); err == nil {
-			apis.BeginSignInFinish(e, cmp.Or(body.AuthRequestID, body.Ref))
+			apis.BeginSignInFinish(e, ref(body))
 		}
 
 		return next(e)

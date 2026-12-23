@@ -582,14 +582,14 @@ func samlFailure(err error) string {
 
 func samlIdentity(s samlSettings, a *saml.Assertion) (*Identity, error) {
 	if a.Subject == nil || a.Subject.NameID == nil || strings.TrimSpace(a.Subject.NameID.Value) == "" {
-		return nil, newErr(http.StatusBadGateway, "invalid_response", "The SAML response did not identify the person.")
+		return nil, newErr(http.StatusBadGateway, "invalid_response", "The SAML response did not identify the person.").asFault(true)
 	}
 
 	nameID := strings.TrimSpace(a.Subject.NameID.Value)
 
 	if a.Subject.NameID.Format == string(saml.TransientNameIDFormat) {
 		// a transient id differs at every sign-in: no account can be linked to it
-		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider sent a transient name id; configure a persistent or email address name id.")
+		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider sent a transient name id; configure a persistent or email address name id.").asFault(true)
 	}
 
 	attrs := map[string][]string{}

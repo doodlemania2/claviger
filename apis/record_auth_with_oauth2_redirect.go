@@ -97,8 +97,6 @@ func oauth2RedirectHandler(e *core.RequestEvent) error {
 		}
 	}
 
-	countOAuth2RedirectFailure(e.Request.Context(), client, data)
-
 	return endOAuth2RedirectClient(e, client, data)
 }
 

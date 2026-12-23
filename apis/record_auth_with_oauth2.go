@@ -90,14 +90,13 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	// fetch token
 	token, err := provider.FetchToken(form.Code, opts...)
 	if err != nil {
-		return firstApiError(oauth2ExchangeFault(e, err), e.BadRequestError("Failed to fetch OAuth2 token.", err))
+		return firstApiError(oauth2Fault(e, form, err), e.BadRequestError("Failed to fetch OAuth2 token.", err))
 	}
 
 	// fetch external auth user
 	authUser, err := provider.FetchAuthUser(token)
 	if err != nil {
-		breakSignIn(e)
-		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 user.", err))
+		return firstApiError(oauth2Fault(e, form, err), e.BadRequestError("Failed to fetch OAuth2 user.", err))
 	}
 
 	// Apple currently returns the user's name only as part of the first redirect data response

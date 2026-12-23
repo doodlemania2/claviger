@@ -14,6 +14,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/doodlemania2/claviger/tools/types"
 )
@@ -53,10 +54,14 @@ func sameHash(a, b string) bool {
 	return a != "" && b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// maxCode is more than any provider's code needs. A longer one can make a
+// healthy provider drop the connection.
+const maxCode = 8192
+
 // missing is the answer to a failed lookup: gone when there is no such row, and
 // a server fault when the database could not be asked.
 func missing(err error, gone *Error) *Error {
-	if err == nil || errors.Is(err, sql.ErrNoRows) {
+	if err == nil || errors.Is(err, sql.ErrNoRows) || dialect.IsBadInput(err) {
 		return gone
 	}
 
@@ -260,7 +265,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 			return fail(e, nil)
 		}
 
-		return fail(newErr(http.StatusBadGateway, "provider_failed", "The identity provider could not complete the sign-in."),
+		return fail(newErr(http.StatusBadGateway, "provider_failed", "The identity provider could not complete the sign-in.").asFault(len(in.Query.Get("code")) <= maxCode),
 			map[string]any{"error": err.Error()})
 	}
 

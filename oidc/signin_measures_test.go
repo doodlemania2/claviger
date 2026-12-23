@@ -226,7 +226,8 @@ func TestHostedSignInOfANonMemberIsNotAFault(t *testing.T) {
 func TestHostedFinishThatLosesThePersonIsAnError(t *testing.T) {
 	e := newEnv(t)
 	web, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
-	got := signInMeasures(t, "client:"+web+"=web")
+	tv, secret := deviceClient(e, nil)
+	got := signInMeasures(t, "client:"+web+"=web,client:"+tv+"=tv")
 
 	b := e.browser()
 	reqID, _ := b.startAuthorize(web, authOpts{})
@@ -234,21 +235,37 @@ func TestHostedFinishThatLosesThePersonIsAnError(t *testing.T) {
 	_, token := b.pageSignIn(reqID, testPass)
 
 	other := e.browser() // without the binding cookie
-	if status, _ := other.finish(reqID, token); status != 403 {
-		t.Fatalf("lost cookie: %d", status)
+	for _, garbage := range []string{"", "x", "Bearer x", token + "x"} {
+		other.finish(reqID, garbage)
 	}
-	wantMeasures(t, "lost cookie", got(), map[string]int64{"web/error": 1})
+	wantMeasures(t, "no account needed", got(), nil)
 
-	other.finish(reqID, "")
-	wantMeasures(t, "nobody signed in", got(), map[string]int64{"web/error": 1})
+	// {"ref"} is not what this route reads: it must not make a new attempt of each post
+	for i := range 3 {
+		status, _ := other.json("POST", "/oidc/login/finish", map[string]any{"authRequestID": reqID, "ref": strings.Repeat("r", i+1)},
+			map[string]string{"Authorization": token})
+		if status != 403 {
+			t.Fatalf("lost cookie: %d", status)
+		}
+	}
+	wantMeasures(t, "lost cookie, three times", got(), map[string]int64{"web/error": 1})
 
-	if _, err := e.app.NonconcurrentDB().NewQuery("DELETE FROM {{" + core.CollectionNameSessions + "}}").Execute(); err != nil {
-		t.Fatal(err)
+	next, _ := b.startAuthorize(web, authOpts{})
+	other.finish(next, token)
+	wantMeasures(t, "another attempt", got(), map[string]int64{"web/error": 2})
+
+	if status, _ := b.finish(reqID, token); status != 200 {
+		t.Fatal("the right browser still finishes")
 	}
-	if status, _ := b.finish(reqID, token); status != 401 {
-		t.Fatalf("lost session: %d", status)
+	wantMeasures(t, "finished", got(), map[string]int64{"web/error": 2, "web/ok": 1})
+
+	d := e.mustDeviceStart(tv, secret, "openid")
+	ref, _ := b.enterCode(d.userCode)
+	for i := range 3 {
+		other.json("POST", "/oidc/device/finish", map[string]any{"ref": ref, "authRequestID": strings.Repeat("r", i+1)},
+			map[string]string{"Authorization": token})
 	}
-	wantMeasures(t, "lost session", got(), map[string]int64{"web/error": 2})
+	wantMeasures(t, "device", got(), map[string]int64{"web/error": 2, "web/ok": 1, "tv/error": 1})
 }
 
 func TestRepeatedHostedFinishIsCountedOnce(t *testing.T) {

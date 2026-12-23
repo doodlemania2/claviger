@@ -446,12 +446,10 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 			"provider", f.provider, "userIP", e.RealIP(), "userAgent", e.Request.UserAgent())
 	}
 	if !oauth2SameWindowSameHash(f.bindHash, bind) || !oauth2SameWindowSameHash(f.ticketHash, ticket) {
-		failOAuth2SameWindow(e, f)
 		return oauth2SameWindowError(e, "other_browser", "The sign-in was started in another browser.")
 	}
 
 	if f.errMsg != "" || f.code == "" {
-		failOAuth2SameWindow(e, f)
 		return oauth2SameWindowError(e, "provider", "The provider did not complete the sign-in.")
 	}
 
