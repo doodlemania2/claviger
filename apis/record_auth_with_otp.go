@@ -81,10 +81,15 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 		if !e.Record.Verified() && otpSentTo != "" && e.Record.Email() == otpSentTo {
 			e.Record.SetVerified(true)
 
+			// the pre-registerer's sessions end here, with MFA too: a session
+			// that lives on could attach a new factor after the clean-up below
+			e.Record.RefreshTokenKey()
+
 			// this is technically not required but we enforce password
 			// reset on verified upgrades in case the OTP is used on its own
 			// since this makes it less error prone to pre-hijacking attacks
-			if !e.Record.Collection().MFA.Enabled {
+			// (kept only when it is the second factor this sign-in asks for)
+			if !otpNeedsPassword(e.RequestEvent, e.Record) {
 				e.Record.SetRandomPassword()
 			}
 
@@ -105,6 +110,18 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 
 		return RecordAuthResponse(e.RequestEvent, e.Record, core.MFAMethodOTP, nil)
 	})
+}
+
+// otpNeedsPassword reports whether the MFA of the collection applies to record,
+// so its password may be the other factor of this sign-in.
+func otpNeedsPassword(e *core.RequestEvent, record *core.Record) bool {
+	if !record.Collection().MFA.Enabled {
+		return false
+	}
+
+	wants, _ := wantsMFA(e, record) // true on error
+
+	return wants
 }
 
 // verifyOTPAccount saves the verified account and removes what a pre-registerer
