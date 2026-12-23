@@ -595,7 +595,7 @@ async function ssoReturn() {
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? "?" + rest : ""));
   if (err) {
-    const known = ["email_unverified", "no_account", "other_browser", "expired"];
+    const known = ["email_unverified", "linked_elsewhere", "no_account", "other_browser", "expired"];
     fail(t(known.indexOf(err) >= 0 ? "js.sso.err." + err : "js.sso.failed"));
     return false;
   }

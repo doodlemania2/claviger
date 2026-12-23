@@ -25,5 +25,11 @@ func orgMemberUpdateGuard(e *RecordEvent) error {
 		e.Record.Set("activeSince", types.NowDateTime())
 	}
 
+	// whoever changes the status decides from then on: verifying a lapsed
+	// single sign-on domain again must not undo it (sso/domain_lapse.go)
+	if orig.GetString("ssoLapsedDomain") != "" && orig.GetString("status") != e.Record.GetString("status") {
+		e.Record.Set("ssoLapsedDomain", "")
+	}
+
 	return e.Next()
 }

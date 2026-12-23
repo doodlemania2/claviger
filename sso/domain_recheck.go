@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -247,7 +248,7 @@ func warningDue(r *core.Record, now time.Time) bool {
 }
 
 func warnDomain(app core.App, ctx context.Context, rec *core.Record, now time.Time) (*core.Record, error) {
-	if sent := mailDomainNotice(app, rec, false, now); sent == 0 {
+	if sent := mailDomainNotice(app, rec, domainNoticeRecipients(app, rec), false, now); sent == 0 {
 		return rec, nil
 	}
 
@@ -259,34 +260,15 @@ func warnDomain(app core.App, ctx context.Context, rec *core.Record, now time.Ti
 	})
 }
 
-func lapseDomain(app core.App, ctx context.Context, rec *core.Record, now time.Time) (*core.Record, error) {
-	rec, err := updateClaim(app, ctx, rec.Id, func(r *core.Record) string {
-		clearMissing(r)
-		r.Set("status", core.SSODomainPending)
-		r.Set("lapsedAt", dateOf(now))
-
-		return core.AuditActionSSODomainLapsed
-	})
-	if err != nil {
-		return rec, err
-	}
-
-	app.Logger().Warn("A domain claim lapsed: its TXT record stayed away for the whole grace period", "domain", rec.GetString("domain"))
-	mailDomainNotice(app, rec, true, now)
-
-	return rec, nil
-}
-
-// mailDomainNotice tells the organization's owners and admins (the superusers
-// when it has none with an address), and returns how many mails went out.
-func mailDomainNotice(app core.App, rec *core.Record, lapsed bool, now time.Time) int {
+// mailDomainNotice returns how many mails went out.
+func mailDomainNotice(app core.App, rec *core.Record, to []*core.Record, lapsed bool, now time.Time) int {
 	org, err := app.FindRecordById(core.CollectionNameOrgs, rec.GetString("org"))
 	if err != nil {
 		return 0
 	}
 
 	sent, err := mails.SendSSODomainNotice(app, &mails.SSODomainNotice{
-		Org: org, Recipients: domainNoticeRecipients(app, org), Lapsed: lapsed,
+		Org: org, Recipients: to, Lapsed: lapsed,
 		Domain: rec.GetString("domain"), TXTValue: VerificationValue(rec.GetString("token")), LapsesAt: laterOf(DomainLapsesAt(rec), now),
 	})
 	if err != nil || sent == 0 {
@@ -307,12 +289,16 @@ func laterOf(at, now time.Time) time.Time {
 	return now.Add(domainFinalWarning)
 }
 
-func domainNoticeRecipients(app core.App, org *core.Record) []*core.Record {
+// domainNoticeRecipients are the organization's owners and admins, and the
+// superusers too when none of those has an address outside the domain.
+func domainNoticeRecipients(app core.App, claim *core.Record) []*core.Record {
 	var to []*core.Record
+
+	domain := claim.GetString("domain")
 
 	if col, err := core.OrgUserCollection(app); err == nil {
 		members, _ := app.FindRecordsByFilter(core.CollectionNameOrgMembers,
-			"org={:o} && (role='owner' || role='admin') && status='active'", "created", 0, 0, dbx.Params{"o": org.Id})
+			"org={:o} && (role='owner' || role='admin') && status='active'", "created", 0, 0, dbx.Params{"o": claim.GetString("org")})
 
 		for _, m := range members {
 			if u, err := app.FindRecordById(col, m.GetString("user")); err == nil && core.UsableEmail(u) {
@@ -321,8 +307,12 @@ func domainNoticeRecipients(app core.App, org *core.Record) []*core.Record {
 		}
 	}
 
-	if len(to) == 0 {
-		to, _ = app.FindAllRecords(core.CollectionNameSuperusers)
+	// The mail of a domain that is gone may reach nobody, or its next owner:
+	// then somebody outside the domain has to know as well.
+	outside := slices.ContainsFunc(to, func(u *core.Record) bool { return core.SSOEmailDomain(u.Email()) != domain })
+	if !outside {
+		supers, _ := app.FindAllRecords(core.CollectionNameSuperusers)
+		to = append(to, supers...)
 	}
 
 	return to

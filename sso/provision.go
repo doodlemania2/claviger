@@ -110,9 +110,8 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 		// 3. an existing account by email
 		if out.User == nil {
 			if u, err := tx.FindAuthRecordByEmail(col, email); err == nil {
-				if !id.EmailVerified {
-					return newErr(http.StatusForbidden, "email_unverified",
-						"An account with this address exists, but the identity provider does not confirm the address.")
+				if err := checkEmailLink(tx, c, id, u); err != nil {
+					return err
 				}
 
 				if err := takeOverUnverified(tx, base, ip, u); err != nil {
