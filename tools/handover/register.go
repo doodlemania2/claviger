@@ -74,7 +74,8 @@ func Attached(app core.App) bool {
 //     request it shuts the HTTP server down, closes the databases, releases
 //     the lock and acks.
 //   - OnTerminate, after the other handlers: a released replica parks instead
-//     of letting the process exit (which the platform would see as a crash).
+//     of letting the process exit (which the platform would see as a crash);
+//     any other records a clean stop once its databases are closed.
 //
 // Events go to app.Logger() once it exists, plus the durable log file.
 func Attach(app core.App, cfg Config, opts Options) *Handover {
@@ -140,16 +141,32 @@ func Attach(app core.App, cfg Config, opts Options) *Handover {
 		Id:       terminateHookID,
 		Priority: 1 << 20, // after log/telemetry flushes
 		Func: func(e *core.TerminateEvent) error {
-			if h.Released() {
-				park()
-				return nil
-			}
-			h.Close()
-			return e.Next()
+			return onTerminate(h, e, park)
 		},
 	})
 
 	return h
+}
+
+// onTerminate parks a released replica; any other one leaves cleanly.
+func onTerminate(h *Handover, e *core.TerminateEvent, park func()) error {
+	if h.Released() {
+		park()
+		return nil
+	}
+	if e.IsRestart {
+		// execve replaces the process and drops the lock (the descriptor is
+		// close-on-exec); if it fails, this replica serves on.
+		return e.Next()
+	}
+	// The app closes its databases at the end of the chain, so the clean stop
+	// and the lock release come after it.
+	err := e.Next()
+	if !e.App.IsBootstrapped() {
+		h.MarkStopped()
+	}
+	h.Close()
+	return err
 }
 
 // releaseApp stops serving and hands the volume over. The order matters: mark

@@ -11,17 +11,18 @@
 //  2. the outgoing replica's watcher reads an id that is not its own (and not a
 //     stale one), stops serving, releases the lock, records itself in
 //     .pb_released, writes the requester's id to .pb_handover_ack and parks
-//  3. incoming holds the lock AND sees its own id in the ack, writes itself to
+//  3. incoming holds the lock AND sees its own id in the ack (or sees that the
+//     recorded owner is in .pb_released or stopped cleanly), writes itself to
 //     .pb_owner and starts serving
 //
 // Rules that must survive any edit: the wait is never a blocking lock, it
 // FAILS OPEN after the timeout, and the ack, not the lock, is the proof (on NFS
 // a flock release can be missed). A restarted replica listed in .pb_released
-// parks instead of serving.
+// parks instead of serving. The state files are read with freshRead and
+// written in place, never removed or renamed: see state.go for why (#64).
 package handover
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -93,7 +94,8 @@ type Config struct {
 	Events func(level, msg string)
 
 	// test seams
-	lock func(*os.File) (held bool, err error)
+	lock     func(*os.File) (held bool, err error)
+	openFile func(name string, flag int, perm os.FileMode) (*os.File, error)
 }
 
 // ConfigFromEnv reads the knobs entrypoint.sh reads. Durations accept a Go
@@ -158,8 +160,10 @@ type Handover struct {
 	mu       sync.Mutex
 	lockFile *os.File
 	released bool
-	buffered []event
-	sink     func(level, msg string)
+	// confirmed: Acquire proved this replica to be the only writer
+	confirmed bool
+	buffered  []event
+	sink      func(level, msg string)
 }
 
 type event struct{ level, msg string }
@@ -174,6 +178,9 @@ func New(cfg Config) *Handover {
 	}
 	if cfg.lock == nil {
 		cfg.lock = tryLock
+	}
+	if cfg.openFile == nil {
+		cfg.openFile = os.OpenFile
 	}
 	return &Handover{cfg: cfg, sink: cfg.Events}
 }
@@ -233,62 +240,6 @@ func (h *Handover) event(level, msg string) {
 	}
 }
 
-// trimFile keeps the last n lines. Best-effort: the event log and the released
-// list must never be what stops a replica from starting.
-func trimFile(path string, n int) {
-	b, err := os.ReadFile(path)
-	if err != nil || bytes.Count(b, []byte("\n")) <= n {
-		return
-	}
-	lines := bytes.SplitAfter(b, []byte("\n"))
-	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
-		lines = lines[:len(lines)-1]
-	}
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	tmp := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
-	if os.WriteFile(tmp, bytes.Join(lines, nil), 0o644) != nil || os.Rename(tmp, path) != nil {
-		_ = os.Remove(tmp)
-	}
-}
-
-func readTrim(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
-
-// writeAtomic writes value+"\n" through a temp file and a rename, so the other
-// replica never reads a half-written id.
-func writeAtomic(path, value string) error {
-	tmp := fmt.Sprintf("%s.%d", path, os.Getpid())
-	if err := os.WriteFile(tmp, []byte(value+"\n"), 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
-func (h *Handover) inReleased(id string) bool {
-	b, err := os.ReadFile(h.path(ReleasedFile))
-	if err != nil {
-		return false
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if l == id {
-			return true
-		}
-	}
-	return false
-}
-
 // revisionEpoch extracts the azd revision epoch from a pod name
 // (ca-auth--azd-1790612504-747c78d9f4-98cd2 -> 1790612504), or 0.
 func revisionEpoch(name string) int64 {
@@ -319,143 +270,6 @@ func (h *Handover) isStaleRequester(id string) bool {
 	return mine != 0 && theirs != 0 && theirs < mine
 }
 
-func (h *Handover) requestHandover() {
-	if err := writeAtomic(h.path(RequestFile), h.cfg.InstanceID); err != nil {
-		h.event("WARN", fmt.Sprintf("could not write %s; the previous replica will not be asked to leave.", h.path(RequestFile)))
-	}
-}
-
-// Acquire is the incoming side. It runs before anything opens data.db and
-// returns once this replica may serve, or must park. It never blocks longer
-// than Timeout (nor past ctx) and never fails: every problem fails open.
-func (h *Handover) Acquire(ctx context.Context) Result {
-	if h.cfg.MultiReplica {
-		h.event("INFO", "multi-replica mode on PostgreSQL: skipping the single-writer handover.")
-		return Skipped
-	}
-	if h.cfg.Timeout <= 0 {
-		h.event("WARN", "PB_HANDOVER_TIMEOUT=0 — single-writer handover disabled. Two replicas sharing /pb_data will corrupt SQLite.")
-		return Skipped
-	}
-	if err := os.MkdirAll(h.cfg.Dir, 0o755); err != nil {
-		h.event("WARN", fmt.Sprintf("cannot create %s; skipping single-writer handover.", h.cfg.Dir))
-		return Skipped
-	}
-
-	// Zombie guard: already handed /pb_data over, restarted by liveness while
-	// parked. Must never serve again.
-	if h.inReleased(h.cfg.InstanceID) {
-		h.event("INFO", "this replica already handed /pb_data over; parking instead of serving (container restarted while parked).")
-		return Parked
-	}
-
-	// No lock file yet means no replica ever ran the handover on this volume.
-	_, statErr := os.Stat(h.path(LockFile))
-	fresh := statErr != nil
-
-	f, err := os.OpenFile(h.path(LockFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		h.requestHandover()
-		h.event("WARN", fmt.Sprintf("cannot create %s; skipping the lock wait.", h.path(LockFile)))
-		return FailedOpen
-	}
-	h.mu.Lock()
-	h.lockFile = f
-	h.mu.Unlock()
-
-	owner := readTrim(h.path(OwnerFile))
-	needAck := false
-	switch {
-	case fresh:
-		h.event("INFO", "first start on this volume; taking the lock.")
-	case owner == h.cfg.InstanceID:
-		// This replica's own container restarting: the previous process is
-		// gone with the container, so only the lock is needed, not an ack.
-		h.event("INFO", fmt.Sprintf("restarting as the current owner; waiting for the lock (up to %s)...", h.cfg.Timeout))
-	default:
-		needAck = true
-		_ = os.Remove(h.path(AckFile))
-		h.requestHandover()
-		who := owner
-		if who == "" {
-			who = "unknown"
-		}
-		h.event("INFO", fmt.Sprintf("waiting for the previous replica (%s) to release /pb_data (up to %s)...", who, h.cfg.Timeout))
-	}
-
-	start := time.Now()
-	locked, acked := false, false
-	lockErr := error(nil)
-	for {
-		if !locked {
-			held, err := h.cfg.lock(f)
-			switch {
-			case err != nil:
-				lockErr = err
-			case !held:
-				locked = true
-			}
-			if lockErr != nil {
-				break
-			}
-		}
-		if locked {
-			if !needAck {
-				break
-			}
-			if readTrim(h.path(AckFile)) == h.cfg.InstanceID {
-				acked = true
-				break
-			}
-		}
-		if time.Since(start) >= h.cfg.Timeout {
-			break
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(h.cfg.Step):
-			continue
-		}
-		break
-	}
-	waited := int(time.Since(start).Round(time.Second) / time.Second)
-	timeout := int(h.cfg.Timeout / time.Second)
-
-	result := FailedOpen
-	switch {
-	case lockErr != nil:
-		if !needAck {
-			h.requestHandover()
-		}
-		h.event("WARN", fmt.Sprintf("flock not found or unusable (%v) — cannot confirm the previous replica let go.", lockErr))
-		return FailedOpen // no ownership files written, like entrypoint.sh
-	case locked && (!needAck || acked):
-		h.event("INFO", fmt.Sprintf("/pb_data is ours after %ds — single writer confirmed.", waited))
-		result = Confirmed
-	case locked:
-		// Expected once, on the deploy that introduces the ack, and after the
-		// previous replica's pod died outright.
-		h.event("WARN", fmt.Sprintf("lock held, but the previous replica (%s) never acknowledged within %ds. Starting — if it was still running, two writers overlapped. See DEPLOY.md and #54.", orUnknown(owner), timeout))
-	default:
-		h.event("WARN", fmt.Sprintf("no handover after %ds — the lock is still held. Starting anyway WITHOUT the lock: two writers are sharing /pb_data and auxiliary.db may corrupt. See DEPLOY.md, #35 and #54.", timeout))
-	}
-
-	_ = writeAtomic(h.path(OwnerFile), h.cfg.InstanceID)
-	// Clear our own request, and only ours — never a newer replica's.
-	if readTrim(h.path(RequestFile)) == h.cfg.InstanceID {
-		_ = os.Remove(h.path(RequestFile))
-	}
-	_ = os.Remove(h.path(AckFile))
-	return result
-}
-
-func orUnknown(s string) string {
-	if s == "" {
-		return "unknown"
-	}
-	return s
-}
-
 // Watch is the outgoing side: it polls for a request from another, non-stale
 // replica and calls onRequest once with the requester's id, then returns. The
 // callback must stop serving and then call Release. Watch returns when ctx is
@@ -466,7 +280,7 @@ func (h *Handover) Watch(ctx context.Context, onRequest func(requester string)) 
 	}
 	ignored := ""
 	for {
-		requester := readTrim(h.path(RequestFile))
+		requester := h.peekRequest()
 		// A request carrying our own id is this replica's container
 		// restarting, not a new replica. Answering it would hand the volume to
 		// ourselves and flap.
@@ -511,9 +325,25 @@ func (h *Handover) Release(requester string) {
 		_ = f.Close()
 		trimFile(h.path(ReleasedFile), maxReleasedLines)
 	}
-	_ = writeAtomic(h.path(AckFile), requester)
+	_ = writeState(h.path(AckFile), requester)
 
 	h.event("INFO", fmt.Sprintf("handover: /pb_data released to '%s'. Parking until this replica is drained.", requester))
+}
+
+// MarkStopped records a clean stop: the caller closed its databases and is about
+// to exit without having been asked to hand over (the platform is replacing or
+// stopping this replica). The next replica then needs only the lock instead of
+// waiting for an ack nobody is left to write (#64). Call it BEFORE Close.
+//
+// Only a confirmed single writer that is still the recorded owner may say so:
+// after a fail-open start another writer could be running.
+func (h *Handover) MarkStopped() {
+	h.mu.Lock()
+	confirmed := h.confirmed
+	h.mu.Unlock()
+	if confirmed && h.freshRead(OwnerFile) == h.cfg.InstanceID {
+		_ = writeState(h.path(OwnerFile), stoppedPrefix+h.cfg.InstanceID)
+	}
 }
 
 // Close drops the single-writer lock (closing the descriptor releases it).
