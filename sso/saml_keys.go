@@ -31,18 +31,25 @@ import (
 //
 //	rotate    a new generation is made and published NEXT TO the active one;
 //	          requests are still signed with the active key
-//	activate  the new generation signs, and is the only one published; the old
-//	          one still decrypts
+//	activate  the new generation signs, and assertions are to be encrypted to
+//	          it; the old signing certificate stays published and the old key
+//	          still decrypts
 //	retire    the old generation is deleted
+//
+// Until it is retired there is a way back, for an identity provider that did
+// not take the new certificate after all:
+//
+//	reactivate  the old generation signs again, and the new one waits (next)
 const (
 	SPKeyActive   = "active"
 	SPKeyNext     = "next"
 	SPKeyPrevious = "previous"
 
-	SAMLKeysCreate   = "create"
-	SAMLKeysRotate   = "rotate"
-	SAMLKeysActivate = "activate"
-	SAMLKeysRetire   = "retire"
+	SAMLKeysCreate     = "create"
+	SAMLKeysRotate     = "rotate"
+	SAMLKeysActivate   = "activate"
+	SAMLKeysRetire     = "retire"
+	SAMLKeysReactivate = "reactivate"
 
 	spKeyBits = 3072
 	// The identity provider pins the certificate; its expiry protects nothing
@@ -155,6 +162,8 @@ func applySPKeyOp(keys []spKey, op string, fresh *spKey) ([]spKey, error) {
 		return []spKey{*active, withState(fresh, SPKeyNext)}, nil
 	case SAMLKeysActivate:
 		return []spKey{withState(next, SPKeyActive), withState(active, SPKeyPrevious)}, nil
+	case SAMLKeysReactivate:
+		return []spKey{withState(previous, SPKeyActive), withState(active, SPKeyNext)}, nil
 	default: // retire
 		return []spKey{*active}, nil
 	}
@@ -166,15 +175,16 @@ func checkSPKeyOp(op string, n int, active, next, previous bool) error {
 		when bool
 		msg  string
 	}{
-		SAMLKeysCreate:   {active, "The connection already has keys; rotate them."},
-		SAMLKeysRotate:   {!active || n != 1, "Create the keys first, or finish the rotation in progress (activate, then retire)."},
-		SAMLKeysActivate: {!active || !next, "There is no new key to activate; rotate first."},
-		SAMLKeysRetire:   {!active || !previous, "There is no previous key to retire."},
+		SAMLKeysCreate:     {active, "The connection already has keys; rotate them."},
+		SAMLKeysRotate:     {!active || n != 1, "Create the keys first, or finish the rotation in progress (activate, then retire)."},
+		SAMLKeysActivate:   {!active || !next, "There is no new key to activate; rotate first."},
+		SAMLKeysRetire:     {!active || !previous, "There is no previous key to retire."},
+		SAMLKeysReactivate: {!active || !previous, "There is no previous key to go back to."},
 	}
 
 	r, ok := refuse[op]
 	if !ok {
-		return newErr(http.StatusBadRequest, "invalid_action", "The action is create, rotate, activate or retire.")
+		return newErr(http.StatusBadRequest, "invalid_action", "The action is create, rotate, activate, reactivate or retire.")
 	}
 
 	if r.when {

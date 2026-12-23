@@ -163,8 +163,10 @@ func signWithActiveKey(sp *saml.ServiceProvider, c *Connection) error {
 	return nil
 }
 
-// publishSPKeys puts the certificates into the metadata: the active one and,
-// during a rotation, the next one after it. The signing certificate is
+// publishSPKeys puts the certificates into the metadata: the active one first,
+// and during a rotation the other one after it. The old signing certificate is
+// published until it is retired, because it may be reactivated; the old
+// encryption certificate is not, because nobody should encrypt to it now. The signing certificate is
 // published as soon as there is one, so it can be registered at the identity
 // provider before signing is turned on.
 func publishSPKeys(md *saml.EntityDescriptor, c *Connection, s samlSettings) error {
@@ -177,7 +179,7 @@ func publishSPKeys(md *saml.EntityDescriptor, c *Connection, s samlSettings) err
 	d.AuthnRequestsSigned = &s.SignRequests
 	d.KeyDescriptors = nil
 
-	for _, state := range []string{SPKeyActive, SPKeyNext} {
+	for _, state := range []string{SPKeyActive, SPKeyNext, SPKeyPrevious} {
 		if k := findSPKey(keys, state); k != nil {
 			d.KeyDescriptors = append(d.KeyDescriptors, keyDescriptor("signing", k.Signing.Cert))
 		}

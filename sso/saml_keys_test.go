@@ -148,8 +148,24 @@ func TestSAMLSignedAuthnRequest(t *testing.T) {
 			t.Fatalf("after activation requests are signed with the new key: %v", err)
 		}
 
-		if certs, _ := metadataCerts(t, c, "signing"); strings.Join(certs, ",") != b64s(next.Signing.Cert) {
-			t.Fatalf("a replaced signing certificate is no longer published: %d", len(certs))
+		if certs, _ := metadataCerts(t, c, "signing"); strings.Join(certs, ",") != b64s(next.Signing.Cert, first[0].Signing.Cert) {
+			t.Fatalf("the old signing certificate is published until it is retired: %d", len(certs))
+		}
+
+		// the way back: an identity provider that did not take the new certificate
+		back := mustKeys(t, active, "reactivate")
+		spWithKeys(c, back)
+
+		if err := samltest.VerifyRedirectSignature(beginURL(t, c), old); err != nil {
+			t.Fatalf("after reactivation requests are signed with the old key again: %v", err)
+		}
+
+		if k := findSPKey(back, SPKeyNext); len(back) != 2 || k == nil || k.ID != next.ID {
+			t.Fatal("the new key waits for another activate")
+		}
+
+		if again := mustKeys(t, back, SAMLKeysActivate); findSPKey(again, SPKeyActive).ID != next.ID {
+			t.Fatal("and can be activated again")
 		}
 
 		if done := mustKeys(t, active, SAMLKeysRetire); len(done) != 1 || done[0].ID != next.ID {
@@ -182,6 +198,8 @@ func TestSPKeyOpsOutOfOrder(t *testing.T) {
 		{"rotate before the previous key is retired", three, SAMLKeysRotate},
 		{"activate without a next key", one, SAMLKeysActivate},
 		{"retire without a previous key", two, SAMLKeysRetire},
+		{"reactivate without a previous key", one, "reactivate"},
+		{"reactivate during a rotation", two, "reactivate"},
 		{"unknown", one, "nope"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
