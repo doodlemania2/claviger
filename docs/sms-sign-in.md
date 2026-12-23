@@ -240,24 +240,40 @@ provider or single sign-on that vouches for the address). What happens depends o
 | the number: text message code | The same | The number comes off, and the sign-in answers `400`. A new code then signs up, where `signUp` is on |
 | either, when the field cannot be empty | The same; a number that cannot be emptied stays unproved | Refused with the same `400`; nothing changes |
 
-- **Proved** means a verified email address, or a number whose `verifiedField` is true or that has a proof row. A password,
+- **Proved** means a verified email address whose owner can get in with it, or a number whose `verifiedField` is true or that has a proof row. A password,
   a passkey or a linked identity is not a proof: whoever pre-registered the account has those too.
+- **Where a text message is the only way in**, a verified address does not count: the holder of the number takes the
+  account over, address included, because nobody else could reach it. The address counts as soon as the collection has
+  password, emailed code, passkey or provider sign-in on, or a single sign-on connection covers its domain.
 - **A takeover** removes the password, every session, passkeys, API keys, TOTP enrollment, linked identities, organization
   memberships, live recovery codes and the other, unproved identifier. Single sign-on keeps the membership of its own
   organization. An emailed code keeps the password when it is only the second of two factors.
 - **When an address comes off an account**, its sessions end and its API keys are revoked, as with every change of the email.
-- **A signed-in owner** who proves the other identifier keeps everything. To confirm a number, call `auth-with-sms-otp`
+- **A signed-in owner** keeps everything when they confirm a number, connect a provider or open the verification link
+  (a first verification does remove identities linked before it, and a changed or first email address revokes the API
+  keys, as always). An emailed code, a password reset and a passkey reset
+  of an unverified account clean it up even then, and spare only the number: a session does not show who made the
+  account (somebody else may have signed this browser in to it), and those are the ways an owner takes an account back.
+  To confirm an address and keep the sign-in, use the verification link. To confirm a number, call `auth-with-sms-otp`
   with the account's session. The session must come from a sign-in of the last five minutes or a fresh passkey
   (`403 first_proof_sign_in_again` otherwise), because a stolen session must not add a way to sign in.
-- **A provider that is already linked** never resets the account because its address differs or is missing.
+- **A provider that is already linked** never resets the account because its address differs or is missing. An
+  unverified account that has no address gets the provider's and becomes verified; that one sign-in is a takeover.
+- **A passkey reset** of an unverified account asks for no authenticator code: the authenticator may be the
+  pre-registerer's. A verified account always needs its code.
 - **A recovery code from staff** proves no address: it replaces the passkeys only.
-- **The emailed verification link** only marks the address verified. It removes nothing, because the person who clicks may
-  have just signed up. A number that was not proved then signs nobody in until the owner confirms it.
-- **The last owner of an organization** loses that membership in a takeover too. The server logs a warning with the
-  organization id, and a superuser must name a new owner.
+- **The emailed verification link** marks the address verified. It also removes the linked identities, and the password
+  when password sign-in is off. Passkeys, API keys, memberships and (with password sign-in on) the password stay, because
+  the person who clicks may have just signed up. An unproved number stays until a signed-out code on it, which takes it
+  off the account.
+- **"I did not create this account"** on the hosted verification page is the takeover for that link: it does the whole
+  clean-up, verifies the address and offers a new sign-in. See [account-pages.md](account-pages.md).
+- **The last owner of an organization** loses that membership in a takeover too. The server logs a warning and writes an
+  `org_owner_lost` audit entry with the organization id, and a superuser must name a new owner.
 
 If an operator imported verified addresses together with numbers, set `verifiedField` for the numbers you trust. Otherwise
-the first code on such a number takes it off the account.
+the first code on such a number takes it off the account (or, where a text message is the only way in, takes the account
+over and removes the address).
 
 The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
 that lets a user set it), someone can create an account with a number that is not theirs before its owner signs in,
