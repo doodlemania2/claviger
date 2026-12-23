@@ -109,18 +109,17 @@ type waitResult struct {
 func (h *Handover) wait(ctx context.Context, f *os.File, needAck bool) (w waitResult) {
 	start := time.Now()
 	defer func() { w.waited = time.Since(start) }()
+	unasked := 0
 	for {
-		if !w.locked {
-			held, err := h.cfg.lock(f)
-			if err != nil {
-				w.lockErr = err
-				return w
-			}
-			w.locked = !held
+		if h.tryTakeLock(&w, f); w.lockErr != nil {
+			return w
 		}
 		if w.locked && (!needAck || h.previousLetGo()) {
 			w.proven = true
 			return w
+		}
+		if !w.locked {
+			unasked = h.askAgain(unasked)
 		}
 		if time.Since(start) >= h.cfg.Timeout {
 			return w
@@ -131,6 +130,32 @@ func (h *Handover) wait(ctx context.Context, f *os.File, needAck bool) (w waitRe
 		case <-time.After(h.cfg.Step):
 		}
 	}
+}
+
+// tryTakeLock takes the lock into w unless w has it already.
+func (h *Handover) tryTakeLock(w *waitResult, f *os.File) {
+	if w.locked {
+		return
+	}
+	held, err := h.cfg.lock(f)
+	w.lockErr = err
+	w.locked = err == nil && !held
+}
+
+// askAgain repeats the request of a waiter without the lock when nobody is
+// asking: another incoming replica overwrote it, took over and cleared its own.
+// Only into an EMPTY file, so two waiters cannot keep overwriting each other,
+// and only when it is empty twice in a row, because a write in progress
+// truncates it first. unasked counts the empty looks.
+func (h *Handover) askAgain(unasked int) int {
+	if h.freshRead(RequestFile) != "" {
+		return 0
+	}
+	if unasked == 0 {
+		return 1
+	}
+	_ = writeState(h.path(RequestFile), h.cfg.InstanceID)
+	return 0
 }
 
 // previousLetGo: the previous owner acked to this replica, or is provably gone.

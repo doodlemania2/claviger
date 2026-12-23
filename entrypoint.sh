@@ -504,6 +504,7 @@ acquire_single_writer() {
     locked=0
     proven=0
     waited=0
+    unasked=0
     while [ "$waited" -lt "$HANDOVER_TIMEOUT" ]; do
         if [ "$locked" = "0" ] && flock -n -x 9; then
             locked=1
@@ -512,6 +513,19 @@ acquire_single_writer() {
             if [ "$need_ack" = "0" ] || [ "$(fresh_read "$HANDOVER_ACK")" = "$INSTANCE_ID" ] || owner_is_gone; then
                 proven=1
                 break
+            fi
+        elif [ -n "$(fresh_read "$HANDOVER_FILE")" ]; then
+            unasked=0
+        else
+            # Somebody holds the lock and nobody is asking: another incoming
+            # replica overwrote our request, took over and cleared its own. Ask
+            # again. Only into an EMPTY file, so two waiters cannot keep
+            # overwriting each other, and only when it is empty twice in a row,
+            # because a write in progress truncates it first.
+            unasked=$((unasked + 1))
+            if [ "$unasked" -ge 2 ]; then
+                write_state "$HANDOVER_FILE" "$INSTANCE_ID" || true
+                unasked=0
             fi
         fi
         sleep 1

@@ -209,6 +209,28 @@ func TestTerminateRecordsCleanStop(t *testing.T) {
 	}
 }
 
+// Two incoming replicas: the request of the one without the lock was cleared.
+// It asks again, but never over somebody else's request.
+func TestWaiterWithoutTheLockAsksAgain(t *testing.T) {
+	dir, led := t.TempDir(), newLedger()
+	_ = writeState(filepath.Join(dir, LockFile), "")
+	unlock := holdLock(t, dir)
+	b := startReplica(t, testConfig(dir, idB), led, 0)
+	waitFor(t, 5*time.Second, "the first request", func() bool { return readFile(dir, RequestFile) == idB })
+
+	_ = writeState(filepath.Join(dir, RequestFile), idC)
+	time.Sleep(300 * time.Millisecond)
+	if got := readFile(dir, RequestFile); got != idC {
+		t.Fatalf("B overwrote C's request: %q", got)
+	}
+
+	clearState(filepath.Join(dir, RequestFile))
+	waitFor(t, 5*time.Second, "B to ask again", func() bool { return readFile(dir, RequestFile) == idB })
+	_ = writeState(filepath.Join(dir, AckFile), idB)
+	unlock()
+	assertProven(t, dir, b, 5*time.Second)
+}
+
 // A request that arrives while the app shuts down is not answered: the shutdown
 // closes the databases, and an ack halfway through would be a second writer.
 func TestNoReleaseWhileTerminating(t *testing.T) {
