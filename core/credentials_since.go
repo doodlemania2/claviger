@@ -54,7 +54,7 @@ func RemoveCredentialsSince(app App, record *Record, since time.Time, keepProvid
 			kept := s.collection == CollectionNameExternalAuths &&
 				row.GetString("provider") == keepProvider && row.GetString("providerId") == keepId
 
-			if at := row.GetDateTime(s.timeField); kept || (!at.IsZero() && at.Time().Before(since)) {
+			if kept || knownBefore(row, s.timeField, since) {
 				continue
 			}
 
@@ -67,4 +67,11 @@ func RemoveCredentialsSince(app App, record *Record, since time.Time, keepProvid
 	}
 
 	return out, nil
+}
+
+// knownBefore reports whether the time in field is set and before t.
+func knownBefore(row *Record, field string, t time.Time) bool {
+	at := row.GetDateTime(field)
+
+	return !at.IsZero() && at.Time().Before(t)
 }

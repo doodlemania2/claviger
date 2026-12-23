@@ -133,6 +133,8 @@ func ConnectionNotices(app core.App, rec *core.Record) []Notice {
 		return out
 	}
 
+	out = append(out, lapsedMembersNotice(app, c)...)
+
 	if out = append(out, lastOwnerNotice(app, c)...); len(c.RoleMapping) == 0 {
 		return out
 	}

@@ -141,7 +141,7 @@ export function ssoSection(getOrg) {
             text = `The TXT record is missing since ${String(d.missing.since).slice(0, 10)}. Publish it again`
                 + (d.missing.lapsesAt ? `, or the claim lapses after ${String(d.missing.lapsesAt).slice(0, 10)}.` : ".");
         } else if (d.lapsedAt) {
-            text = `Lapsed ${String(d.lapsedAt).slice(0, 10)}: the TXT record stayed away. The memberships that came through it are suspended. Once it is verified again, people come back as they sign in.`;
+            text = `Lapsed ${String(d.lapsedAt).slice(0, 10)}: the TXT record stayed away. The memberships that came through it are suspended. Once it is verified again, or the address of an account is changed to another verified domain, people come back as they sign in.`;
         }
         return text ? t.div({ className: "txt-sm", "html-data-sso-domain-note": "" }, text) : null;
     }

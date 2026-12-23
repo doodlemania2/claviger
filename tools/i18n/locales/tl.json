@@ -753,6 +753,7 @@
   "js.sso.failed": "Hindi natapos ang single sign-on. Subukan muli o gumamit ng ibang paraan ng pag-sign in.",
   "js.sso.err.email_unverified": "May account na may ganitong address, pero hindi ito kinukumpirma ng identity provider ng iyong organisasyon. Humingi ng tulong sa isang administrator.",
   "js.sso.err.linked_elsewhere": "Ang account na may ganitong address ay naka-link sa single sign-on ng ibang organisasyon. Humingi ng tulong sa isang administrator.",
+  "js.sso.err.address_lapsed": "Ang iyong account ay may address pa rin sa domain na hindi na napapatunayan ng iyong organisasyon na pag-aari nito, kaya suspendido ang iyong pagiging miyembro. Hilingin sa isang administrator na i-verify muli ang domain o ipabago ang iyong address.",
   "js.sso.err.no_account": "Wala ka pang account, at hindi gumagawa ng account ang iyong organisasyon sa pag-sign in. Magtanong sa isang administrator.",
   "js.sso.err.other_browser": "Sa ibang browser sinimulan ang pag-sign in. Magsimula ulit dito.",
   "js.sso.err.expired": "Masyadong natagalan ang pag-sign in. Magsimula ulit.",

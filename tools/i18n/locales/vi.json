@@ -753,6 +753,7 @@
   "js.sso.failed": "Đăng nhập một lần chưa hoàn tất. Hãy thử lại hoặc dùng cách đăng nhập khác.",
   "js.sso.err.email_unverified": "Đã có tài khoản với địa chỉ này, nhưng nhà cung cấp danh tính của tổ chức bạn không xác nhận địa chỉ. Hãy nhờ quản trị viên hỗ trợ.",
   "js.sso.err.linked_elsewhere": "Tài khoản có địa chỉ này đã được liên kết với đăng nhập một lần của một tổ chức khác. Hãy nhờ quản trị viên trợ giúp.",
+  "js.sso.err.address_lapsed": "Tài khoản của bạn vẫn có địa chỉ thuộc một tên miền mà tổ chức của bạn không còn chứng minh được quyền sở hữu, nên tư cách thành viên của bạn bị tạm ngưng. Hãy nhờ quản trị viên xác minh lại tên miền đó hoặc đổi địa chỉ của bạn.",
   "js.sso.err.no_account": "Bạn chưa có tài khoản và tổ chức của bạn không tạo tài khoản khi đăng nhập. Hãy hỏi quản trị viên.",
   "js.sso.err.other_browser": "Phiên đăng nhập được bắt đầu ở trình duyệt khác. Hãy bắt đầu lại tại đây.",
   "js.sso.err.expired": "Đăng nhập mất quá nhiều thời gian. Hãy bắt đầu lại.",

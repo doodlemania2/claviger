@@ -753,6 +753,7 @@
   "js.sso.failed": "单点登录未完成。请重试或使用其他登录方式。",
   "js.sso.err.email_unverified": "已有使用此地址的账户，但您所在组织的身份提供商未确认该地址。请联系管理员。",
   "js.sso.err.linked_elsewhere": "使用此地址的账户已关联到另一个组织的单点登录。请向管理员寻求帮助。",
+  "js.sso.err.address_lapsed": "您账户的地址所属的域名，您的组织已无法证明其所有权，因此您的成员资格已被暂停。请让管理员重新验证该域名，或为您更改地址。",
   "js.sso.err.no_account": "您还没有账户，且您的组织不会在登录时创建账户。请联系管理员。",
   "js.sso.err.other_browser": "登录是在另一个浏览器中发起的。请在此重新开始。",
   "js.sso.err.expired": "登录耗时过长。请重新开始。",

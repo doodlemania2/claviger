@@ -752,6 +752,7 @@
   "js.sso.failed": "Single sign-on did not complete. Try again or use another sign-in method.",
   "js.sso.err.email_unverified": "An account with this address exists, but your organization's identity provider does not confirm the address. Ask an administrator for help.",
   "js.sso.err.linked_elsewhere": "An account with this address is linked to the single sign-on of another organization. Ask an administrator for help.",
+  "js.sso.err.address_lapsed": "Your account still has an address at a domain that your organization no longer proves to own, so your membership is suspended. Ask an administrator to verify that domain again or to have your address changed.",
   "js.sso.err.no_account": "There is no account for you yet, and your organization does not create accounts at sign-in. Ask an administrator.",
   "js.sso.err.other_browser": "The sign-in was started in another browser. Start again here.",
   "js.sso.err.expired": "The sign-in took too long. Start again.",

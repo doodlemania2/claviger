@@ -2,6 +2,7 @@ package sso
 
 import (
 	"context"
+	"net/http"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 
@@ -32,21 +33,26 @@ type lapseReturn struct {
 // The lapse began when the TXT record was last seen (_orgMembers.ssoLapsedSince),
 // not when it was missed or when the grace period was over.
 //
+// The address of the account must be at a domain that the organization holds a
+// verified claim for by now: the lapsed one again, or another one after the
+// address was changed. It is not enough that the provider asserts such an
+// address, because whoever has the mailbox of the account can reset its
+// password. The sign-in is refused otherwise, and lapsedMembersNotice tells the
+// administrators what to do.
+//
 // A membership whose status somebody changed since has lost its mark and stays
-// as it is. So does one whose account has an address at another domain now: that
-// may be the address of whoever had the mailbox, and an administrator decides.
+// as it is.
 func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Record, id *Identity) error {
 	id.returned = nil // the transaction may run again
 
-	domain := m.GetString("ssoLapsedDomain")
-	if domain == "" || m.GetString("status") != core.OrgStatusSuspended {
+	domain := core.MemberSuspendedByLapse(m)
+	if domain == "" {
 		return nil
 	}
 
-	if core.SSOEmailDomain(user.Email()) != domain {
-		tx.Logger().Warn("A membership stays suspended after a domain lapse: the address of the account changed meanwhile", "member", m.Id)
-
-		return nil
+	if !core.OrgHoldsSSODomain(tx, m.GetString("org"), core.SSOEmailDomain(user.Email())) {
+		return newErr(http.StatusForbidden, "address_lapsed",
+			"The account has an address at a domain that the organization no longer proves to own, so the membership stays suspended.")
 	}
 
 	org, err := tx.FindRecordById(core.CollectionNameOrgs, m.GetString("org"))
@@ -69,7 +75,7 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 
 	status := core.OrgStatusActive
 
-	if _, err := core.UpdateOrgMember(tx, ctx, &core.OrgActor{System: true}, org, m, core.OrgMemberPatch{Status: &status}); err != nil {
+	if _, err := core.UpdateOrgMember(tx, ctx, &core.OrgActor{System: true}, org, m, core.OrgMemberPatch{Status: &status, LapseSettled: true}); err != nil {
 		return err
 	}
 
@@ -102,6 +108,42 @@ func provisionAndTell(app core.App, ctx context.Context, ip string, c *Connectio
 	})
 
 	return out, nil
+}
+
+// lapsedMembersNotice names the members who cannot come back yet (comeBack).
+func lapsedMembersNotice(app core.App, c *Connection) []Notice {
+	rows, err := app.FindRecordsByFilter(core.CollectionNameOrgMembers,
+		"org={:o} && status='suspended' && ssoLapsedDomain!=''", "created", 0, 0, dbx.Params{"o": c.OrgId})
+	if err != nil {
+		return nil
+	}
+
+	names, held := []string{}, map[string]bool{}
+
+	for _, m := range rows {
+		u, err := core.FindOrgUser(app, m.GetString("user"))
+		if err != nil {
+			continue
+		}
+
+		domain := core.SSOEmailDomain(u.Email())
+		if _, ok := held[domain]; !ok {
+			held[domain] = core.OrgHoldsSSODomain(app, c.OrgId, domain)
+		}
+
+		if !held[domain] {
+			names = append(names, memberName(app, m))
+		}
+	}
+
+	if len(names) == 0 {
+		return nil
+	}
+
+	return []Notice{{"lapsed_members", "These people stay suspended after a domain lapse, because the address of their account is at a domain that " +
+		"this organization has not verified: " + someNames(names) + ". Verify that domain again, or, if it is no longer yours, have a superuser " +
+		"change the address of each account to a domain that you have verified. They come back at their next single sign-on. Do not reactivate " +
+		"them by hand before that: whoever receives the mail of the old address can sign in to the account."}}
 }
 
 // markLapsed notes on a suspended membership which lapse did it.
