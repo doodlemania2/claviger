@@ -114,7 +114,7 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 						"An account with this address exists, but the identity provider does not confirm the address.")
 				}
 
-				if err := takeOverUnverified(tx, base, ip, u); err != nil {
+				if err := takeOverUnverified(tx, base, ip, c.OrgId, u); err != nil {
 					return err
 				}
 
@@ -254,8 +254,9 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 
 // takeOverUnverified claims a pre-registered, unverified account for the person
 // the identity provider just vouched for: it is marked verified and every
-// secret the pre-registerer set is dropped (password, token key, passkeys, API keys, TOTP).
-func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Record) error {
+// secret the pre-registerer set is dropped (password, token key, passkeys, API keys, TOTP),
+// with the recovery codes and the memberships of any org but orgId, the connection's.
+func takeOverUnverified(tx core.App, base context.Context, ip, orgId string, u *core.Record) error {
 	if u.Verified() {
 		return nil
 	}
@@ -270,5 +271,9 @@ func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Re
 		return err
 	}
 
-	return core.RemoveSquatterCredentials(actx, u)
+	if err := core.RemoveSquatterCredentials(actx, u); err != nil {
+		return err
+	}
+
+	return core.RemoveSquatterMembershipsExcept(actx, u, orgId)
 }

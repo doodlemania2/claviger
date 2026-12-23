@@ -37,9 +37,15 @@ func RemoveSquatterCredentials(app App, record *Record) error {
 // RemoveSquatterMemberships deletes the organization memberships and the live
 // recovery codes of record: access to organizations the pre-registerer got
 // (invited, added by a manager, or self-enrolled) for an account that is not
-// theirs after all. Not called by the SSO takeover, which is about to grant its
-// own membership.
+// theirs after all.
 func RemoveSquatterMemberships(app App, record *Record) error {
+	return RemoveSquatterMembershipsExcept(app, record, "")
+}
+
+// RemoveSquatterMembershipsExcept is RemoveSquatterMemberships that keeps the
+// membership of one org: the SSO takeover keeps the one of the connection's own
+// org, which vouches for the person (it may have been provisioned for them).
+func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) error {
 	for _, name := range []string{CollectionNameOrgMembers, CollectionNameRecoveryCodes} {
 		rows, err := app.FindAllRecords(name, dbx.HashExp{"user": record.Id})
 		if err != nil {
@@ -47,6 +53,10 @@ func RemoveSquatterMemberships(app App, record *Record) error {
 		}
 
 		for _, row := range rows {
+			if keepOrg != "" && name == CollectionNameOrgMembers && row.GetString("org") == keepOrg {
+				continue
+			}
+
 			if err := app.Delete(row); err != nil {
 				return err
 			}
