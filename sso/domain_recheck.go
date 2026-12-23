@@ -213,12 +213,6 @@ func updateClaim(app core.App, ctx context.Context, id string, change func(r *co
 	return out, err
 }
 
-func dateOf(t time.Time) types.DateTime {
-	d, _ := types.ParseDateTime(t)
-
-	return d
-}
-
 func clearMissing(r *core.Record) {
 	for _, f := range []string{"missingSince", "warnedAt", "lapsedAt"} {
 		r.Set(f, types.DateTime{})

@@ -2,6 +2,7 @@ package apis
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -142,14 +143,17 @@ func ssoDomainsDelete(e *core.RequestEvent) error {
 	return e.NoContent(http.StatusNoContent)
 }
 
-// bindSSODomainRecheck registers the daily check of the verified claims. It is
-// a shared job: with several replicas one of them runs it.
+// bindSSODomainRecheck registers the daily job: the verified claims, the roles
+// that rest on withheld groups. It is a shared job: with several replicas one of them runs it.
 func bindSSODomainRecheck(app core.App) {
 	app.Cron().Add(sso.DomainRecheckCronID, sso.DomainRecheckCronExpr, func() {
 		ctx := core.WithAuditContext(context.Background(), core.AuditActor{Type: core.AuditActorTypeSystem}, "")
 
-		if err := sso.RecheckDomains(app, ctx, time.Now()); err != nil {
-			app.Logger().Error("The daily check of the single sign-on domains failed", "error", err.Error())
+		if err := errors.Join(
+			sso.RecheckDomains(app, ctx, time.Now()),
+			sso.DropWithheldRoles(app, ctx, time.Now()),
+		); err != nil {
+			app.Logger().Error("The daily single sign-on job failed", "error", err.Error())
 		}
 	})
 }

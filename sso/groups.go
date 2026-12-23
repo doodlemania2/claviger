@@ -3,12 +3,8 @@ package sso
 import (
 	"context"
 	"strings"
-	"time"
-
-	"ganigeorgiev.com/pocketbase/dbx"
 
 	"github.com/doodlemania2/claviger/core"
-	"github.com/doodlemania2/claviger/tools/types"
 )
 
 // What the provider said about a person's groups (Identity.GroupsState).
@@ -30,8 +26,6 @@ const (
 	// samlAttrGroupsLink is sent by Entra ID in place of the groups when a
 	// person is in more than 150.
 	samlAttrGroupsLink = "http://schemas.microsoft.com/claims/groups.link"
-
-	groupsNoticeDays = 30
 )
 
 // oidcGroupsState reads the state from verified ID token claims.
@@ -75,25 +69,48 @@ func samlGroupsState(s samlSettings, attrs map[string][]string) string {
 
 // wantedRole is the role the connection gives this person. known is false when
 // the mapping needs groups that the provider withheld: the role is then only
-// good for a new member, and says nothing about an existing one.
+// good for a new member, and says nothing about an existing one (withheld.go).
 func wantedRole(c *Connection, id *Identity) (role string, known bool) {
-	role = MapRole(c, id.Groups)
-	if role == "" {
-		role = c.DefaultRole
+	if len(c.RoleMapping) > 0 && (id.GroupsState == GroupsOverage || id.GroupsState == GroupsUnsupported) {
+		return lowestRole(c), false
 	}
 
-	if role == "" {
-		role = core.OrgRoleMember
+	if role = MapRole(c, id.Groups); role == "" {
+		return defaultRole(c), true
 	}
 
-	// never owner, whatever a stored mapping says
+	return neverOwner(role), true
+}
+
+// defaultRole is the role without any mapped group.
+func defaultRole(c *Connection) string {
+	if c.DefaultRole == "" {
+		return core.OrgRoleMember
+	}
+
+	return neverOwner(c.DefaultRole)
+}
+
+// lowestRole is the least that the groups could have said.
+func lowestRole(c *Connection) string {
+	low := defaultRole(c)
+
+	for _, role := range c.RoleMapping {
+		if r := core.OrgRoleRank(role); r > 0 && r < core.OrgRoleRank(low) {
+			low = role
+		}
+	}
+
+	return low
+}
+
+// neverOwner holds whatever a stored connection says.
+func neverOwner(role string) string {
 	if role == core.OrgRoleOwner {
-		role = core.OrgRoleAdmin
+		return core.OrgRoleAdmin
 	}
 
-	withheld := id.GroupsState == GroupsOverage || id.GroupsState == GroupsUnsupported
-
-	return role, len(c.RoleMapping) == 0 || !withheld
+	return role
 }
 
 // noteGroupsWithheld records that a sign-in could not follow the role mapping.
@@ -105,9 +122,7 @@ func noteGroupsWithheld(app core.App, ctx context.Context, c *Connection, user *
 		map[string]any{"orgId": c.OrgId, "connection": c.Id, "user": user.Id, "groups": id.GroupsState, "role": role})
 }
 
-// ConnectionNotices lists what an administrator should know about a stored
-// connection. The one about overage goes away by itself, 30 days after the last
-// sign-in it happened to.
+// ConnectionNotices lists what an administrator should know about a stored connection.
 func ConnectionNotices(app core.App, rec *core.Record) []Notice {
 	out := []Notice{}
 
@@ -118,21 +133,9 @@ func ConnectionNotices(app core.App, rec *core.Record) []Notice {
 
 	if googleWithoutGroups(c) {
 		return append(out, Notice{"groups_unsupported",
-			"Google sends no groups over OpenID Connect, so the role mapping is not applied: new people get the default role and " +
-				"existing members keep the role they have. Use the SAML connection type to send Google groups, or map on the claim hd."})
+			"Google sends no groups over OpenID Connect, so the role mapping is not applied: new people get the lowest role that the default role " +
+				"and the mapping name, and existing members keep the role they have. Use the SAML connection type to send Google groups, or map on the claim hd."})
 	}
 
-	since := types.NowDateTime().Add(-groupsNoticeDays * 24 * time.Hour)
-
-	n, err := app.CountRecords(core.CollectionNameAuditLog, dbx.HashExp{
-		"targetCollection": core.CollectionNameSSOConnections, "targetId": rec.Id, "action": core.AuditActionSSOGroupsWithheld,
-	}, dbx.NewExp("[[created]] >= {:since}", dbx.Params{"since": since.String()}))
-	if err == nil && n > 0 {
-		out = append(out, Notice{"groups_overage",
-			"In the last 30 days the identity provider left out the groups of at least one person because there were too many. " +
-				"The role mapping was not applied to them: new people got the default role and existing members kept the role they had, " +
-				"even if they left a group. Limit the groups that are sent to the ones assigned to the application, or map on app roles."})
-	}
-
-	return out
+	return append(out, withheldNotice(app, c)...)
 }
