@@ -417,7 +417,7 @@ failing is a `Warn`).
 | `email`, `email_verified` | With the `email` scope. |
 | `name`, `preferred_username`, `updated_at` | With the `profile` scope, when the collection has `name` / `username` fields. |
 | `sid` | The Claviger session id (#93). Revoking the session ends the refresh chain. |
-| `auth_time` | When the user signed in. |
+| `auth_time` | When the user finished signing in here (after the second factor, or on the return from a provider), in whole seconds. A refresh keeps it, and single sign-on repeats the old one: an app that needs a new one must send `prompt=login`. |
 | `acr` | `urn:claviger:acr:passkey` (fresh passkey assertion), `urn:claviger:acr:mfa` (TOTP or MFA completed), `urn:claviger:acr:sms` (a code sent by text message), else `urn:claviger:acr:password`. Kept across refreshes. |
 | `amr` | `["hwk","user"]` for a passkey; `["pwd"]`; `["pwd","otp","mfa"]` for password plus authenticator app; `["pwd","mfa"]` for collection MFA; `["otp"]` for email OTP; `["sms"]` for a code sent by text message ([sms-sign-in.md](sms-sign-in.md)). |
 | `phone_number`, `phone_number_verified` | With the `phone` scope, for a collection that signs in by text message ([sms-sign-in.md](sms-sign-in.md)). |
