@@ -22,12 +22,17 @@ const (
 	claimCollection = "collection"
 	claimSid        = "sid"
 	claimACR        = "acr"
+	// claimProviderAuthTime is when the person signed in at the provider that
+	// vouched for them ("Continue with ..."), as that provider says. Absent: no
+	// provider was used, or it does not say. auth_time stays the time of our own
+	// sign-in: apps compare it with their clock, and many providers do not tell.
+	claimProviderAuthTime = "provider_auth_time"
 )
 
 // SupportedClaims is what the discovery document advertises.
 var SupportedClaims = []string{
 	"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "sid", "azp", "at_hash", "c_hash",
-	claimCollection, "email", "email_verified", "name", "preferred_username", "updated_at",
+	claimProviderAuthTime, claimCollection, "email", "email_verified", "name", "preferred_username", "updated_at",
 	"phone_number", "phone_number_verified",
 }
 
@@ -109,6 +114,10 @@ func (s *Store) SetUserinfoFromRequest(_ context.Context, ui *oidc.UserInfo, r o
 
 	if g.sid != "" {
 		ui.AppendClaims(claimSid, g.sid)
+
+		if facts, err := core.FindSessionFacts(s.app, g.sid); err == nil && !facts.ProviderAuthTime.IsZero() {
+			ui.AppendClaims(claimProviderAuthTime, facts.ProviderAuthTime.Unix())
+		}
 	}
 
 	if g.acr != "" {

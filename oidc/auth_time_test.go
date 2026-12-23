@@ -563,7 +563,7 @@ func orgSSOCase(t *testing.T) *authTimeCase {
 // ---- what else could give an app an old time
 
 // The provider's own auth_time never becomes ours: ours is when the person came
-// back, even if they signed in at the provider long ago.
+// back, even if they signed in at the provider long ago (provider_auth_time).
 func TestAuthTimeIsNotTheProvidersOwn(t *testing.T) {
 	p := newStubProvider(t)
 	p.claims = jwt.MapClaims{"sub": "stub-1", "auth_time": time.Now().Add(-3 * time.Hour).Unix()}
@@ -580,7 +580,13 @@ func TestAuthTimeIsNotTheProvidersOwn(t *testing.T) {
 	}}
 
 	got := c.run(client, nil)
-	got.mustBeOf(t, "Microsoft with a live session", authTimeOf(t, e.mustExchange(client, "", got.result)))
+	tokens := e.mustExchange(client, "", got.result)
+	got.mustBeOf(t, "Microsoft with a live session", authTimeOf(t, tokens))
+
+	// the app can tell all the same
+	if _, claims := decodeJWT(t, tokens["id_token"].(string)); claims["provider_auth_time"] != float64(p.claims["auth_time"].(int64)) {
+		t.Fatalf("provider_auth_time %v", claims["provider_auth_time"])
+	}
 }
 
 // prompt=login leaves no way to go on with an account the browser already has.

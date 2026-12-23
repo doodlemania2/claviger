@@ -461,6 +461,9 @@ func TestAuthnContextMapping(t *testing.T) {
 		{"password", true, "pwd hwk user", oidc.ACRPasskey}, // a fresh passkey step-up on top of a password sign-in
 		{"mfa", true, "pwd mfa hwk user", oidc.ACRPasskey},
 		{"", false, "pwd", oidc.ACRPassword},
+		{"oauth2", false, "fed", oidc.ACRPassword}, // nobody typed a password here
+		{"oauth2", true, "fed hwk user", oidc.ACRPasskey},
+		{"sms", false, "sms", oidc.ACRSMS},
 	}
 
 	for _, c := range cases {

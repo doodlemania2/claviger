@@ -252,6 +252,7 @@ func checkMFA(e *core.RequestEvent, authRecord *core.Record, currentAuthMethod s
 		mfa.SetCollectionRef(authRecord.Collection().Id)
 		mfa.SetRecordRef(authRecord.Id)
 		mfa.SetMethod(currentAuthMethod)
+		rememberFirstFactor(e, mfa) // fork
 		if err := e.App.Save(mfa); err != nil {
 			return "", firstApiError(err, e.InternalServerError("Failed to create MFA record", err))
 		}
@@ -289,6 +290,7 @@ func checkMFA(e *core.RequestEvent, authRecord *core.Record, currentAuthMethod s
 		return "", e.BadRequestError("An authenticator app code is required.", nil)
 	}
 
+	recallFirstFactor(e, mfa, currentAuthMethod) // fork
 	deleteMFA()
 
 	return "", nil

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -375,7 +376,7 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	authTime := auth.authTime
 
-	if msg := freshEnough(e, req, auth); msg != "" {
+	if msg := freshEnough(e, demandOf(req), auth); msg != "" {
 		return jsonError(e, http.StatusUnauthorized, msg)
 	}
 
@@ -421,9 +422,10 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 	var sess struct {
 		Created    types.DateTime `db:"created"`
 		AuthMethod string         `db:"authMethod"`
+		Factors    string         `db:"factors"`
 	}
 	if err := m.app.ConcurrentDB().NewQuery(
-		"SELECT [[created]], [[authMethod]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
+		"SELECT [[created]], [[authMethod]], [[factors]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
 	).Bind(dbx.Params{"sid": sid}).One(&sess); err != nil {
 		return grantAuth{}, http.StatusUnauthorized, "oidc.err.freshRequired"
 	}
@@ -433,9 +435,9 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 		return grantAuth{}, http.StatusUnauthorized, "oidc.err.tooOld"
 	}
 
-	amr, acr := authnContext(sess.AuthMethod, apis.HasFreshPasskey(e, maxSignInAge))
+	amr, acr := authnContext(sess.AuthMethod, apis.HasFreshPasskey(e, maxSignInAge), strings.Fields(sess.Factors)...)
 
-	return grantAuth{sid: sid, acr: acr, amr: amr, authTime: authTime, method: sess.AuthMethod}, 0, ""
+	return grantAuth{sid: sid, acr: acr, amr: amr, authTime: authTime, provider: slices.Contains(amr, amrProvider)}, 0, ""
 }
 
 // grantAuth is how and when the user authenticated.
@@ -443,7 +445,7 @@ type grantAuth struct {
 	sid, acr string
 	amr      []string
 	authTime time.Time
-	method   string // of the Claviger session, for a sign-in just made
+	provider bool // a provider vouched for the person (only for a sign-in just made)
 }
 
 var (
@@ -512,42 +514,6 @@ func ssoCookieValue(r *http.Request) string {
 	}
 
 	return ""
-}
-
-// authnContext maps how the session was authenticated to the amr values (RFC
-// 8176) and the acr the provider asserts.
-func authnContext(sessionMethod string, freshPasskey bool) ([]string, string) {
-	var amr []string
-
-	switch sessionMethod {
-	case core.MFAMethodWebAuthn, core.SessionAuthMethodDiscover:
-		amr = []string{"hwk", "user"}
-	case core.MFAMethodTOTP:
-		amr = []string{"pwd", "otp", "mfa"}
-	case core.SessionAuthMethodMFA:
-		amr = []string{"pwd", "mfa"}
-	case core.MFAMethodOTP:
-		amr = []string{"otp"}
-	case core.SessionAuthMethodSMS:
-		amr = []string{"sms"}
-	default:
-		amr = []string{"pwd"}
-	}
-
-	if freshPasskey && !slices.Contains(amr, "hwk") {
-		amr = append(amr, "hwk", "user")
-	}
-
-	switch {
-	case slices.Contains(amr, "hwk"):
-		return amr, ACRPasskey
-	case slices.Contains(amr, "mfa"):
-		return amr, ACRMFA
-	case slices.Contains(amr, "sms"):
-		return amr, ACRSMS
-	}
-
-	return amr, ACRPassword
 }
 
 // ---- consent -------------------------------------------------------------

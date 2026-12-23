@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/doodlemania2/claviger/apis"
+	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/sso/samltest"
 	"github.com/doodlemania2/claviger/tools/security"
 )
@@ -39,6 +40,30 @@ func (e *ssoEnv) freshFor(b *ssoBrowser, back *url.URL) any {
 	return claims["freshFor"]
 }
 
+// setStrict turns requireAuthTime of the connection on or off.
+func (e *ssoEnv) setStrict(connID string, on bool) {
+	e.t.Helper()
+
+	rec, err := e.app.FindRecordById(core.CollectionNameSSOConnections, connID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	config := map[string]any{}
+	_ = rec.UnmarshalJSONField("config", &config)
+
+	if config == nil {
+		config = map[string]any{}
+	}
+
+	config["requireAuthTime"] = on
+	rec.Set("config", config)
+
+	if err := e.app.Save(rec); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func TestSSOFreshSignInOIDC(t *testing.T) {
 	env := newSSOEnv(t)
 	connID, _ := env.setupConnection(ssoSetup{Enabled: true, JIT: true, Verified: true})
@@ -50,15 +75,19 @@ func TestSSOFreshSignInOIDC(t *testing.T) {
 		demanded bool
 		maxAge   time.Duration
 		authTime any
+		strict   bool
 		ok       bool
 	}{
-		{"ordinary, live session", false, 0, ago(time.Hour), true},
-		{"ordinary, does not say", false, 0, nil, true},
-		{"signed in again", true, 0, ago(0), true},
-		{"live session", true, 0, ago(time.Hour), false},
-		{"does not say", true, 0, nil, false},
-		{"within max_age", true, 2 * time.Hour, ago(time.Hour), true},
-		{"older than max_age", true, 30 * time.Minute, ago(time.Hour), false},
+		{"ordinary, live session", false, 0, ago(time.Hour), false, true},
+		{"ordinary, does not say", false, 0, nil, false, true},
+		{"signed in again", true, 0, ago(0), false, true},
+		{"live session", true, 0, ago(time.Hour), false, false},
+		{"does not say", true, 0, nil, false, true},
+		{"does not say but must", true, 0, nil, true, false},
+		{"a clock four minutes off", true, 0, ago(4 * time.Minute), false, true},
+		{"six minutes ago", true, 0, ago(6 * time.Minute), false, false},
+		{"within max_age", true, 2 * time.Hour, ago(time.Hour), false, true},
+		{"older than max_age", true, 30 * time.Minute, ago(time.Hour), false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.demanded {
@@ -66,6 +95,8 @@ func TestSSOFreshSignInOIDC(t *testing.T) {
 			} else {
 				apis.SetFreshSignInResolver(env.app, nil)
 			}
+
+			env.setStrict(connID, c.strict)
 
 			b := env.browser()
 
@@ -112,8 +143,15 @@ func TestSSOFreshSignInSAML(t *testing.T) {
 
 	env.demand(0)
 
-	if req, _, back := signIn(time.Now().Add(-time.Hour)); !req.ForceAuthn || back.Query().Get("sso_error") != "not_fresh" {
+	// many providers ignore ForceAuthn: no proof, but no lockout either
+	if req, b, back := signIn(time.Now().Add(-time.Hour)); !req.ForceAuthn || back.Query().Get("sso_code") == "" || env.freshFor(b, back) != "request-key" {
 		t.Fatalf("a live session: ForceAuthn %v, %s", req.ForceAuthn, back)
+	}
+
+	env.setStrict(connID, true)
+
+	if _, _, back := signIn(time.Now().Add(-time.Hour)); back.Query().Get("sso_error") != "not_fresh" {
+		t.Fatalf("a live session, strict: %s", back)
 	}
 
 	_, b, back := signIn(time.Now())

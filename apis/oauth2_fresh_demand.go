@@ -34,10 +34,13 @@ import (
 //     with that key (SignedInFreshFor). A browser that hides the demand from
 //     this code gets an ordinary sign-in, and the request refuses it.
 //
-// What stays open: a provider that does not say when the person signed in
-// (Microsoft without the auth_time optional claim, Google without session age
-// claims, Apple, plain OAuth2) cannot be checked. Its answer is accepted with a
-// warning in the log, unless the provider's extra has requireAuthTime.
+// An answer that proves nothing is accepted with a warning in the log: refusing
+// it would lock out everybody whose provider does not say when the person signed
+// in (Microsoft without the auth_time optional claim, Google without session age
+// claims, plain OAuth2) or cannot be told to ask again (Google, Apple, many SAML
+// providers). The session keeps what the provider did say, and the app reads it
+// as provider_auth_time in its ID token. requireAuthTime in the provider's extra
+// is the strict form: no proof, no sign-in.
 
 // OAuth2NotFreshCode is the code in data.oauth2 of an auth-with-oauth2 error
 // when the provider used a sign-in it already had and a new one was demanded.
@@ -48,6 +51,11 @@ const (
 	freshSignInResolverKey = "@clvFreshSignInResolver"
 	oauth2FreshAttemptsKey = "@clvOAuth2FreshAttempts"
 	extraRequireAuthTime   = "requireAuthTime"
+
+	// oauth2FreshDemandSkew comes on top of oauth2FreshLoginSkew: five minutes in
+	// all, for a provider or a server whose clock is off. A refusal here locks a
+	// person out, and a provider sign-in of a few minutes ago is still theirs.
+	oauth2FreshDemandSkew = 4 * time.Minute
 
 	// a max_age beyond this asks for nothing (and must not overflow)
 	freshSignInMaxAge = 10 * 365 * 24 * time.Hour
@@ -226,10 +234,15 @@ func oauth2AsksForIDToken(provider string) bool {
 // ---- the answer ----------------------------------------------------------------
 
 // checkOAuth2Fresh is called by auth-with-oauth2 once the code is redeemed. It
-// does nothing for an ordinary sign-in.
+// notes when the person signed in at the provider, if the provider says, and
+// for a demanding request it checks that.
 func checkOAuth2Fresh(e *core.RequestEvent, form *recordOAuth2LoginForm, provider auth.Provider, token *oauth2.Token) error {
+	claims := oauth2IDTokenClaims(token)
+
 	a := takeOAuth2Fresh(e.App, form.Code)
 	if a == nil {
+		setProviderAuthTime(e, oauth2AuthTime(claims))
+
 		return nil
 	}
 
@@ -237,51 +250,78 @@ func checkOAuth2Fresh(e *core.RequestEvent, form *recordOAuth2LoginForm, provide
 		return oauth2NotFresh(errors.New("the answer is not of this attempt"))
 	}
 
-	_, err := oauth2FreshLogin(form.Provider, token, a.nonce, a.leftAt.Add(-a.demand.MaxAge))
-	if err == nil {
-		err = oauth2FreshUnsaid(e.App, form.Provider, token, cast.ToBool(provider.Extra()[extraRequireAuthTime]))
+	// without our nonce the ID token says nothing about this attempt
+	if claims["nonce"] == nil {
+		claims = nil
 	}
 
-	if err != nil {
+	at := oauth2AuthTime(claims)
+
+	if err := a.check(e.App, token, claims != nil, at, cast.ToBool(provider.Extra()[extraRequireAuthTime])); err != nil {
 		e.App.Logger().Warn("OAuth2 sign-in refused: a new one was demanded", "provider", form.Provider, "error", err)
 
 		return oauth2NotFresh(err)
 	}
 
+	setProviderAuthTime(e, at)
 	markSignedInFresh(e, a.demand.Key)
 
 	return nil
 }
 
-// oauth2FreshUnsaid decides about an answer that does not say when the person
-// signed in.
-func oauth2FreshUnsaid(app core.App, provider string, token *oauth2.Token, required bool) error {
-	claims := jwt.MapClaims{}
-
-	raw, _ := token.Extra("id_token").(string)
-	if raw != "" {
-		_, _, _ = jwt.NewParser().ParseUnverified(raw, claims) // oauth2FreshLogin parsed it
-	} else if oauth2AsksForIDToken(provider) {
-		return errors.New("the ID token that was asked for is missing")
+func (a *oauth2FreshAttempt) check(app core.App, token *oauth2.Token, bound bool, at time.Time, strict bool) error {
+	var err error
+	if bound {
+		_, err = oauth2FreshLogin(a.provider, token, a.nonce, a.leftAt.Add(-a.demand.MaxAge-oauth2FreshDemandSkew))
 	}
 
-	return freshSignInUnsaid(app, provider, cast.ToInt64(claims["auth_time"]) > 0, required)
+	stale := errors.Is(err, errOAuth2FreshLoginStale)
+	if err != nil && !stale {
+		return err
+	}
+
+	return freshSignInVerdict(app, a.provider, !at.IsZero(), stale, strict)
 }
 
-// freshSignInUnsaid accepts a sign-in of unknown age only where the provider
-// is not obliged to tell: OpenID Connect requires auth_time when max_age is
-// sent, Microsoft, Google, Apple and plain OAuth2 leave it out.
-func freshSignInUnsaid(app core.App, provider string, said, required bool) error {
-	if said {
+// oauth2IDTokenClaims are the claims of the ID token (nil: there is none). It
+// came straight from the provider, see oauth2FreshLogin.
+func oauth2IDTokenClaims(token *oauth2.Token) jwt.MapClaims {
+	raw, _ := token.Extra("id_token").(string)
+	claims := jwt.MapClaims{}
+
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, claims); err != nil {
 		return nil
 	}
 
-	if required || oauth2IsOIDC(provider) {
+	return claims
+}
+
+func oauth2AuthTime(claims jwt.MapClaims) time.Time {
+	if at := cast.ToInt64(claims["auth_time"]); at > 0 {
+		return time.Unix(at, 0)
+	}
+
+	return time.Time{}
+}
+
+// freshSignInVerdict decides about an answer to a demand. said: the provider
+// tells when the person signed in; stale: that was too long ago.
+//
+// Too old is refused only where the provider was told to ask in a way it has to
+// follow (Microsoft and OpenID Connect prompt=login). Everything else that is
+// no proof passes, unless the administrator chose the strict form.
+func freshSignInVerdict(app core.App, provider string, said, stale, strict bool) error {
+	switch {
+	case said && !stale:
+		return nil
+	case stale && (strict || provider == auth.NameMicrosoft || oauth2IsOIDC(provider)):
+		return errOAuth2FreshLoginStale
+	case strict:
 		return errors.New("the provider does not say when the person signed in")
 	}
 
-	app.Logger().Warn("A new sign-in was demanded and the provider does not say whether it asked",
-		slog.String("provider", provider))
+	app.Logger().Warn("A new sign-in was demanded and the provider did not prove one",
+		slog.String("provider", provider), slog.Bool("saysWhen", said))
 
 	return nil
 }

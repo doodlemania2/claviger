@@ -151,7 +151,7 @@ func InvalidateSessionCache(app App) {
 // CreateSession inserts a session for the auth record and returns its id.
 //
 // expires is normally the expiration of the token the session backs.
-func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string, expires time.Time) (string, error) {
+func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string, expires time.Time, facts ...SessionFacts) (string, error) {
 	if authRecord == nil || !authRecord.Collection().IsAuth() {
 		return "", ErrNotAuthRecord
 	}
@@ -168,7 +168,7 @@ func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string
 	now := types.NowDateTime().String()
 	exp, _ := types.ParseDateTime(expires.UTC())
 
-	_, err := app.NonconcurrentDB().Insert(CollectionNameSessions, dbx.Params{
+	params := dbx.Params{
 		"id":            id,
 		"collectionRef": authRecord.Collection().Id,
 		"recordRef":     authRecord.Id,
@@ -180,8 +180,13 @@ func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string
 		"authMethod":    authMethod,
 		"revoked":       false,
 		"revokedReason": "",
-	}).Execute()
-	if err != nil {
+	}
+
+	for _, f := range facts {
+		f.addTo(params)
+	}
+
+	if _, err := app.NonconcurrentDB().Insert(CollectionNameSessions, params).Execute(); err != nil {
 		return "", err
 	}
 

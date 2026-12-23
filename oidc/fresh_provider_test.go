@@ -89,17 +89,19 @@ type trip struct {
 	code    string
 	verify  string
 	started map[string]any
+	pkce    pkce
+	tokens  map[string]any
 }
 
 func (b *browser) newTrip(client, provider string, extra url.Values) *trip {
 	b.env.t.Helper()
 
-	reqID, _ := b.startAuthorize(client, authOpts{extra: extra})
+	reqID, p := b.startAuthorize(client, authOpts{extra: extra})
 	if rec := b.do("GET", "/oidc/login?authRequestID="+reqID, nil, nil); rec.Code != 200 {
 		b.env.t.Fatalf("login page: %d", rec.Code)
 	}
 
-	return &trip{b: b, provider: provider, reqID: reqID}
+	return &trip{b: b, provider: provider, reqID: reqID, pkce: p}
 }
 
 var stateParam = regexp.MustCompile(`([?&])state=[^&]*`)
@@ -240,43 +242,62 @@ func TestProviderIsAskedForAFreshSignIn(t *testing.T) {
 	}
 }
 
-// What the provider says about the sign-in decides, on the server.
+// What the provider says about the sign-in decides, on the server, and the app
+// can read in its ID token what is known: amr "fed", and provider_auth_time when
+// the provider said when the person signed in.
 func TestProviderSignInMustBeFresh(t *testing.T) {
 	p := newStubProvider(t)
-	strict := p.config("microsoft", map[string]any{"requireAuthTime": true})
+	strict := map[string]any{"requireAuthTime": true}
 	ago := func(d time.Duration) jwt.MapClaims { return jwt.MapClaims{"auth_time": time.Now().Add(-d).Unix()} }
 
 	for name, c := range map[string]struct {
 		provider core.OAuth2ProviderConfig
 		demand   url.Values
 		claims   jwt.MapClaims
-		nonce    string
-		ok       bool
+		nonce    string // "-": the ID token has none
+		ok, said bool
 	}{
-		"microsoft, signed in again":              {p.config("microsoft", nil), promptLogin, ago(0), "", true},
-		"microsoft, live session":                 {p.config("microsoft", nil), promptLogin, ago(time.Hour), "", false},
-		"microsoft, does not say":                 {p.config("microsoft", nil), promptLogin, jwt.MapClaims{}, "", true},
-		"microsoft, does not say but must":        {strict, promptLogin, jwt.MapClaims{}, "", false},
-		"microsoft, the ID token was edited away": {p.config("microsoft", nil), promptLogin, nil, "", false},
-		"microsoft, the answer to another":        {p.config("microsoft", nil), promptLogin, ago(0), "other", false},
-		"google, live session":                    {p.config("google", nil), promptLogin, ago(time.Hour), "", false},
-		"google, does not say":                    {p.config("google", nil), promptLogin, jwt.MapClaims{}, "", true},
-		"oidc, signed in again":                   {p.config("oidc", nil), promptLogin, ago(0), "", true},
-		"oidc, live session":                      {p.config("oidc", nil), promptLogin, ago(time.Hour), "", false},
-		"oidc, must say":                          {p.config("oidc", nil), promptLogin, jwt.MapClaims{}, "", false},
-		"oidc, within max_age":                    {p.config("oidc", nil), maxAgeHour, ago(30 * time.Minute), "", true},
-		"oidc, older than max_age":                {p.config("oidc", nil), maxAgeHour, ago(2 * time.Hour), "", false},
-		"plain OAuth2 cannot say":                 {p.config("discord", nil), promptLogin, nil, "", true},
-		"ordinary sign-in, live session":          {p.config("microsoft", nil), nil, ago(time.Hour), "", true},
+		"microsoft, signed in again":            {p.config("microsoft", nil), promptLogin, ago(0), "", true, true},
+		"microsoft, live session":               {p.config("microsoft", nil), promptLogin, ago(time.Hour), "", false, false},
+		"microsoft, a clock four minutes off":   {p.config("microsoft", nil), promptLogin, ago(4*time.Minute + 30*time.Second), "", true, true},
+		"microsoft, six minutes ago":            {p.config("microsoft", nil), promptLogin, ago(6 * time.Minute), "", false, false},
+		"microsoft, does not say":               {p.config("microsoft", nil), promptLogin, jwt.MapClaims{}, "", true, false},
+		"microsoft, does not say but must":      {p.config("microsoft", strict), promptLogin, jwt.MapClaims{}, "", false, false},
+		"microsoft, no ID token":                {p.config("microsoft", nil), promptLogin, nil, "", true, false},
+		"microsoft, no ID token but must":       {p.config("microsoft", strict), promptLogin, nil, "", false, false},
+		"microsoft, the answer to another":      {p.config("microsoft", nil), promptLogin, ago(0), "other", false, false},
+		"microsoft, the nonce was edited away":  {p.config("microsoft", nil), promptLogin, ago(time.Hour), "-", true, false},
+		"google, live session":                  {p.config("google", nil), promptLogin, ago(time.Hour), "", true, true},
+		"google, live session but must be new":  {p.config("google", strict), promptLogin, ago(time.Hour), "", false, false},
+		"google, does not say":                  {p.config("google", nil), promptLogin, jwt.MapClaims{}, "", true, false},
+		"oidc, signed in again":                 {p.config("oidc", nil), promptLogin, ago(0), "", true, true},
+		"oidc, live session":                    {p.config("oidc", nil), promptLogin, ago(time.Hour), "", false, false},
+		"oidc, does not say":                    {p.config("oidc", nil), promptLogin, jwt.MapClaims{}, "", true, false},
+		"oidc, does not say but must":           {p.config("oidc", strict), promptLogin, jwt.MapClaims{}, "", false, false},
+		"oidc, no ID token":                     {p.config("oidc", nil), promptLogin, nil, "", true, false},
+		"oidc, within max_age":                  {p.config("oidc", nil), maxAgeHour, ago(30 * time.Minute), "", true, true},
+		"oidc, older than max_age":              {p.config("oidc", nil), maxAgeHour, ago(2 * time.Hour), "", false, false},
+		"plain OAuth2 cannot say":               {p.config("discord", nil), promptLogin, nil, "", true, false},
+		"the demand was edited away, live":      {p.config("microsoft", nil), nil, ago(time.Hour), "", true, true},
+		"the demand was edited away, untold":    {p.config("microsoft", nil), nil, jwt.MapClaims{}, "", true, false},
+		"the demand was edited away, no ID tok": {p.config("microsoft", nil), nil, nil, "", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, client := newProviderEnv(t, c.provider)
 			tr := e.browser().newTrip(client, c.provider.Name, c.demand)
 			tr.leave()
 
+			var said any
+
 			p.claims = c.claims
 			if c.claims != nil {
-				p.claims["nonce"] = firstNonEmpty(c.nonce, tr.sent.Get("nonce"))
+				if c.said {
+					said = float64(c.claims["auth_time"].(int64))
+				}
+
+				if c.nonce != "-" {
+					p.claims["nonce"] = firstNonEmpty(c.nonce, tr.sent.Get("nonce"))
+				}
 			}
 
 			status, out := tr.back()
@@ -292,11 +313,118 @@ func TestProviderSignInMustBeFresh(t *testing.T) {
 				t.Fatalf("auth-with-oauth2: %d %v", status, out)
 			}
 
-			if status, out := tr.b.finish(tr.reqID, out["token"].(string)); status != 200 {
-				t.Fatalf("finish: %d %v", status, out)
+			claims := tr.idClaims(client, out["token"].(string))
+			if amr, _ := claims["amr"].([]any); len(amr) != 1 || amr[0] != "fed" {
+				t.Errorf("amr %v", claims["amr"])
+			}
+
+			if claims["provider_auth_time"] != said {
+				t.Errorf("provider_auth_time %v, want %v", claims["provider_auth_time"], said)
+			}
+
+			// what apps check today must keep working
+			if at, _ := claims["auth_time"].(float64); time.Since(time.Unix(int64(at), 0)).Abs() > time.Minute {
+				t.Errorf("auth_time %v", claims["auth_time"])
 			}
 		})
 	}
+}
+
+// idClaims finishes the request with the token and returns the ID token's claims.
+func (tr *trip) idClaims(client, token string) map[string]any {
+	t := tr.b.env.t
+	t.Helper()
+
+	status, out := tr.b.finish(tr.reqID, token)
+	if status != 200 {
+		t.Fatalf("finish: %d %v", status, out)
+	}
+
+	code := tr.b.resume(out["redirect"].(string)).Query().Get("code")
+	tr.tokens = tr.b.env.mustExchange(client, "", loginResult{code: code, pkce: tr.pkce})
+	_, claims := decodeJWT(t, tr.tokens["id_token"].(string))
+
+	return claims
+}
+
+// A silent sign-in and a refresh repeat what the provider said.
+func TestProviderAuthTimeStaysWithTheSession(t *testing.T) {
+	p := newStubProvider(t)
+	at := time.Now().Add(-3 * time.Hour).Unix()
+	p.claims = jwt.MapClaims{"auth_time": at}
+	e, client := newProviderEnv(t, p.config("microsoft", nil))
+
+	tr := e.browser().newTrip(client, "microsoft", nil)
+	tr.leave()
+	_, out := tr.back()
+	tr.idClaims(client, out["token"].(string))
+
+	silent := tr.b.authorizeKind(client, authOpts{})
+	if silent.kind != "code" {
+		t.Fatalf("expected a silent sign-in, got %s", silent.kind)
+	}
+
+	for what, tokens := range map[string]map[string]any{
+		"refresh": refreshed(e, client, tr.tokens), "silent": e.mustExchange(client, "", silent.login("")),
+	} {
+		if _, claims := decodeJWT(t, tokens["id_token"].(string)); claims["provider_auth_time"] != float64(at) {
+			t.Errorf("%s: provider_auth_time %v, want %d", what, claims["provider_auth_time"], at)
+		}
+	}
+}
+
+// With a second factor the session is not "oauth2" any more, but the provider
+// still vouched for the first one.
+func TestProviderAsTheFirstOfTwoFactors(t *testing.T) {
+	p := newStubProvider(t)
+	e, client := newProviderEnv(t, p.config("microsoft", nil))
+	enableOTP(t, e)
+
+	users, err := e.app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	users.MFA.Enabled = true
+
+	if err := e.app.Save(users); err != nil {
+		t.Fatal(err)
+	}
+
+	second := func(tr *trip, status int, out map[string]any) string {
+		if status != http.StatusUnauthorized || out["mfaId"] == nil {
+			t.Fatalf("expected a request for the second factor: %d %v", status, out)
+		}
+
+		return tr.b.mustJSON(usersAPI+"auth-with-otp",
+			map[string]any{"otpId": emailCode(t, e).Id, "password": "123456", "mfaId": out["mfaId"]}, "")["token"].(string)
+	}
+
+	t.Run("asked", func(t *testing.T) {
+		tr := e.browser().newTrip(client, "microsoft", promptLogin)
+		tr.leave()
+
+		at := time.Now().Unix()
+		p.claims = jwt.MapClaims{"nonce": tr.sent.Get("nonce"), "auth_time": at}
+
+		status, out := tr.back()
+		claims := tr.idClaims(client, second(tr, status, out))
+
+		if raw, _ := json.Marshal(claims["amr"]); string(raw) != `["fed","otp","mfa"]` || claims["provider_auth_time"] != float64(at) {
+			t.Fatalf("amr %s, provider_auth_time %v", raw, claims["provider_auth_time"])
+		}
+	})
+
+	t.Run("not asked", func(t *testing.T) {
+		tr := e.browser().newTrip(client, "microsoft", promptLogin)
+		tr.code, tr.verify = "code-direct", "verifier"
+		p.claims = jwt.MapClaims{}
+
+		status, out := tr.redeem()
+		if status, out := tr.b.finish(tr.reqID, second(tr, status, out)); status != http.StatusUnauthorized {
+			t.Fatalf("the second factor hid that the provider was not asked: %d %v", status, out)
+		}
+	})
 }
 
 // The demand belongs to the authorize request on the server: a browser that

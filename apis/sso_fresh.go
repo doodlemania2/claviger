@@ -2,11 +2,12 @@ package apis
 
 import (
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/sso"
-	"github.com/doodlemania2/claviger/tools/auth"
 	"github.com/spf13/cast"
 )
 
@@ -23,39 +24,59 @@ func ssoFreshParams(app core.App, returnTo string) func(issuer string) url.Value
 	return FreshSignInParams
 }
 
-// ssoCheckFresh is sso.CallbackInput.CheckFresh: it returns the key of the
-// demand that the sign-in met, or that it did not meet it.
+// ssoKindSAML: a SAML provider may ignore ForceAuthn, and then says so with an
+// old AuthnInstant.
+const ssoKindSAML = "saml"
+
+// ssoCheckFresh is sso.CallbackInput.CheckFresh. It returns what the flow keeps
+// for ssoRedeem (when the person signed in at the provider, and the key of the
+// demand that was met), or false when the demand was not met.
 func ssoCheckFresh(app core.App) func(string, *sso.Connection, time.Time, time.Time) (string, bool) {
 	return func(returnTo string, c *sso.Connection, leftAt, authTime time.Time) (string, bool) {
 		d := freshSignInDemand(app, returnTo)
 		if d == nil {
-			return "", true
+			return ssoFreshNote(authTime, ""), true
 		}
 
-		if !authTime.IsZero() && authTime.Before(leftAt.Add(-d.MaxAge-oauth2FreshLoginSkew)) {
-			return "", false
-		}
-
-		// a SAML assertion always says; an ID token of a provider that follows
-		// OpenID Connect does too
-		kind := auth.NameOIDC
+		kind := ssoKindSAML
 		if c.Type != core.SSOTypeSAML {
 			kind = freshSignInKind(c.Issuer)
 		}
 
-		err := freshSignInUnsaid(app, kind, !authTime.IsZero(), cast.ToBool(c.Config[extraRequireAuthTime]))
+		said := !authTime.IsZero()
+		stale := said && authTime.Before(leftAt.Add(-d.MaxAge-oauth2FreshDemandSkew-oauth2FreshLoginSkew))
+		err := freshSignInVerdict(app, kind, said, stale, cast.ToBool(c.Config[extraRequireAuthTime]))
 
-		return d.Key, err == nil
+		return ssoFreshNote(authTime, d.Key), err == nil
 	}
 }
 
-// ssoRedeem trades the one-time code for the account, and keeps the proof of a
-// demanded new sign-in for the token.
-func ssoRedeem(e *core.RequestEvent, code string) (*core.Record, error) {
-	user, proof, err := sso.Exchange(e.App, code, ssoBindValue(e))
-	if err == nil && proof != "" {
-		markSignedInFresh(e, proof)
+func ssoFreshNote(at time.Time, key string) string {
+	unix := int64(0)
+	if !at.IsZero() {
+		unix = at.Unix()
 	}
 
-	return user, err
+	return strconv.FormatInt(unix, 10) + "." + key
+}
+
+// ssoRedeem trades the one-time code for the account, and keeps what
+// ssoCheckFresh noted for the token and the session.
+func ssoRedeem(e *core.RequestEvent, code string) (*core.Record, error) {
+	user, note, err := sso.Exchange(e.App, code, ssoBindValue(e))
+	if err != nil {
+		return user, err
+	}
+
+	at, key, _ := strings.Cut(note, ".")
+
+	if unix := cast.ToInt64(at); unix > 0 {
+		setProviderAuthTime(e, time.Unix(unix, 0))
+	}
+
+	if key != "" {
+		markSignedInFresh(e, key)
+	}
+
+	return user, nil
 }
