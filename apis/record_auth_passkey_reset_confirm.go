@@ -186,6 +186,10 @@ func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token str
 		return false, nil
 	}
 
+	if err := refuseClaimedEmail(e, record); err != nil {
+		return false, err
+	}
+
 	record.SetVerified(true)
 	record.SetRandomPassword()
 

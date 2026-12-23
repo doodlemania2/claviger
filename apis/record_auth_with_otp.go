@@ -79,6 +79,10 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 		//
 		// note: don't wait for success auth response (it could fail because of MFA) and because we already validated the OTP above
 		if !e.Record.Verified() && otpSentTo != "" && e.Record.Email() == otpSentTo {
+			if err := refuseClaimedEmail(e.RequestEvent, e.Record); err != nil {
+				return err
+			}
+
 			e.Record.SetVerified(true)
 
 			// the pre-registerer's sessions end here, with MFA too: a session

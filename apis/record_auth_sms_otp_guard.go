@@ -116,6 +116,10 @@ func storeSMSOTP(e *core.RequestEvent, collection *core.Collection, record *core
 
 // markSMSOTPPhoneVerified records that a code proved the number of record.
 //
+// An account with a verified email address is not taken over: its number was only
+// a claim and comes off, unless its signed-in owner is the one confirming it
+// (smsFirstProof, audit 2 A2-12). Otherwise:
+//
 // An account that was never proved (no row in _smsOtpProofs) and whose verified
 // flag is false may have been pre-created by someone else with this number
 // (TDP-1047 U6), so that first proof takes the account back, in one
@@ -147,13 +151,20 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 		return nil
 	}
 
+	takeOver := false
+	if !proved {
+		if takeOver, err = smsFirstProof(e, record); err != nil {
+			return err
+		}
+	}
+
 	err = e.App.RunInTransaction(func(txApp core.App) error {
 		// every write of the takeover carries the audit actor
 		txApp = txApp.WithContext(auditContextAs(e, record))
 
 		record.Set(cfg.VerifiedField, true)
 
-		if !proved {
+		if takeOver {
 			if err := smsOTPTakeOver(txApp, record); err != nil {
 				return err
 			}

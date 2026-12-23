@@ -15,8 +15,10 @@ import (
 // forgets the proof row of the number.
 //
 // A collection whose phone field is required, or whose unique index also counts
-// empty values, cannot hold an account without a number. There the number stays
-// and a warning is logged (docs/sms-sign-in.md, Account pre-hijacking).
+// empty values, cannot hold an account without a number. There the number stays,
+// unproved, and a warning is logged: a code on it is refused, because the
+// account now has a proved address (core/first_proof.go), until the signed-in
+// owner confirms the number.
 func ClearSquatterPhone(app App, record *Record) {
 	c := record.Collection().SMSOTP
 	if !c.Enabled || c.PhoneField == "" || record.GetString(c.PhoneField) == "" {
@@ -24,8 +26,8 @@ func ClearSquatterPhone(app App, record *Record) {
 	}
 
 	if !smsPhoneMayBeEmpty(record.Collection(), c.PhoneField) {
-		app.Logger().Warn("An account was taken over by its email address but keeps the phone number it was "+
-			"created with, because the phone field cannot be empty: check that the number is the owner's",
+		app.Logger().Warn("An account was taken over by its email address but keeps the unconfirmed phone number it was "+
+			"created with, because the phone field cannot be empty: it signs nobody in until the owner confirms it while signed in",
 			"collection", record.Collection().Name, "recordId", record.Id)
 
 		return

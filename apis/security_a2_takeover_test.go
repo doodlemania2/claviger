@@ -85,7 +85,8 @@ func a2EmailOTP(env *smsEnv, r *core.Record) (int, map[string]any) {
 func TestA2EmailTakeoverDropsThePreRegisterersPhone(t *testing.T) {
 	t.Parallel()
 
-	for _, proved := range []bool{true, false} {
+	// a proved number owns the account: see TestA2FirstProofMatrix
+	{
 		for name, takeOver := range map[string]func(env *smsEnv, r *core.Record) int{
 			"email OTP": func(env *smsEnv, r *core.Record) int {
 				status, _ := a2EmailOTP(env, r)
@@ -102,18 +103,18 @@ func TestA2EmailTakeoverDropsThePreRegisterersPhone(t *testing.T) {
 				return status
 			},
 		} {
-			env, r := newA2SquattedBidder(t, proved)
+			env, r := newA2SquattedBidder(t, false)
 
 			if status := takeOver(env, r); status/100 != 2 {
 				t.Fatalf("%s: the owner could not take the account over: %d", name, status)
 			}
 
 			if a2AttackerSMSSignIn(env, r.Id) {
-				t.Errorf("%s (number proved %v): the attacker still signs in to the owner's account by text message", name, proved)
+				t.Errorf("%s: the attacker still signs in to the owner's account by text message", name)
 			}
 
 			if fresh, _ := env.app.FindRecordById(env.col, r.Id); fresh.Email() != a2VictimEmail {
-				t.Errorf("%s (number proved %v): the owner's email is now %q", name, proved, fresh.Email())
+				t.Errorf("%s: the owner's email is now %q", name, fresh.Email())
 			}
 		}
 	}
@@ -122,7 +123,7 @@ func TestA2EmailTakeoverDropsThePreRegisterersPhone(t *testing.T) {
 func TestA2OAuth2TakeoverDropsThePreRegisterersPhone(t *testing.T) {
 	t.Parallel()
 
-	env, r := newA2SquattedBidder(t, true)
+	env, r := newA2SquattedBidder(t, false)
 
 	auth.Providers["test_a2"] = func() auth.Provider {
 		return &oauth2MockProvider{
@@ -191,7 +192,27 @@ func TestA2EmailTakeoverWithARequiredPhone(t *testing.T) {
 		t.Fatalf("%d %v", status, body)
 	}
 
-	if fresh, _ := env.app.FindRecordById(env.col, r.Id); fresh.GetString("phone") != a2AttackerPhone || !fresh.Verified() {
+	fresh, _ := env.app.FindRecordById(env.col, r.Id)
+	if fresh.GetString("phone") != a2AttackerPhone || !fresh.Verified() {
 		t.Fatal("unexpected account state")
+	}
+
+	// the kept number signs nobody in and wipes nothing ...
+	if a2AttackerSMSSignIn(env, r.Id) {
+		t.Fatal("the attacker signs in with the number that could not be removed")
+	}
+	if fresh, _ = env.app.FindRecordById(env.col, r.Id); fresh.Email() != a2VictimEmail || !fresh.Verified() {
+		t.Fatal("the attacker's code took the account back")
+	}
+
+	// ... until the signed-in owner confirms it
+	if status, body := a2ConfirmPhone(env, fresh, core.MFAMethodPassword); status != http.StatusOK {
+		t.Fatalf("the owner confirms: %d %v", status, body)
+	}
+	if fresh, _ = env.app.FindRecordById(env.col, r.Id); fresh.Email() != a2VictimEmail || !fresh.GetBool("phoneVerified") {
+		t.Fatal("confirming the number changed more than its flag")
+	}
+	if !a2AttackerSMSSignIn(env, r.Id) {
+		t.Fatal("a confirmed number does not sign in")
 	}
 }

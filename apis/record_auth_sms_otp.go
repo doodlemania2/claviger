@@ -221,7 +221,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 	}
 
 	if err := markSMSOTPPhoneVerified(e, cfg, record); err != nil {
-		return invalid("the number could not be marked verified")
+		return firstApiError(err, invalid("the number could not be marked verified"))
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)

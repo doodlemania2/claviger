@@ -152,6 +152,10 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	event.IsNewRecord = authRecord == nil
 
 	return e.App.OnRecordAuthWithOAuth2Request().Trigger(event, func(e *core.RecordAuthWithOAuth2RequestEvent) error {
+		if err := releaseClaimedOAuth2Email(e, externalAuthRel); err != nil {
+			return err
+		}
+
 		if err := oauth2Submit(e, externalAuthRel); err != nil {
 			return firstApiError(err, e.BadRequestError("Failed to authenticate.", err))
 		}
@@ -352,9 +356,15 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			//
 			// reset the unverified user password in case the record was precreated by a malicious actor
 			//
-			// fork: only when the address is proved. Otherwise the account stays
+			// fork: only when the address is proved, and no proved phone number owns
+			// the account (see releaseClaimedOAuth2Email). Otherwise the account stays
 			// unverified and each later sign-in would reset it again (audit 2, A2-11)
-			if !isLoggedAuthRecord && !e.Record.Verified() && provesEmail {
+			phoneOwned, err := core.HasProvedPhone(txApp, e.Record)
+			if err != nil {
+				return err
+			}
+
+			if !isLoggedAuthRecord && !e.Record.Verified() && provesEmail && !phoneOwned {
 				needUpdate = true
 				e.Record.SetRandomPassword()
 
@@ -538,6 +548,32 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 	}
 
 	return filesystem.NewFileFromBytes(buf.Bytes(), path.Base(url))
+}
+
+// releaseClaimedOAuth2Email handles a signed-out sign-in that found its account
+// by the address the provider proved, when a proved phone number owns that
+// account: the address comes off it and the sign-in goes on as a new person's
+// (core/first_proof.go). An account the provider is already linked to is the
+// person's own.
+func releaseClaimedOAuth2Email(e *core.RecordAuthWithOAuth2RequestEvent, link *core.ExternalAuth) error {
+	if e.Record == nil || link != nil || authIsRecord(e.Auth, e.Record) || !strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
+		return nil
+	}
+
+	released, err := core.ReleaseClaimedEmail(e.App.WithContext(auditContext(e.RequestEvent)), e.Record)
+	if errors.Is(err, core.ErrIdentifierRequired) {
+		return e.BadRequestError(firstProofEmailKept, firstProofError("email", firstProofEmailKept))
+	}
+	if err != nil {
+		return e.InternalServerError("Failed to check the account.", err)
+	}
+
+	if released {
+		e.Record = nil
+		e.IsNewRecord = true
+	}
+
+	return nil
 }
 
 // authIsRecord reports whether auth (nil for a guest) is record itself.

@@ -114,12 +114,21 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 						"An account with this address exists, but the identity provider does not confirm the address.")
 				}
 
-				if err := takeOverUnverified(tx, base, ip, c.OrgId, u); err != nil {
-					return err
+				// a proved phone number owns it: the address comes off, and the
+				// person gets an account of their own below (core/first_proof.go)
+				released, err := core.ReleaseClaimedEmail(tx.WithContext(system(base, ip)), u)
+				if err != nil {
+					return newErr(http.StatusForbidden, "email_claimed", err.Error())
 				}
 
-				out.User = u
-				out.Linked = true
+				if !released {
+					if err := takeOverUnverified(tx, base, ip, c.OrgId, u); err != nil {
+						return err
+					}
+
+					out.User = u
+					out.Linked = true
+				}
 			}
 		}
 
