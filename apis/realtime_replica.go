@@ -346,5 +346,6 @@ func handleRemoteOAuth2(app core.App, m replica.Message) {
 		_ = parseAndStoreAppleRedirectName(app, oauth2RedirectAppleNameStoreKeyPrefix+ev.Code, ev.Apple)
 	}
 
+	countForwardedOAuth2Failure(client, ev.Data)
 	client.Send(subscriptions.Message{Name: oauth2SubscriptionTopic, Data: ev.Data})
 }

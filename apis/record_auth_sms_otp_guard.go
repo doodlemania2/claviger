@@ -198,7 +198,7 @@ func smsOTPTakeOver(txApp core.App, record *core.Record) error {
 // (for the log; the client always gets the same answer) the code is refused.
 func checkSMSOTPCode(e *core.RequestEvent, collection *core.Collection, form *authWithSMSOTPForm) (*core.Record, string) {
 	row, err := e.App.FindRecordById(core.CollectionNameSMSOTPs, form.OTPId)
-	if err != nil {
+	if signInFault(e, err) != nil {
 		return nil, "unknown code id"
 	}
 
@@ -217,7 +217,7 @@ func checkSMSOTPCode(e *core.RequestEvent, collection *core.Collection, form *au
 	// the attempt is claimed before the code is compared, with one atomic
 	// UPDATE, so guesses that arrive together cannot all see the same count
 	granted, err := claimSMSOTPAttempt(e.App, row.Id)
-	if err != nil {
+	if signInFault(e, err) != nil {
 		// not a verdict on the code: keep it, refuse this request
 		e.App.Logger().Error("Failed to count a sign-in code attempt", "error", err)
 		return nil, "the attempt could not be counted"

@@ -33,48 +33,71 @@ The list is read at start; a change needs a restart.
 
 ## What counts as a sign-in
 
-`ok / (ok + error)` is the share of sign-ins that work, so it falls when people mistype and when sign-in
-is broken. An attempt counts once, in the request that ends it. The methods are password, passkey, OAuth2
-provider, email code, text message code, authenticator code and an organization's single sign-on.
+`ok / (ok + error)` is the share of sign-ins that Claviger did not break. It falls when sign-in is broken, and
+not when people mistype. An attempt counts once, in the request that ends it. The methods are password, passkey,
+OAuth2 provider, email code, text message code, authenticator code and an organization's single sign-on.
 
 | Event | Counted |
 |---|---|
 | The account gets its token (on a hosted page: the page's finish step accepts it) | `ok` |
-| Wrong password, code or passkey; expired code; no account for the provider identity; account banned or refused by a rule | `error` |
-| Server fault (5xx) in any step that belongs to an attempt, the hosted page's finish step included | `error` |
-| A provider that cannot be reached, refuses our credentials or sends an unusable answer | `error` |
+| Server fault in any step that belongs to an attempt, also when the answer hides it behind a generic refusal | `error` |
+| A provider that cannot be reached, refuses our credentials or our redirect address, or sends an unusable answer | `error` |
 | A provider that sends the person back with an error (`server_error`, `temporarily_unavailable`, ...) or without a code | `error` |
+| Accepted credentials that the hosted page's finish step then refuses with 401 or 403 (lost cookie or session) | `error` |
+| A provider sign-in that comes back to a browser without the cookies of its start | `error` |
+| **A correct refusal**: wrong password, code or passkey; expired code; unknown, banned or not admitted account; not a member of the client's organization | no, see below |
 | Cancel at the provider (`access_denied`, `user_cancelled...`) | no |
-| A stale or replayed page: used or expired state, provider code or exchange code; a finish for a request that is over | no |
+| A stale, replayed or made-up page: unknown or used state, provider code or exchange code; a finish for a request that is over | no |
 | First factor accepted, second factor still needed | no; the second factor finishes the sign-in |
 | Silent single sign-on, choosing a signed-in account, token refresh, impersonation, passkey step-up, API keys | no; nobody signed in |
 | Connecting a provider while signed in | no |
 | A request the client gave up on, rate limit or lockout (429), captcha refusal, malformed request, sign-in method that is off | no |
 
-A person who types a wrong password and then the right one is one `error` and one `ok`.
+**Hosted pages.** Accepted credentials are counted by the page's finish step (`/oidc/login/finish`,
+`/oidc/device/finish`), not before, so one attempt is never both `ok` and `error`. A finish that is sent twice
+counts once. A page closed before its finish counts nothing.
 
-**Hosted pages.** A refusal counts where it happens. Accepted credentials are not counted there but by the
-page's finish step (`/oidc/login/finish`, `/oidc/device/finish`): `ok`, or `error` when that step fails with
-our own 5xx. So one attempt is never both. A page closed before its finish counts nothing. An account that is
-not a member of the client's organization counts as `ok`: it signed in, and the refusal is about the client.
-Everything after the finish (consent, `/oidc/authorize/callback`, the client's call to `/oidc/oauth/token`)
-is not counted, faults included, because the attempt is already an `ok`. Watch the HTTP error metrics of
-those routes for that.
+A hook that refuses a sign-in should return an API error such as `ForbiddenError`. A plain error is answered
+with 400 as well, but counts as `error`, because nobody decided to refuse. Custom routes that call
+`RecordAuthResponse` themselves are not counted.
 
-**What the code cannot tell apart:**
+### Where the refusals are
 
-- A passkey prompt that expired gets the same answer as an account without a passkey: `error`.
-- An identity provider's refusal of a single sign-on code (`token_failed`) is always an `error`, and so is a
-  failed SAML response, where Cancel has no code of its own.
-- `invalid_grant` from an OAuth2 provider is taken as a stale code and not counted, although a wrong redirect
-  address can cause it too.
-- An OAuth2 pop-up that comes back with an error names no collection, so it is `other`. With several replicas
-  it counts even when nobody waits for it any more.
+`claviger.auth.attempts` (`claviger_auth_attempts_total`) counts attempts by `auth.method` (`password`, `oauth2`,
+`otp`, `webauthn`, `apikey`) and `auth.outcome` (`success`, `failure`). Wrong passwords and unknown accounts are
+its `password` failures. It is not complete:
+
+- `otp`, `webauthn` and `oauth2` count only once the code, the passkey or the provider's code was accepted.
+  A wrong or expired email code, a failed passkey and a refused provider code are missing.
+- Text message codes, authenticator and backup codes, and organization single sign-on are missing altogether.
+- A first factor that still needs a second one is a `failure`.
+- Lockouts (429) are missing.
+
+For those, use `claviger.http.server.requests` by route and status code.
+
+### What still reads 100%
+
+Alert on missing traffic and on HTTP errors as well, because these faults leave the share at 100%:
+
+- a page or a script that does not load, so that nobody gets to try;
+- a code that the mail server or the text message provider accepted and never delivered;
+- a rate limit or lockout that answers 429 to everyone;
+- a captcha that refuses everyone, for example with `failClosed` while its provider is down;
+- anything after the finish step: consent, `/oidc/authorize/callback`, the client's call to `/oidc/oauth/token`;
+- correct credentials that are wrongly refused with a 4xx, for example by an auth rule that matches nobody.
+
+### What the code cannot tell apart
+
+- `invalid_grant` from an OAuth2 provider means a stale code, or a redirect address that does not match. It is an
+  `error` only when the description names the redirect or reply address, and nothing about an expired or used
+  code. Without a description, or with one that lists every cause, it is not counted.
+- A provider that reports a stale code in its own way, not as `invalid_grant` or `bad_verification_code`, gives
+  an `error`. So does an organization provider's refusal of a code (`token_failed`), whatever its reason.
+- A failed SAML response is an `error`, although it can be a Cancel, which has no code of its own there.
+- An OAuth2 pop-up that comes back with an error names no collection, so it is `other`.
 - When the database cannot even say which client a hosted page is for, the error goes to the collection's app
-  or to `other`. A page that does not load at all is no attempt: alert on missing traffic and on 5xx as well.
+  or to `other`.
 - A failing passkey autofill prompt is not counted: the page starts it by itself.
-
-Custom routes that call `RecordAuthResponse` themselves are not counted.
 
 ## What counts as a code
 
@@ -87,9 +110,10 @@ links, verification and reset emails and test emails are not sign-in codes.
 
 ## How far to trust the numbers
 
-The sign-in endpoints are public, so **an outsider can inflate both counters**, for example with wrong
-passwords. Rate limits slow that down and do not prevent it. Use the numbers for a dashboard or an alert, not
-for billing or for a security decision.
+The sign-in endpoints are public. Wrong passwords change nothing, but **an outsider can still inflate both
+counters**: with sign-ins to an account of their own, by finishing a hosted page without its cookie, or with a
+provider sign-in that names a wrong redirect address. Rate limits slow that down and do not prevent it. Use the
+numbers for a dashboard or an alert, not for billing or for a security decision.
 
 The hosted pages send the reference of their request in the `X-Claviger-Sign-In` header. The server looks it
 up and maps the client it finds to the list above. The value itself never becomes a label, a made-up one is

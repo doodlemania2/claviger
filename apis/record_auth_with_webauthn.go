@@ -393,7 +393,7 @@ func constantTimeIdentityCompare(a, b string) bool {
 // username, always performing BOTH lookups regardless of whether the first
 // matched. This equalizes the timing of the lookup path between known and
 // unknown identities (audit H3).
-func resolveAuthRecordByIdentity(app core.App, collection *core.Collection, identity string) *core.Record {
+func resolveAuthRecordByIdentity(app core.App, collection *core.Collection, identity string) (*core.Record, error) {
 	byEmail, errEmail := app.FindAuthRecordByEmail(collection, identity)
 	byUsername, errUsername := app.FindFirstRecordByFilter(
 		collection,
@@ -402,11 +402,11 @@ func resolveAuthRecordByIdentity(app core.App, collection *core.Collection, iden
 	)
 	switch {
 	case errEmail == nil && byEmail != nil:
-		return byEmail
+		return byEmail, nil
 	case errUsername == nil && byUsername != nil:
-		return byUsername
+		return byUsername, nil
 	}
-	return nil
+	return nil, errEmail
 }
 
 // addJitter sleeps for a small randomized duration so that the wall clock of
@@ -642,13 +642,13 @@ func recordWebAuthnLoginBegin(e *core.RequestEvent) error {
 	}
 
 	// always perform both lookups for timing equalization
-	record := resolveAuthRecordByIdentity(e.App, collection, form.Identity)
+	record := signInLookup(e)(resolveAuthRecordByIdentity(e.App, collection, form.Identity))
 
 	// load the usable creds; unknown identities pay the wall-clock cost via
 	// the decoy path below
 	var existingCreds []webauthn.Credential
 	if record != nil {
-		existingCreds, _, _ = loadUserCredentialsFor(e.App, collection, record)
+		existingCreds = signInCredentials(e)(loadUserCredentialsFor(e.App, collection, record))
 	}
 
 	// Decoy path: unknown identity, or no credential usable under this
@@ -754,7 +754,7 @@ func recordWebAuthnLoginFinish(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to authenticate.", nil)
 	}
 
-	record := resolveAuthRecordByIdentity(e.App, collection, form.Identity)
+	record := signInLookup(e)(resolveAuthRecordByIdentity(e.App, collection, form.Identity))
 	if record == nil {
 		addAuthTimingJitter()
 		return e.BadRequestError("Failed to authenticate.", nil)

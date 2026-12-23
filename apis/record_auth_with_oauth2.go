@@ -90,13 +90,13 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	// fetch token
 	token, err := provider.FetchToken(form.Code, opts...)
 	if err != nil {
-		dropStaleOAuth2Code(e, err)
-		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 token.", err))
+		return firstApiError(oauth2ExchangeFault(e, err), e.BadRequestError("Failed to fetch OAuth2 token.", err))
 	}
 
 	// fetch external auth user
 	authUser, err := provider.FetchAuthUser(token)
 	if err != nil {
+		breakSignIn(e)
 		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 user.", err))
 	}
 
@@ -156,7 +156,7 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 
 	return e.App.OnRecordAuthWithOAuth2Request().Trigger(event, func(e *core.RecordAuthWithOAuth2RequestEvent) error {
 		if err := oauth2Submit(e, externalAuthRel); err != nil {
-			return firstApiError(err, e.BadRequestError("Failed to authenticate.", err))
+			return firstApiError(signInFault(e.RequestEvent, err), e.BadRequestError("Failed to authenticate.", err))
 		}
 
 		// @todo revert back to struct after removing the custom auth.AuthUser marshalization

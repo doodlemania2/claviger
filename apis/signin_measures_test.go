@@ -99,11 +99,16 @@ func TestSignInMeasuresPasswordRefreshAndMalformed(t *testing.T) {
 	m.signIns("a malformed request is not an attempt", "portal/ok:1")
 
 	env.do(http.MethodPost, totpURL("users", "auth-with-password"), map[string]any{"identity": ceremonyIdentity, "password": "wrong-one"}, "")
-	m.signIns("wrong password", "portal/error:1 portal/ok:1")
+	m.signIns("a wrong password is a correct refusal", "portal/ok:1")
+	if got := m.nonZero("claviger.auth.attempts"); got != "password/failure:1 password/success:1" {
+		t.Fatalf("the refusal belongs to claviger.auth.attempts, got %q", got)
+	}
 
 	// a collection that is not on the list
 	env.do(http.MethodPost, totpURL("_superusers", "auth-with-password"), map[string]any{"identity": totpSuperuserEmail, "password": "wrong-one"}, "")
-	m.signIns("unlisted collection", "other/error:1 portal/error:1 portal/ok:1")
+	m.signIns("wrong password, unlisted collection", "portal/ok:1")
+	totpPasswordSignIn(env, "_superusers", totpSuperuserEmail)
+	m.signIns("unlisted collection", "other/ok:1 portal/ok:1")
 }
 
 func TestSignInMeasuresServerFaultAndLockout(t *testing.T) {
@@ -130,7 +135,7 @@ func TestSignInMeasuresServerFaultAndLockout(t *testing.T) {
 	if s, _ := env.do(http.MethodPost, totpURL("users", "auth-with-password"), wrong, ""); s != 429 {
 		t.Fatalf("expected 429, got %d", s)
 	}
-	m.signIns("a refused try (429) was never judged", "other/error:2")
+	m.signIns("a wrong password and a lockout", "other/error:1")
 }
 
 func TestSignInMeasuresSecondFactorCountsOnce(t *testing.T) {
@@ -153,12 +158,12 @@ func TestSignInMeasuresSecondFactorCountsOnce(t *testing.T) {
 	if s := second("not-a-code"); s != 400 {
 		t.Fatalf("wrong code: %d", s)
 	}
-	m.signIns("wrong second factor", "portal/error:1 portal/ok:1")
+	m.signIns("wrong second factor", "portal/ok:1")
 
 	if s := second(backup[0]); s != 200 {
 		t.Fatalf("second factor: %d", s)
 	}
-	m.signIns("one sign-in, two factors", "portal/error:1 portal/ok:2")
+	m.signIns("one sign-in, two factors", "portal/ok:2")
 }
 
 func TestSignInMeasuresPasskey(t *testing.T) {
@@ -179,7 +184,7 @@ func TestSignInMeasuresPasskey(t *testing.T) {
 	env.do(http.MethodPost, totpURL("users", "auth-with-webauthn/login-finish"), map[string]any{
 		"sessionToken": "gone", "identity": ceremonyIdentity, "id": "x", "rawId": "x", "type": "public-key", "response": map[string]any{},
 	}, "")
-	m.signIns("passkey session gone", "portal/error:1 portal/ok:1")
+	m.signIns("passkey session gone", "portal/ok:1")
 }
 
 type brokenSMS struct{}
@@ -202,7 +207,7 @@ func TestMeasuresSMSCodes(t *testing.T) {
 	if s, b := env.verify(id, code); s != 200 {
 		t.Fatalf("verify: %d %v", s, b)
 	}
-	m.signIns("text message sign-in", "auction/error:1 auction/ok:1")
+	m.signIns("text message sign-in, after a wrong code", "auction/ok:1")
 
 	env.app.Store().Set(core.SMSSenderStoreKey, sms.Sender(brokenSMS{}))
 	env.request("+12125550123")
@@ -258,17 +263,17 @@ func TestSignInMeasuresOAuth2(t *testing.T) {
 	if s := run(""); s != 403 {
 		t.Fatalf("no account: %d", s)
 	}
-	m.signIns("no account uses the identity", "portal/error:1")
+	m.signIns("no account uses the identity", "")
 
 	if s := run(ceremonyUserToken); s != 200 {
 		t.Fatalf("link: %d", s)
 	}
-	m.signIns("connecting a provider while signed in is not a sign-in", "portal/error:1")
+	m.signIns("connecting a provider while signed in is not a sign-in", "")
 
 	if s := run(""); s != 200 {
 		t.Fatalf("linked sign-in: %d", s)
 	}
-	m.signIns("provider sign-in", "portal/error:1 portal/ok:1")
+	m.signIns("provider sign-in", "portal/ok:1")
 }
 
 // An organization's identity provider: a refusal is counted at the callback, a
@@ -285,7 +290,7 @@ func TestSignInMeasuresSSO(t *testing.T) {
 	m.signIns("exchange", "portal/ok:1")
 
 	env.signIn(env.browser(), connID, idClaims("sub-ceo", "ceo@other.org", true, nil))
-	m.signIns("a domain the connection does not hold", "portal/error:1 portal/ok:1")
+	m.signIns("a domain the connection does not hold", "portal/ok:1")
 
 	// the person pressed Cancel at the provider
 	b = env.browser()
@@ -293,5 +298,5 @@ func TestSignInMeasuresSSO(t *testing.T) {
 	_, state := env.idp.approve(start.Header().Get("Location"), nil, false)
 	b.do(http.MethodGet, "/api/sso/callback?error=access_denied&state="+state, "", nil)
 	b.do(http.MethodGet, "/api/sso/callback?code=x&state=made-up", "", nil)
-	m.signIns("a cancelled sign-in and a made-up state", "portal/error:1 portal/ok:1")
+	m.signIns("a cancelled sign-in and a made-up state", "portal/ok:1")
 }

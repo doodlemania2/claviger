@@ -341,8 +341,7 @@ func jsonError(e *core.RequestEvent, status int, message string) error {
 }
 
 // loginFinish completes an authorize request with the Claviger token the
-// sign-in page obtained from the ordinary auth endpoints (password, passkey,
-// TOTP: whatever the collection requires ends in the same token).
+// sign-in page got from the ordinary auth endpoints, whatever the method.
 func (m *module) loginFinish(e *core.RequestEvent) error {
 	var body finishBody
 	if err := e.BindBody(&body); err != nil {
@@ -354,6 +353,7 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.signInExpired")
 	}
 
+	countOnce(e, req)
 	if !m.checkBinding(e, req) {
 		return jsonError(e, http.StatusForbidden, "oidc.err.signInOtherBrowser")
 	}

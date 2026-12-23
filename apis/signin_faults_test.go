@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
 	"github.com/doodlemania2/claviger/tools/auth"
+	"github.com/doodlemania2/claviger/tools/router"
 	"github.com/doodlemania2/claviger/tools/sms"
 	"github.com/doodlemania2/claviger/tools/subscriptions"
 	"golang.org/x/oauth2"
@@ -156,11 +158,22 @@ func TestSignInMeasuresOAuth2ProviderFaults(t *testing.T) {
 	down := &url.Error{Op: "Post", URL: "https://provider.test", Err: errors.New("connection refused")}
 
 	run("a stale or replayed code", "", &oauth2.RetrieveError{ErrorCode: "invalid_grant"}, nil, "")
+	described := func(description string) error {
+		return &oauth2.RetrieveError{ErrorCode: "invalid_grant", ErrorDescription: description}
+	}
+	run("a code that expired", "", described("AADSTS70008: The provided authorization code has expired."), nil, "")
+	run("the text of RFC 6749 names every cause", "", described("The provided authorization grant is invalid, expired, revoked, "+
+		"does not match the redirection URI used in the authorization request, or was issued to another client."), nil, "")
+	run("GitHub's stale code", "", &oauth2.RetrieveError{ErrorCode: "bad_verification_code"}, nil, "")
 	run("unreachable", "", down, nil, "portal/error:1")
 	run("our client secret expired", "", &oauth2.RetrieveError{ErrorCode: "invalid_client"}, nil, "portal/error:2")
 	run("no user info", "", nil, down, "portal/error:3")
-	run("connecting a provider while signed in", ceremonyUserToken, down, nil, "portal/error:3")
-	run("working again", "", nil, nil, "portal/error:3 portal/ok:1")
+	run("our redirect address is not registered", "", described("Incorrect redirect_uri"), nil, "portal/error:4")
+	run("the same at Microsoft", "", described("AADSTS500112: The reply address 'https://a.test' does not match the reply address 'https://b.test'"),
+		nil, "portal/error:5")
+	run("the same at GitHub", "", &oauth2.RetrieveError{ErrorCode: "redirect_uri_mismatch"}, nil, "portal/error:6")
+	run("connecting a provider while signed in", ceremonyUserToken, down, nil, "portal/error:6")
+	run("working again", "", nil, nil, "portal/error:6 portal/ok:1")
 }
 
 func TestSignInMeasuresSameWindowAnswers(t *testing.T) {
@@ -189,8 +202,16 @@ func TestSignInMeasuresSameWindowAnswers(t *testing.T) {
 	run("provider fault", "server_error", "portal/error:1")
 	run("provider busy", "temporarily_unavailable", "portal/error:2")
 	run("no code and no reason", "", "portal/error:3")
+
+	// the provider was done, but this browser's cookies are gone
+	c := newBrowser(t)
+	state := env.start(t, c, "")
+	env.answer(t, c, url.Values{"state": {state}, "code": {"123"}})
+	env.finish(t, newBrowser(t), state)
+	m.signIns("the binding cookie is lost", "portal/error:4")
+
 	link = ceremonyUserToken
-	run("connecting while signed in", "server_error", "portal/error:3")
+	run("connecting while signed in", "server_error", "portal/error:4")
 }
 
 func TestSignInMeasuresPopUpAnswers(t *testing.T) {
@@ -221,6 +242,25 @@ func TestSignInMeasuresPopUpAnswers(t *testing.T) {
 	// the redirect names no collection
 	run("provider fault", "server_error", false, "other/error:1")
 	run("connecting while signed in", "server_error", true, "other/error:1")
+
+	for _, state := range []string{"", "junk", strings.Repeat("a", 40), "clvsw_" + strings.Repeat("a", 40)} {
+		env.do(http.MethodGet, "/api/oauth2-redirect?error=server_error&state="+state, nil, "")
+	}
+	m.signIns("a junk or unknown state", "other/error:1")
+
+	// several replicas: the one that holds the connection counts
+	client := subscriptions.NewDefaultClient()
+	client.Subscribe("@oauth2")
+	go func() {
+		for range client.Channel() {
+		}
+	}()
+	defer client.Discard()
+	env.app.SubscriptionsBroker().Register(client)
+	apis.HandleRemoteOAuth2ForTest(env.app, strings.Repeat("a", 40), "server_error")
+	m.signIns("forwarded, but nobody waits for it", "other/error:1")
+	apis.HandleRemoteOAuth2ForTest(env.app, client.Id(), "server_error")
+	m.signIns("forwarded to the replica with the connection", "other/error:2")
 }
 
 func TestSignInMeasuresSSOFaults(t *testing.T) {
@@ -317,4 +357,101 @@ func TestMeasuresCodeFaultsBeforeTheSend(t *testing.T) {
 	}
 	m.codes("the account cannot be read", "error:3")
 	m.signIns("codes are not sign-ins", "")
+}
+
+func TestSignInMeasuresEmailCode(t *testing.T) {
+	m := installMeasures(t, "collection:users=portal")
+	env := newCeremonyEnv(t)
+	users, err := env.app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	users.OTP.Enabled = true
+	if err := env.app.Save(users); err != nil {
+		t.Fatal(err)
+	}
+	user, err := env.app.FindAuthRecordByEmail(users, ceremonyIdentity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otp := core.NewOTP(env.app)
+	otp.SetCollectionRef(users.Id)
+	otp.SetRecordRef(user.Id)
+	otp.SetPassword("123456")
+	if err := env.app.Save(otp); err != nil {
+		t.Fatal(err)
+	}
+	try := func(id, code string) int {
+		s, _ := env.do(http.MethodPost, totpURL("users", "auth-with-otp"), map[string]any{"otpId": id, "password": code}, "")
+		return s
+	}
+
+	if s := try(otp.Id, "000000"); s != 400 {
+		t.Fatalf("wrong code: %d", s)
+	}
+	try("missing", "123456")
+	m.signIns("a wrong and an unknown code", "")
+
+	restore := hideTable(t, env.app, core.CollectionNameOTPs)
+	if s := try(otp.Id, "123456"); s != 400 {
+		t.Fatalf("the answer must stay generic: %d", s)
+	}
+	m.signIns("the codes cannot be read", "portal/error:1")
+	restore()
+
+	if s := try(otp.Id, "123456"); s != 200 {
+		t.Fatalf("email code: %d", s)
+	}
+	m.signIns("email code", "portal/error:1 portal/ok:1")
+	try(otp.Id, "123456")
+	m.signIns("a used code", "portal/error:1 portal/ok:1")
+}
+
+// The answer to these faults is the same generic refusal as to a wrong code, so
+// that it reveals nothing. The counter must still tell them apart.
+func TestSignInMeasuresFaultsBehindAGenericRefusal(t *testing.T) {
+	m := installMeasures(t, "collection:users=portal,collection:bidders=auction")
+	env := newSMSEnv(t, false)
+	env.addBidder("+12125550123")
+	_, sent := env.request("+12125550123")
+	_, code := env.waitText(1)
+	totpEnroll(t, env.ceremonyEnv, "users", totpBearer(t, env.ceremonyEnv, "users", ceremonyIdentity))
+	_, first := totpPasswordSignIn(env.ceremonyEnv, "users", ceremonyIdentity)
+	m.signIns("setup", "portal/ok:1")
+
+	restore := hideTable(t, env.app, core.CollectionNameSMSOTPs)
+	if s, _ := env.verify(sent["otpId"].(string), code); s != 400 {
+		t.Fatalf("text code: %d", s)
+	}
+	restore()
+	m.signIns("text code", "auction/error:1 portal/ok:1")
+
+	restore = hideTable(t, env.app, core.CollectionNameTOTPs)
+	s, _ := env.do(http.MethodPost, totpURL("users", "auth-with-totp"), map[string]any{"mfaId": first["mfaId"], "code": "123456"}, "")
+	if s != 400 {
+		t.Fatalf("authenticator: %d", s)
+	}
+	restore()
+	m.signIns("authenticator", "auction/error:1 portal/error:1 portal/ok:1")
+
+	defer hideTable(t, env.app, "users")()
+	env.do(http.MethodPost, totpURL("users", "auth-with-webauthn/login-begin"), map[string]any{"identity": ceremonyIdentity}, "")
+	m.signIns("the passkey prompt is a decoy", "auction/error:1 portal/error:2 portal/ok:1")
+}
+
+func TestSignInMeasuresHookErrors(t *testing.T) {
+	m := installMeasures(t, "collection:users=portal")
+	env := newCeremonyEnv(t)
+	var result error
+	env.app.OnRecordAuthRequest().BindFunc(func(*core.RecordAuthRequestEvent) error { return result })
+
+	result = router.NewForbiddenError("Not today.", nil)
+	totpPasswordSignIn(env, "users", ceremonyIdentity)
+	m.signIns("a rule of the deployment refuses", "")
+
+	result = errors.New("the database is locked")
+	if s, _ := totpPasswordSignIn(env, "users", ceremonyIdentity); s != 400 {
+		t.Fatalf("plain error: %d", s)
+	}
+	m.signIns("a plain error is no verdict", "portal/error:1")
 }

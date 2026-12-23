@@ -4,11 +4,12 @@ import (
 	"cmp"
 	"database/sql"
 	"errors"
-	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
 // Fork-local: what the claviger.signins counter needs from the hosted pages
@@ -18,8 +19,16 @@ import (
 // as opposed to one that found nothing.
 var errStorage = errors.New("the database could not be read")
 
-// notFound returns none for a lookup without a result, and an [errStorage] for
-// any other failure. A nil err stays nil.
+// storageFault is an [errStorage] that keeps the cause for the log. Its text is
+// safe to send: the OpenID Connect library prints errors into its answers.
+type storageFault struct{ cause error }
+
+func (f storageFault) Error() string        { return errStorage.Error() }
+func (f storageFault) Unwrap() []error      { return []error{errStorage, f.cause} }
+func (f storageFault) LogValue() slog.Value { return slog.StringValue(f.cause.Error()) }
+
+// notFound returns none for a lookup without a result, and a server_error that
+// is an [errStorage] for any other failure. A nil err stays nil.
 func notFound(err, none error) error {
 	switch {
 	case err == nil:
@@ -28,7 +37,7 @@ func notFound(err, none error) error {
 		return none
 	}
 
-	return fmt.Errorf("%w: %w", errStorage, err)
+	return oidc.ErrServerError().WithParent(storageFault{cause: err})
 }
 
 // faultStatus is the status of a refusal: 500 when its cause is our own fault.
@@ -71,12 +80,20 @@ func countedFinish(next func(e *core.RequestEvent) error) func(e *core.RequestEv
 	}
 }
 
-// orgAllows is orgBoundOK for the signed-in account. Someone who is not a
-// member did sign in, so that refusal is no failed sign-in.
+// countOnce takes the mark of a finish back when the page already finished its
+// request, which now waits for the person's consent.
+func countOnce(e *core.RequestEvent, req *authRequest) {
+	if req.row.Status == statusAuthenticated {
+		apis.DropSignIn(e)
+	}
+}
+
+// orgAllows is orgBoundOK for the signed-in account. That refusal is correct for
+// someone who is not a member, so it is not counted.
 func (m *module) orgAllows(e *core.RequestEvent, client *Client) error {
 	err := m.store.orgBoundOK(client, e.Auth)
 	if errors.Is(err, errNotOrgMember) {
-		apis.SignInAccepted(e)
+		apis.DropSignIn(e)
 	}
 
 	return err

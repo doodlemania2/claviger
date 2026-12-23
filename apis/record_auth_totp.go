@@ -382,7 +382,7 @@ func recordAuthWithTOTP(e *core.RequestEvent) error {
 
 	mfa, err := e.App.FindMFAById(form.MfaId)
 	if err != nil {
-		return e.BadRequestError(invalid, err)
+		return e.BadRequestError(invalid, signInFault(e, err))
 	}
 	if mfa.CollectionRef() != collection.Id {
 		return e.BadRequestError(invalid, errors.New("the MFA session is for a different collection"))
@@ -396,12 +396,12 @@ func recordAuthWithTOTP(e *core.RequestEvent) error {
 
 	record, err := e.App.FindRecordById(collection, mfa.RecordRef())
 	if err != nil {
-		return e.BadRequestError(invalid, err)
+		return e.BadRequestError(invalid, signInFault(e, err))
 	}
 
 	t, err := core.FindTOTPByRecord(e.App, record)
 	if err != nil || !t.Enabled() {
-		return e.BadRequestError(invalid, errors.New("TOTP is not enabled for the record"))
+		return e.BadRequestError(invalid, errors.Join(signInFault(e, err), errors.New("TOTP is not enabled for the record")))
 	}
 
 	if err := checkRateLimit(e, totpRateRule+record.Id, totpRateLimit); err != nil {

@@ -217,7 +217,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 	}
 
 	// single use, whatever happens next
-	if err := e.App.Delete(row); err != nil {
+	if err := signInFault(e, e.App.Delete(row)); err != nil {
 		return invalid("the code was already used")
 	}
 
@@ -226,7 +226,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid(err.Error())
 	}
 
-	if err := markSMSOTPPhoneVerified(e, cfg, record); err != nil {
+	if err := signInFault(e, markSMSOTPPhoneVerified(e, cfg, record)); err != nil {
 		return invalid("the number could not be marked verified")
 	}
 
@@ -243,7 +243,7 @@ func smsOTPAccount(e *core.RequestEvent, collection *core.Collection, recordRef,
 
 	if recordRef != "" {
 		record, err := e.App.FindRecordById(collection, recordRef)
-		if err != nil {
+		if signInFault(e, err) != nil {
 			return nil, errors.New("the account is gone")
 		}
 		if record.GetString(cfg.PhoneField) != phone {
@@ -272,7 +272,7 @@ func smsOTPAccount(e *core.RequestEvent, collection *core.Collection, recordRef,
 		if existing, ferr := e.App.FindFirstRecordByData(collection, cfg.PhoneField, phone); ferr == nil {
 			return existing, nil
 		}
-		return nil, errors.New("could not create the account: " + err.Error())
+		return nil, errors.New("could not create the account: " + signInFault(e, err).Error())
 	}
 
 	return record, nil

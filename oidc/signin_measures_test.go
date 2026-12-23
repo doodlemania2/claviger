@@ -91,14 +91,14 @@ func TestHostedSignInIsCountedOnceForItsClient(t *testing.T) {
 	if status, _ := b.pageSignIn(reqID, "wrong-password"); status != 400 {
 		t.Fatalf("wrong password: %d", status)
 	}
-	wantMeasures(t, "wrong password", got(), map[string]int64{"web/error": 1})
+	wantMeasures(t, "wrong password", got(), nil)
 
 	_, token := b.pageSignIn(reqID, testPass)
-	wantMeasures(t, "the page has yet to finish it", got(), map[string]int64{"web/error": 1})
+	wantMeasures(t, "the page has yet to finish it", got(), nil)
 	if status, out := b.finish(reqID, token); status != 200 {
 		t.Fatalf("finish: %d %v", status, out)
 	}
-	once := map[string]int64{"web/error": 1, "web/ok": 1}
+	once := map[string]int64{"web/ok": 1}
 	wantMeasures(t, "sign-in and finish", got(), once)
 
 	// the browser is signed in: the next request is carried without a person
@@ -115,13 +115,13 @@ func TestHostedSignInIsCountedOnceForItsClient(t *testing.T) {
 	c.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
 	_, token = c.pageSignIn(reqID, testPass)
 	c.finish(reqID, token)
-	wantMeasures(t, "unlisted client", got(), map[string]int64{"web/error": 1, "web/ok": 1, "other/ok": 1})
+	wantMeasures(t, "unlisted client", got(), map[string]int64{"web/ok": 1, "other/ok": 1})
 
 	// no reference, or a made-up one: a direct sign-in of the collection
 	c.pageSignIn("", testPass)
 	c.pageSignIn("made-up", testPass)
 	c.pageSignIn(strings.Repeat("x", 5000), testPass)
-	wantMeasures(t, "direct", got(), map[string]int64{"web/error": 1, "web/ok": 1, "other/ok": 1, "portal/ok": 3})
+	wantMeasures(t, "direct", got(), map[string]int64{"web/ok": 1, "other/ok": 1, "portal/ok": 3})
 }
 
 func TestDeviceSignInIsCountedForItsClient(t *testing.T) {
@@ -219,7 +219,93 @@ func TestHostedSignInOfANonMemberIsNotAFault(t *testing.T) {
 	if status, _ := b.finish(reqID, token); status != 403 {
 		t.Fatalf("finish: %d", status)
 	}
-	wantMeasures(t, "signed in, but not a member", got(), map[string]int64{"web/ok": 1})
+	wantMeasures(t, "signed in, but not a member", got(), nil)
+}
+
+// The credentials were accepted, and then the page lost the person.
+func TestHostedFinishThatLosesThePersonIsAnError(t *testing.T) {
+	e := newEnv(t)
+	web, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+	got := signInMeasures(t, "client:"+web+"=web")
+
+	b := e.browser()
+	reqID, _ := b.startAuthorize(web, authOpts{})
+	b.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
+	_, token := b.pageSignIn(reqID, testPass)
+
+	other := e.browser() // without the binding cookie
+	if status, _ := other.finish(reqID, token); status != 403 {
+		t.Fatalf("lost cookie: %d", status)
+	}
+	wantMeasures(t, "lost cookie", got(), map[string]int64{"web/error": 1})
+
+	other.finish(reqID, "")
+	wantMeasures(t, "nobody signed in", got(), map[string]int64{"web/error": 1})
+
+	if _, err := e.app.NonconcurrentDB().NewQuery("DELETE FROM {{" + core.CollectionNameSessions + "}}").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := b.finish(reqID, token); status != 401 {
+		t.Fatalf("lost session: %d", status)
+	}
+	wantMeasures(t, "lost session", got(), map[string]int64{"web/error": 2})
+}
+
+func TestRepeatedHostedFinishIsCountedOnce(t *testing.T) {
+	e := newEnv(t)
+	web, _ := e.createClient(map[string]any{"public": true}) // asks for consent
+	got := signInMeasures(t, "client:"+web+"=web")
+
+	b := e.browser()
+	reqID, _ := b.startAuthorize(web, authOpts{})
+	b.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
+	_, token := b.pageSignIn(reqID, testPass)
+	for range 2 {
+		if status, out := b.finish(reqID, token); status != 200 || !strings.Contains(out["redirect"].(string), "/consent") {
+			t.Fatalf("finish: %d %v", status, out)
+		}
+	}
+	wantMeasures(t, "the page was submitted twice", got(), map[string]int64{"web/ok": 1})
+}
+
+// The OpenID Connect library prints the errors of the storage into its answers.
+func TestStorageFaultsRevealNoDriverText(t *testing.T) {
+	e := newEnv(t)
+	web, secret := e.createClient(map[string]any{"firstParty": true})
+	b := e.browser()
+	reqID, _ := b.startAuthorize(web, authOpts{})
+	authorize, _ := b.authorizeURL(web, authOpts{})
+	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	token := func(grant string) string {
+		return url.Values{"grant_type": {grant}, "code": {"x"}, "refresh_token": {"x"}, "device_code": {"x"},
+			"redirect_uri": {"https://a.test"}, "client_id": {web}, "client_secret": {secret}}.Encode()
+	}
+
+	for _, table := range []string{core.CollectionNameOAuthRequests, core.CollectionNameOAuthClients} {
+		if _, err := e.app.NonconcurrentDB().NewQuery("ALTER TABLE {{" + table + "}} RENAME TO hidden_table").Execute(); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range [][3]string{
+			{"GET", authorize},
+			{"GET", "/oidc/authorize/callback?id=" + url.QueryEscape(reqID)},
+			{"GET", "/oidc/login?authRequestID=" + url.QueryEscape(reqID)},
+			{"POST", "/oidc/oauth/token", token("authorization_code")},
+			{"POST", "/oidc/oauth/token", token("refresh_token")},
+			{"POST", "/oidc/oauth/token", token("urn:ietf:params:oauth:grant-type:device_code")},
+			{"POST", "/oidc/device_authorization", url.Values{"client_id": {web}, "client_secret": {secret}, "scope": {"openid"}}.Encode()},
+		} {
+			rec := b.do(r[0], r[1], form, strings.NewReader(r[2]))
+			out := rec.Body.String() + rec.Header().Get("Location")
+			for _, leak := range []string{"no such table", "SQL", table} {
+				if rec.Code < 300 || strings.Contains(out, leak) {
+					t.Errorf("%s %s without %s: %d %s", r[0], r[1], table, rec.Code, out)
+				}
+			}
+		}
+		if _, err := e.app.NonconcurrentDB().NewQuery("ALTER TABLE hidden_table RENAME TO {{" + table + "}}").Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // A client may send any header: it can only pick among the configured apps.

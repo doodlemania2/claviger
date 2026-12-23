@@ -177,7 +177,7 @@ func recordWebAuthnLoginFinishDiscoverable(e *core.RequestEvent) error {
 	)
 	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
 		found, err := e.App.FindRecordById(collection, string(userHandle))
-		if err != nil {
+		if signInFault(e, err) != nil {
 			return nil, errors.New("unknown user handle")
 		}
 
@@ -189,7 +189,7 @@ func recordWebAuthnLoginFinishDiscoverable(e *core.RequestEvent) error {
 		}
 
 		creds, _, err := loadUserCredentialsFor(e.App, collection, found)
-		if err != nil {
+		if signInFault(e, err) != nil {
 			return nil, err
 		}
 

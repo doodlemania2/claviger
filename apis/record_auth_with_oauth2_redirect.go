@@ -61,7 +61,6 @@ func oauth2RedirectHandler(e *core.RequestEvent) error {
 		// The other replica refuses an IP mismatch instead of asking for confirmation.
 		if encoded, mErr := json.Marshal(data); mErr == nil && forwardOAuth2Redirect(e.App, data, encoded, e.RealIP()) {
 			if data.Error != "" || data.Code == "" {
-				countOAuth2RedirectFailure(e, nil, data)
 				return oauth2FailureRedirect(e)
 			}
 			return oauth2SuccessRedirect(e)
@@ -98,7 +97,7 @@ func oauth2RedirectHandler(e *core.RequestEvent) error {
 		}
 	}
 
-	countOAuth2RedirectFailure(e, client, data)
+	countOAuth2RedirectFailure(e.Request.Context(), client, data)
 
 	return endOAuth2RedirectClient(e, client, data)
 }
