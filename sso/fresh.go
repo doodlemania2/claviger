@@ -70,3 +70,12 @@ func assertionAuthTime(a *saml.Assertion) time.Time {
 
 	return at
 }
+
+func numericTime(v any) (time.Time, bool) {
+	f, ok := v.(float64)
+	if !ok {
+		return time.Time{}, false
+	}
+
+	return time.Unix(int64(f), 0), true
+}

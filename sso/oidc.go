@@ -490,12 +490,3 @@ func stringList(v any) []string {
 
 	return nil
 }
-
-func numericTime(v any) (time.Time, bool) {
-	f, ok := v.(float64)
-	if !ok {
-		return time.Time{}, false
-	}
-
-	return time.Unix(int64(f), 0), true
-}

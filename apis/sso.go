@@ -548,7 +548,6 @@ func ssoExchange(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to read the request data.", err)
 	}
 	beginSSOSignIn(e)
-
 	user, err := ssoRedeem(e, body.Code)
 	if err != nil {
 		return ssoSignInErr(e, err)
