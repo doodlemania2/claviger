@@ -86,6 +86,22 @@ func ColumnType(sqlite string) string {
 		return sqlite
 	}
 
+	switch u := os.Getenv(TestPGURLEnv); {
+	case strings.HasPrefix(u, "mysql://"):
+		return strings.NewReplacer(
+			"TEXT DEFAULT ''", "LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT ('')",
+			"JSON DEFAULT '[]'", "JSON DEFAULT ('[]')",
+			`JSON DEFAULT '{"lon":0,"lat":0}'`, `JSON DEFAULT ('{"lon":0,"lat":0}')`,
+			"NUMERIC DEFAULT", "DOUBLE DEFAULT",
+		).Replace(sqlite)
+	case isMSSQLURL(u):
+		return strings.NewReplacer(
+			"TEXT DEFAULT", "NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 DEFAULT",
+			"JSON DEFAULT", "NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 DEFAULT",
+			"NUMERIC DEFAULT", "FLOAT DEFAULT",
+		).Replace(sqlite)
+	}
+
 	return strings.NewReplacer(
 		"TEXT DEFAULT", `TEXT COLLATE "C" DEFAULT`,
 		"JSON DEFAULT", "JSONB DEFAULT",

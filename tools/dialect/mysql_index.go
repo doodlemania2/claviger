@@ -127,29 +127,39 @@ func (d mysqlDialect) BuildIndexOn(db dbx.Builder, idx dbutils.Index) (string, e
 	sql := "CREATE " + unique + "INDEX " + d.QuoteIdent(idx.IndexName) + " ON " + d.QuoteIdent(idx.TableName) +
 		" (" + strings.Join(keys, ", ") + ")"
 
-	// the portable definition travels in the index comment, so that
-	// TableIndexes can return exactly what the collection stored (the keys
-	// above are rewritten and cannot be turned back)
-	if portable := idx.Build(); portable != "" && len(portable) <= 1000 {
-		sql += " COMMENT '" + strings.ReplaceAll(portable, "'", "''") + "'"
-	}
-
-	return sql, nil
+	return sql + mysqlIndexComment(idx), nil
 }
 
-// indexKey renders one key part. plain is the name of the column when the part
-// is a bare column.
-func (d mysqlDialect) indexKey(types mysqlColumnTypes, unique bool, where string, col dbutils.IndexColumn) (key, plain string) {
-	expr := strings.TrimSpace(col.Name)
+// mysqlIndexComment keeps the portable definition in the comment of the index,
+// so that TableIndexes can return exactly what the collection stored (the keys
+// are rewritten and cannot be turned back).
+func mysqlIndexComment(idx dbutils.Index) string {
+	portable := idx.Build()
+	if portable == "" || len(portable) > 1000 {
+		return ""
+	}
+	return " COMMENT '" + strings.ReplaceAll(portable, "'", "''") + "'"
+}
+
+// indexExpr returns the expression that a key part indexes, and the name of the
+// column when it is a bare column.
+func (d mysqlDialect) indexExpr(col dbutils.IndexColumn) (expr, plain string) {
+	expr = strings.TrimSpace(col.Name)
 	if m := mysqlIdentRe.FindStringSubmatch(expr); m != nil {
 		plain = m[1]
 		expr = d.QuoteIdent(plain)
 	}
 
 	if strings.EqualFold(strings.TrimSpace(col.Collate), "NOCASE") {
-		expr = "LOWER(" + expr + ")"
-		plain = ""
+		return "LOWER(" + expr + ")", ""
 	}
+
+	return expr, plain
+}
+
+// indexKey renders one key part, and returns the column name like indexExpr.
+func (d mysqlDialect) indexKey(types mysqlColumnTypes, unique bool, where string, col dbutils.IndexColumn) (string, string) {
+	expr, plain := d.indexExpr(col)
 
 	// a TEXT or an expression cannot be a whole key part
 	long := plain == "" || types.isText(plain)

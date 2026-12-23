@@ -9,6 +9,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
+	"github.com/doodlemania2/claviger/tools/dialect"
 )
 
 func ensureNoTempViews(app core.App, t *testing.T) {
@@ -21,9 +22,16 @@ func ensureNoTempViews(app core.App, t *testing.T) {
 		Limit(1)
 	if tests.IsPostgres() {
 		// the Postgres catalog (fork: the SQLite catalog does not exist there)
+		schema := "current_schema()"
+		switch core.DialectOf(app).Name() {
+		case dialect.MySQLName:
+			schema = "DATABASE()"
+		case dialect.MSSQLName:
+			schema = "SCHEMA_NAME()"
+		}
 		query = app.DB().Select("count(*)").
 			From("information_schema.views").
-			AndWhere(dbx.NewExp(`[[table_schema]] = current_schema()`)).
+			AndWhere(dbx.NewExp(`[[table_schema]] = ` + schema)).
 			AndWhere(dbx.NewExp(`[[table_name]] LIKE '%\_temp\_%'`)).
 			Limit(1)
 	}
