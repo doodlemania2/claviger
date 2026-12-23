@@ -14,14 +14,15 @@ import (
 // relation, @collection and realtime filters all resolve through here.
 
 // hidesRestricted reports whether prop of collection must not be used for a
-// restricted entry by this resolver.
+// restricted entry by this resolver. It is false for every collection that is
+// not a register, whose queries therefore stay as they are (and use indexes).
 func (r *runner) hidesRestricted(collection *Collection, prop string) bool {
 	if r.resolver.allowHiddenFields {
 		return false
 	}
 
-	cfg := PermanentConfigFor(r.resolver.app, collection.Name)
-	if cfg == nil || collection.Fields.GetByName("restricted") == nil {
+	cfg := restrictedConfigFor(r.resolver.app, collection)
+	if cfg == nil {
 		return false
 	}
 

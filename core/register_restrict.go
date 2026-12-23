@@ -193,12 +193,7 @@ func (app *BaseApp) registerEnrichHook() {
 			return e.Next()
 		}
 
-		cache := permanentConfigs(e.App)
-		if len(cache.byRegister) == 0 {
-			return e.Next()
-		}
-
-		if cfg := cache.byRegister[e.Record.Collection().Name]; cfg != nil && RegisterRestricted(e.Record) {
+		if cfg := restrictedConfigFor(e.App, e.Record.Collection()); cfg != nil && RegisterRestricted(e.Record) {
 			keep := RegisterRedactedFields(cfg)
 
 			for _, f := range e.Record.Collection().Fields {

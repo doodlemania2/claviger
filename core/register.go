@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -152,6 +154,10 @@ type permanentCache struct {
 	at           time.Time
 	byRegister   map[string]*PermanentConfig
 	byAnnotation map[string]*PermanentConfig
+
+	// err: the settings could not be read, so any collection may be a register
+	// (never cached). What hides restricted entries must then fail closed.
+	err error
 }
 
 // permanentConfigs returns the configured registers, cached for a minute and
@@ -163,10 +169,19 @@ func permanentConfigs(app App) *permanentCache {
 
 	c := &permanentCache{at: time.Now(), byRegister: map[string]*PermanentConfig{}, byAnnotation: map[string]*PermanentConfig{}}
 
-	if _, err := app.FindCachedCollectionByNameOrId(CollectionNamePermanentCollections); err == nil {
+	_, err := app.FindCachedCollectionByNameOrId(CollectionNamePermanentCollections)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		c.err = err
+
+		return c
+	}
+
+	if err == nil {
 		rows, err := app.FindAllRecords(CollectionNamePermanentCollections)
 		if err != nil {
-			// do not cache a failed read; hooks treat this as "no registers"
+			// do not cache a failed read; most hooks treat this as "no registers"
+			c.err = err
+
 			return c
 		}
 
@@ -191,6 +206,23 @@ func resetPermanentConfigs(app App) { app.Store().Remove(registerCacheKey) }
 // or nil when the collection is not a register.
 func PermanentConfigFor(app App, collection string) *PermanentConfig {
 	return permanentConfigs(app).byRegister[collection]
+}
+
+// restrictedConfigFor returns the configuration that says which fields of a
+// restricted entry of collection stay visible, or nil when it has no restricted
+// entries (it is no register, or has no restriction field). When the settings
+// cannot be read, any collection with that field counts as a register.
+func restrictedConfigFor(app App, collection *Collection) *PermanentConfig {
+	if collection.Fields.GetByName(registerRestrictedKeep) == nil {
+		return nil
+	}
+
+	c := permanentConfigs(app)
+	if c.err != nil {
+		return &PermanentConfig{Collection: collection.Name}
+	}
+
+	return c.byRegister[collection.Name]
 }
 
 // PermanentConfigs lists the configured registers.
