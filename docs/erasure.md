@@ -32,7 +32,7 @@ A person has one open erasure at a time. Starting one with the data map or the h
 People who only sign in with Apple or Microsoft have no passkey and no password to prove a deletion with, and an app that signs people in through the OpenID Connect provider has no record token. Both use the hosted page `/account/delete` (design and threat model: `docs/specs/erasure-provider-proof.md`).
 
 1. The app starts with the person's access token: `POST /oidc/account-deletion/start` (`docs/oidc.md`, [Account deletion](oidc.md#account-deletion)). With a record token it is `POST /api/me/erasure/hosted`, which has no return address. Both answer with a page address and a **status token**. Nothing is changed yet.
-2. The person opens the page and proves who they are. An account that has had a passkey for 30 days (or since it was created) must use it. Otherwise a **new sign-in with a provider that is already linked** counts, or the password. A sign-in with any other identity is refused, and nothing is linked.
+2. The person opens the page and proves who they are. An account that has had a passkey for 30 days uses that; with `waitDays` the other ways are offered too, in case it is lost. Otherwise a **new sign-in with a provider that is already linked** counts, the password, or a code by email where the collection has sign-in by emailed code. A sign-in with any other identity is refused, and nothing is linked.
 3. The person presses **Delete my account**. This is the only step that writes. From here it is an ordinary erasure request (mode `self`), with `meta.proof`, `meta.provider` and `meta.client`.
 4. The browser goes back to the app with `result` (`deleted`, `pending`, `cancelled` or `failed`). That is a hint. A server asks for the truth with the status token.
 
@@ -54,7 +54,9 @@ These settings are only for deletions made on the page. Every other request (by 
 
 A proof is **strong** when it is a passkey, or a sign-in whose id_token has a fresh `auth_time`. OIDC providers send one; for Microsoft turn on the optional claim `auth_time` in the app registration; Apple does not promise one, so expect most people who only use Apple to need the emailed link or `waitDays`. The password, Google, plain OAuth2 providers, and any provider sign-in of an account with an authenticator app or MFA are not strong.
 
-A provider or a passkey that was **added in the last 30 days** always needs the emailed link and then at least the instance's grace period, whatever the settings say: someone who got into the account could have added their own. What the account was created with is not affected, and next to a new passkey the older sign-ins still count as before.
+A provider that was **connected in the last 30 days** always needs the emailed link and then at least the instance's grace period, whatever the settings say: someone who got into the account could have connected their own. This does not apply to the provider the account was created with, nor to the oldest link an account had when this version was installed (that one can start `waitDays`, but deletes at once only when it is 30 days old). A **new passkey** starts a wait of 30 days with `waitDays`, and needs the emailed link without it.
+
+After a person keeps their account, the same kind of proof needs the emailed link for **one day**. Another kind of proof, and the link itself, work at once. An account without an email address gets `kept_recently` and can start again after that day.
 
 If the emailed link is needed, Apple's private relay delivers it only when the sender's domain is registered with Apple. Without that, people with a relay address can never confirm: set `waitDays`. A settings update adds or replaces entries; `"collections": null` removes them all. An app can never ask for any of this.
 

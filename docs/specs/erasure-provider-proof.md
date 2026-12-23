@@ -1,6 +1,6 @@
 # Spec: deleting an account from an app, proved by a provider sign-in, and Apple token revocation
 
-Date: 2026-12-23. Status: built on this branch, first security review worked in, second one pending. It extends section 10.6 of `80-88-congregations.md` and `docs/erasure.md`.
+Date: 2026-12-23. Status: built on this branch, first security review worked in, second one too. It extends section 10.6 of `80-88-congregations.md` and `docs/erasure.md`.
 
 ## Problem
 
@@ -40,10 +40,11 @@ A person with a Claviger record token starts the same page with `POST /api/me/er
 
 | Account | Proof |
 |---|---|
-| Has had a usable passkey for 30 days, or since it was created | The passkey, and only that (the rule of `/api/me/erasure`). It is checked on the page for this deletion only; no session is made |
+| Has had a usable passkey for 30 days | The passkey (the rule of `/api/me/erasure`); with `waitDays` also the next rows, to start the wait only. It is checked on the page for this deletion only; no session is made |
 | Has only newer passkeys | The passkey, or what the account had before it (the next rows) |
 | No passkey, linked provider | A fresh sign-in with a provider that is already linked |
 | No passkey, password sign-in on | The password |
+| No passkey, sign-in by emailed code on | A code sent for this page |
 
 A provider proof is accepted only when all of these hold:
 
@@ -52,19 +53,33 @@ A provider proof is accepted only when all of these hold:
 - *Freshness.* The id_token must carry the nonce of this attempt when there is an id_token. Claviger asks for a real sign-in where the provider documents a way: `prompt=login` (Microsoft, OIDC) and `max_age=0` (OIDC). Asking is not enough, because the person can edit the address and a live session at the provider then answers in silence. So the server also checks `auth_time` in the id_token (`apis/oauth2_fresh_login.go`).
 - *Short life.* A proof is good for 5 minutes and one confirmation.
 
-**What a proof is worth.** Three levels (`core.ErasureAssurance`):
+**What a proof is worth.** Four levels (`core.ErasureAssurance`):
 
 | Level | When |
 |---|---|
 | `strong` | The person's own sign-in, made moments ago: a passkey, or a provider whose id_token has the nonce and an `auth_time` that is not older than the attempt |
-| `known` | The person's own sign-in, but nothing shows that they signed in just now: an id_token without a fresh `auth_time`, Google, plain OAuth2 providers, the password. Also every provider sign-in of an account with an authenticator app or in a collection with MFA |
-| `recent` | A provider that was connected to the account in the last 30 days, or a passkey added in that time |
+| `known` | The person's own sign-in, but nothing shows that they signed in just now: an id_token without a fresh `auth_time`, Google, plain OAuth2 providers, the password, an emailed code. Also every provider sign-in of an account with an authenticator app or in a collection with MFA |
+| `new_passkey` | A passkey added in the last 30 days |
+| `recent` | A provider connected to the account in the last 30 days, unless its link has a mark (below) |
 
 *No provider is believed without an `auth_time`.* That includes Apple. Apple documents no `prompt` or `max_age`, and does not document `auth_time` either, so most Apple sign-ins are `known`. Microsoft sends `auth_time` only when the optional claim is on. An old `auth_time` after `prompt=login` is refused (`stale_login`); with Apple, which cannot be asked, it only does not count.
 
-*Why the age of a link matters.* Connecting a provider to an account takes only a session. Whoever holds a stolen record token can connect their own Apple Account, and then prove the deletion with it: person, nonce and `auth_time` all check out. So a link younger than 30 days is `recent`. A link made with the account itself (within a minute of the account's own `created`, and only when that is an autodate field) is the original one, whatever its age: a new account can delete itself at once. Limit: an account without a verified address gets its link made anew at its second sign-in, and then counts as `recent` for 30 days.
+*Why the age of a link matters.* Connecting a provider to an account takes only a session. Whoever holds a stolen record token can connect their own Apple Account, and then prove the deletion with it: person, nonce and `auth_time` all check out. So a link younger than 30 days is `recent`, with two exceptions that the server records in the hidden field `origin` of `_externalAuths`:
 
-*Why a new passkey is `recent` too.* The first passkey takes only a sign-in of the last few minutes. Someone who just connected their own Apple Account has that, so a new passkey that counted for more would be a way around the rule above. And for 30 days it does not shut out the provider or password the account had before: otherwise a person whose mail bounces could add a passkey and then be unable to delete the account. It loses nothing, because those sign-ins were enough the day before.
+- `signup`: the provider sign-in **created the account**. Written in that one branch of the sign-in, in its transaction, and nowhere else. Such a link is the person's own whatever its age, so a new account can be deleted at once.
+- `existing`: the **oldest link of an account at the upgrade**. The migration marks it once, because nothing told older sign-up links apart. It is never more than `known` until it is 30 days old: enough to start the waiting period, never enough to delete at once.
+
+The age of the account itself is not used: most collections have no `created` field. No client can write the mark: the records API resets it for everyone, superusers too, and it is not shown. Disconnecting deletes it with the link, and connecting the same identity again gives an ordinary new link. Only when a sign-in replaces the link of an unverified account by one of the same identity do its date and its mark carry over.
+
+*A squatter* who signs up with their own Apple Account and a victim's address has a marked link. When the victim signs in with a provider that vouches for the address, all links of the account go, and the mark with them. The victim's own link is then an ordinary new one.
+
+*Accepted risk.* A thief who had already connected their own provider as the first link of an account before the upgrade has the mark `existing`. With `waitDays` that starts a waiting period the owner is told about and can cancel, no more.
+
+*Why a new passkey is its own level.* The first passkey takes only a sign-in of the last few minutes. Someone who just connected their own Apple Account has that, so a new passkey must not count for more than that link. But it may be all a new person has. With `waitDays` it starts a wait of 30 days: that is how long it takes to count as an old one, so a thief gains nothing by it. For those 30 days it does not shut out the sign-ins the account had before.
+
+*A lost passkey.* An account that has had a passkey for 30 days is proved by it. With `waitDays` the linked provider, the password and the emailed code are offered next to it, and can start the waiting period, but never delete at once. Without `waitDays` only the passkey counts.
+
+*An emailed code* is offered where the collection has sign-in by emailed code (`otp`). It is made for the page: 8 digits, 10 minutes, 5 tries, one page, 5 emails an hour, and it is no sign-in code.
 
 **What follows** (`core.HostedErasurePlan`). The settings are per collection, `erasure.collections.<name>` = `{graceDays, skipEmail, waitDays}`, and off by default. They are never taken from the request: an app, or someone with its token, must not be able to shorten the wait.
 
@@ -72,6 +87,7 @@ A provider proof is accepted only when all of these hold:
 |---|---|---|
 | `strong` | Emailed link, then `graceDays` | `skipEmail`: no link, `graceDays` (0 = at once). Else as `known` |
 | `known` | Emailed link, then `graceDays` | `waitDays` (1 to 30): no link. The account is locked for that many days, the email is a notice, the person can cancel |
+| `new_passkey` | As `recent` | `waitDays`: no link, always 30 days |
 | `recent` | Emailed link, then at least the instance's grace period and at least a day | The same. No setting changes it |
 
 "No strong proof, no emailed link, no waiting" cannot be expressed: `waitDays` 0 means the emailed link is needed.
@@ -80,7 +96,29 @@ A provider proof is accepted only when all of these hold:
 
 **Changing one's mind.** During the wait the account is locked. A passkey sign-in cancels, as before. A sign-in with a provider or the password does not cancel by itself: the hosted sign-in page says that the account is due for deletion and when, and asks. The refusal carries a token of 10 minutes, signed with the account's own key, that can only cancel that one deletion (`apis/erasure_pending.go`). The link in the email works too.
 
-**Refusals.** `last_guardian`, `last_owner` and an open erasure are checked at the start (a 409 for the app), at the confirmation (a message on the page) and again by the job. An unconfirmed emailed request of the same person is replaced by the hosted one. A legal hold does not refuse: as today the job keeps the held rows, and the page and the status never mention a hold. If the account itself is held, the status is `failed` with the code `account_kept`, because the sign-in still exists.
+**Cool-down.** Someone who can sign in as the person could lock the account again and again. After a deletion that had locked the account was cancelled, the **same kind of proof** (the same provider, or the password, ...) needs the emailed link for 24 hours. It is a longer way, not a refusal: the link, another kind of proof and an immediate deletion with a strong proof work as before. Only an account without an address is told to come back (`kept_recently`), and never for more than a day.
+
+**Refusals.** `last_guardian`, `last_owner` and an open erasure are checked at the start (a 409 for the app), at the confirmation (a message on the page that says what to do next) and again by the job. An unconfirmed emailed request of the same person is replaced by the hosted one. A legal hold does not refuse: as today the job keeps the held rows, and the page and the status never mention a hold. If the account itself is held, the status is `failed` with the code `account_kept`, because the sign-in still exists.
+
+## What each kind of person sees when they tap Delete
+
+With `waitDays` 7 and `skipEmail` off:
+
+| Person | What happens |
+|---|---|
+| Signed up with Apple or Microsoft, today or any time after the upgrade | Signs in again, account locked, deleted after 7 days. No email needed |
+| Signed up with Apple or Microsoft before the upgrade, however recently | The same: their oldest link was marked |
+| Connected a second provider less than 30 days ago | The older sign-in works as above. The new one alone needs the emailed link, then at least the instance's grace period |
+| Has a password | The password, then 7 days |
+| Signs in with an emailed code | A new code, then 7 days |
+| Has had a passkey for 30 days | The passkey, then 7 days. If it is lost: any older way above |
+| New person with only a passkey | The passkey, then 30 days |
+| Kept the account less than a day ago, same kind of proof | The emailed link this time; tomorrow as before |
+| Only guardian of a child, only owner of an organization | Refused, with what to do first |
+| Signs in only by text message | Nothing on the page fits: the operator has to delete the account |
+| Account made through an organization's single sign-on less than 30 days ago | The emailed link, then at least the instance's grace period |
+
+Without `waitDays` everyone needs the emailed link, and an account with an old passkey needs that passkey.
 
 ## The result
 
@@ -114,7 +152,8 @@ Only Apple is implemented, behind a small interface. Microsoft and Google have n
 | A code or state from another flow | Purpose, PKCE and nonce are the server's; single use |
 | Stolen record token, thief connects their own provider account | The link is `recent`: emailed link to the owner's address, then the grace period |
 | Someone at the victim's open browser, still signed in at the provider | No fresh `auth_time`, so not strong: emailed link, or the waiting period with a notice. **Residual with `waitDays`:** an owner who reads no mail and does not sign in for that many days loses the account |
-| Someone keeps a deletion from happening | They must sign in as the person first. It is audited (`via: sign_in`), and the person can start again |
+| Someone keeps a deletion from happening | They must sign in as the person first. It is audited (`via: sign_in`), and the person can start again: with the emailed link, another kind of proof, or after a day without either |
+| Someone locks the account again and again | The cool-down: one lock a day for each kind of proof without the emailed link |
 | Page opened first by someone else | They see a masked address until the proof |
 | One person fills the store of attempts | Attempts that are over make room for new ones |
 | Prompt parameters edited in the URL | `auth_time` is checked on the server |

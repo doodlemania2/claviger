@@ -356,7 +356,7 @@ POST /oidc/account-deletion/status
 | `processing` | The job is running |
 | `deleted` | The account is gone; `at` is when |
 | `cancelled`, `expired` | Over. The account is untouched, or unlocked again |
-| `failed` | Not deleted. `code` says why: a refusal above, `no_email`, `mail_failed`, `account_kept` (the sign-in still exists), `internal` |
+| `failed` | Not deleted. `code` says why: a refusal above, `no_email`, `kept_recently` (kept less than a day ago, and no address for the link: try again after a day), `mail_failed`, `account_kept` (the sign-in still exists), `internal` |
 
 An unknown token answers 404 `unknown_status_token`; so does an unconfirmed attempt after a restart of the server. An app that holds data of its own deletes it only when the status is `deleted`.
 
