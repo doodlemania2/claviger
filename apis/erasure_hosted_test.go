@@ -48,8 +48,35 @@ func newHostedErasureEnv(t *testing.T) *hostedErasureEnv {
 
 	env.user = env.person(t, "apple-person@example.com", "sub-1")
 	env.apple.sub = "sub-1"
+	env.runJobs(t)
 
 	return env
+}
+
+// runJobs stands in for the cron. The lock of the job is one for the process,
+// so the job of a parallel test's app makes the one started here give up.
+func (env *hostedErasureEnv) runJobs(t *testing.T) {
+	t.Helper()
+
+	stop, done := make(chan struct{}), make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(200 * time.Millisecond):
+				core.ProcessErasures(env.app)
+			}
+		}
+	}()
+
+	t.Cleanup(func() {
+		close(stop)
+		<-done
+	})
 }
 
 // productionFields leaves the fields the app collections have in production:

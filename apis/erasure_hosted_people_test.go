@@ -113,7 +113,14 @@ func (env *hostedErasureEnv) runDue(t *testing.T, u *core.Record) {
 		t.Fatal(err)
 	}
 
-	core.ProcessErasures(env.app)
+	// env.runJobs does the rest
+	for range 100 {
+		if env.erased(t, u) {
+			return
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // What App Store review does: sign up with Apple, then delete the account the

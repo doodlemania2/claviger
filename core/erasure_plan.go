@@ -1,6 +1,7 @@
 package core
 
 import (
+	"net/http"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -21,6 +22,20 @@ type ErasurePlan struct {
 	// CoolDown is true when the link is only needed because the person chose to
 	// keep the account less than ErasureCoolDown ago.
 	CoolDown bool
+}
+
+// check refuses a plan that needs the emailed link when there is no address.
+func (p ErasurePlan) check(subject *Record) error {
+	switch {
+	case !p.Email || erasureUsableEmail(subject):
+		return nil
+	case p.CoolDown:
+		return erasureErr(http.StatusConflict, ErasureCodeKeptRecently,
+			"A deletion of this account was stopped less than a day ago. Try again tomorrow.")
+	}
+
+	return erasureErr(http.StatusConflict, ErasureCodeNoEmail,
+		"There is no usable email address to send the confirmation to.")
 }
 
 // ErasureCoolDown is how long, after a deletion was stopped, the same kind of

@@ -149,14 +149,8 @@ func RequestHostedErasure(app App, in HostedErasureInput) (*Record, error) {
 	}
 
 	plan := HostedErasurePlanFor(app, in.Subject, in.Proof, in.Provider, in.Assurance)
-	if plan.CoolDown && !erasureUsableEmail(in.Subject) {
-		return nil, erasureErr(http.StatusConflict, ErasureCodeKeptRecently,
-			"A deletion of this account was stopped less than a day ago. Try again tomorrow.")
-	}
-
-	if plan.Email && !erasureUsableEmail(in.Subject) {
-		return nil, erasureErr(http.StatusConflict, ErasureCodeNoEmail,
-			"There is no usable email address to send the confirmation to.")
+	if err := plan.check(in.Subject); err != nil {
+		return nil, err
 	}
 
 	if err := CheckErasure(app, in.Subject); err != nil {
