@@ -47,9 +47,9 @@ func setMemberSSO(tx core.App, m *core.Record, data dbx.Params) error {
 }
 
 // memberSignedIn keeps the state of a membership after a sign-in: a suspension
-// by a lapsed domain ends (domain_lapse.go), and the groups were known or not.
+// by a lapsed domain ends (domain_return.go), and the groups were known or not.
 func memberSignedIn(tx core.App, ctx context.Context, c *Connection, m, user *core.Record, id *Identity, known bool) error {
-	if err := comeBack(tx, ctx, m, user); err != nil {
+	if err := comeBack(tx, ctx, c, m, user, id); err != nil {
 		return err
 	}
 

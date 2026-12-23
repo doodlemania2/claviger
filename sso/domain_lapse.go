@@ -10,6 +10,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/types"
 )
 
 // Somebody else may own a domain after its claim lapsed: they receive its mail
@@ -19,7 +20,8 @@ import (
 //   - The lapse suspends the memberships that single sign-on gave to addresses
 //     of the domain (_orgMembers.ssoLapsedDomain says which). After the
 //     organization has verified the domain again, each comes back at that
-//     person's next sign-in through its connection. The last active owner is
+//     person's next sign-in through its connection, without the sign-in methods
+//     that were added since the lapse began (domain_return.go). The last active owner is
 //     never suspended.
 //   - An account that is linked to another organization's connection is not
 //     linked by its address again (checkEmailLink).
@@ -45,6 +47,8 @@ func lapseDomain(app core.App, ctx context.Context, rec *core.Record, now time.T
 			return nil // changed meanwhile
 		}
 
+		since := r.GetDateTime("lastFoundAt")
+
 		clearMissing(r)
 		r.Set("status", core.SSODomainPending)
 		r.Set("lapsedAt", dateOf(now))
@@ -53,7 +57,7 @@ func lapseDomain(app core.App, ctx context.Context, rec *core.Record, now time.T
 			return err
 		}
 
-		suspended, kept, err := suspendLapsed(tx, ctx, r)
+		suspended, kept, err := suspendLapsed(tx, ctx, r, since)
 		if err != nil {
 			return err
 		}
@@ -78,7 +82,7 @@ func lapseDomain(app core.App, ctx context.Context, rec *core.Record, now time.T
 // suspendLapsed suspends the active memberships that single sign-on gave to
 // addresses of the claim's domain. kept is the membership of the last active
 // owner when that would have been one of them.
-func suspendLapsed(tx core.App, ctx context.Context, claim *core.Record) (suspended int, kept string, err error) {
+func suspendLapsed(tx core.App, ctx context.Context, claim *core.Record, since types.DateTime) (suspended int, kept string, err error) {
 	org, err := tx.FindRecordById(core.CollectionNameOrgs, claim.GetString("org"))
 	if err != nil {
 		return 0, "", err
@@ -108,7 +112,7 @@ func suspendLapsed(tx core.App, ctx context.Context, claim *core.Record) (suspen
 			return 0, "", err
 		}
 
-		if err := setMemberSSO(tx, m, dbx.Params{"ssoLapsedDomain": claim.GetString("domain")}); err != nil {
+		if err := markLapsed(tx, m, claim, since); err != nil {
 			return 0, "", err
 		}
 
@@ -123,36 +127,6 @@ func hasOtherOwner(tx core.App, m *core.Record) bool {
 		"org={:o} && role='owner' && status='active' && id!={:id}", dbx.Params{"o": m.GetString("org"), "id": m.Id})
 
 	return err == nil
-}
-
-// comeBack ends the suspension of an earlier lapse, at a sign-in through the
-// organization's own connection. Verifying the domain is not enough: whoever
-// had the mailbox during the lapse may have reset the password, and the provider
-// vouches for the person now. Older sessions (and API keys) end with it.
-//
-// A membership whose status somebody changed since has lost its mark and stays
-// as it is.
-func comeBack(tx core.App, ctx context.Context, m, user *core.Record) error {
-	if m.GetString("ssoLapsedDomain") == "" || m.GetString("status") != core.OrgStatusSuspended {
-		return nil
-	}
-
-	org, err := tx.FindRecordById(core.CollectionNameOrgs, m.GetString("org"))
-	if err != nil {
-		return err
-	}
-
-	status := core.OrgStatusActive
-
-	if _, err := core.UpdateOrgMember(tx, ctx, &core.OrgActor{System: true}, org, m, core.OrgMemberPatch{Status: &status}); err != nil {
-		return err
-	}
-
-	m.Set("status", status)
-	m.Set("ssoLapsedDomain", "")
-	user.RefreshTokenKey()
-
-	return tx.WithContext(ctx).Save(user)
 }
 
 // lastOwnerNotice: every active owner has an address at a lapsed domain of the

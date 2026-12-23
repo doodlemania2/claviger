@@ -252,7 +252,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 			map[string]any{"error": err.Error()})
 	}
 
-	out, err := ProvisionLogin(app, ctx, in.IP, c, id)
+	out, err := provisionAndTell(app, ctx, in.IP, c, id)
 	if err != nil {
 		if e, ok := AsError(err); ok {
 			return fail(e, map[string]any{"subject": id.Subject})

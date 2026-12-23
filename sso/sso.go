@@ -60,6 +60,8 @@ type Identity struct {
 	// Claims is the raw set of verified claims or attributes, for debugging and
 	// for mappings on other claims.
 	Claims map[string]any
+
+	returned *lapseReturn // set by ProvisionLogin (domain_return.go)
 }
 
 // BeginInput is what a Provider gets to start a sign-in.

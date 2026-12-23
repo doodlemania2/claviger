@@ -44,13 +44,15 @@ const (
 	AuditActionSSODomainWarned   = "sso_domain_warned"
 	AuditActionSSODomainRestored = "sso_domain_restored"
 	AuditActionSSODomainLapsed   = "sso_domain_lapsed"
-	AuditActionSSOLogin          = "sso_login"
-	AuditActionSSOJIT            = "sso_jit_create"
-	AuditActionSSOLink           = "sso_link"
-	AuditActionSSOLoginFailed    = "sso_login_failed"
-	AuditActionSSORoleSync       = "sso_role_sync"
-	AuditActionSSOBlocked        = "sso_password_blocked"
-	AuditActionSSOSAMLKeys       = "sso_saml_keys"
+	// a member suspended by a lapse came back (package sso, domain_return.go)
+	AuditActionSSOLapseReturn = "sso_lapse_return"
+	AuditActionSSOLogin       = "sso_login"
+	AuditActionSSOJIT         = "sso_jit_create"
+	AuditActionSSOLink        = "sso_link"
+	AuditActionSSOLoginFailed = "sso_login_failed"
+	AuditActionSSORoleSync    = "sso_role_sync"
+	AuditActionSSOBlocked     = "sso_password_blocked"
+	AuditActionSSOSAMLKeys    = "sso_saml_keys"
 	// a sign-in whose groups the provider withheld (package sso, groups.go)
 	AuditActionSSOGroupsWithheld = "sso_groups_withheld"
 

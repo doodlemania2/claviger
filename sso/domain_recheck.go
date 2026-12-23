@@ -212,6 +212,8 @@ func recheckDomain(app core.App, ctx context.Context, id string, now time.Time) 
 func recordAnswer(r *core.Record, answer txtAnswer, now time.Time) string {
 	wasMissing := !r.GetDateTime("missingSince").IsZero()
 
+	found := lastFound(r)
+
 	r.Set("lastCheckedAt", dateOf(now))
 
 	if answer == txtFound {
@@ -231,6 +233,7 @@ func recordAnswer(r *core.Record, answer txtAnswer, now time.Time) string {
 	}
 
 	r.Set("missingSince", dateOf(now))
+	r.Set("lastFoundAt", found)
 
 	return core.AuditActionSSODomainMissing
 }
@@ -267,7 +270,7 @@ func updateClaim(app core.App, ctx context.Context, id string, change func(r *co
 }
 
 func clearMissing(r *core.Record) {
-	for _, f := range []string{"missingSince", "warnedAt", "lapsedAt"} {
+	for _, f := range []string{"missingSince", "lastFoundAt", "warnedAt", "lapsedAt"} {
 		r.Set(f, types.DateTime{})
 	}
 
