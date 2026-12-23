@@ -96,6 +96,200 @@ func TestHostedErasureIsDeletedOnceTheAccountIs(t *testing.T) {
 	}
 }
 
+// An administrator can delete the account while a request is open or after it is
+// over. The app that asks must hear it, or it keeps its data for good.
+func TestHostedErasureStatusAfterAnAdministratorDeletedTheAccount(t *testing.T) {
+	for name, tc := range map[string]struct {
+		policy core.ErasurePolicy
+		before string
+		change func(t *testing.T, w *erWorld, req *core.Record)
+	}{
+		"the emailed link is open": {before: core.ErasureStatusConfirmEmail},
+		"the link expired": {before: core.ErasureStatusExpired, change: func(t *testing.T, w *erWorld, req *core.Record) {
+			t.Helper()
+			req.Set("tokenExpires", types.NowDateTime().Add(-time.Hour))
+
+			if err := w.app().UnsafeWithoutHooks().SaveNoValidate(req); err != nil {
+				t.Fatal(err)
+			}
+
+			if n, err := core.ExpireErasureConfirmations(w.app()); err != nil || n != 1 {
+				t.Fatalf("expired %d: %v", n, err)
+			}
+		}},
+		"the waiting period runs": {policy: core.ErasurePolicy{WaitDays: 7}, before: core.ErasureStatusScheduled},
+		"the person kept the account": {
+			policy: core.ErasurePolicy{WaitDays: 7}, before: core.ErasureStatusCancelled,
+			change: func(t *testing.T, w *erWorld, req *core.Record) {
+				t.Helper()
+
+				if err := core.CancelErasure(w.app(), w.ctx, req, nil, "test", ""); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newErWorld(t)
+			hostedKEK(t, w, true)
+			hostedPolicy(t, w, tc.policy)
+
+			u := w.fresh(t, w.users["mix"])
+
+			in := hostedInput(w, u)
+			in.Assurance = core.ErasureAssuranceKnown
+
+			req := w.hosted(t, in)
+			if tc.change != nil {
+				tc.change(t, w, req)
+			}
+
+			if s := hostedStatus(t, w); s != tc.before {
+				t.Fatalf("status before %q, want %q", s, tc.before)
+			}
+
+			// as a plain DELETE of the record leaves it
+			if _, err := w.app().NonconcurrentDB().Delete("users", dbx.HashExp{"id": u.Id}).Execute(); err != nil {
+				t.Fatal(err)
+			}
+
+			if s := hostedStatus(t, w); s != core.ErasureStatusDeleted {
+				t.Fatalf("status %q, want deleted", s)
+			}
+		})
+	}
+}
+
+// keptThenAsked cancels a deletion after its waiting period began, and gives
+// the person a new one that starts at once, up to the given step.
+func keptThenAsked(t *testing.T, w *erWorld, stopAt string) *core.Record {
+	t.Helper()
+	hostedKEK(t, w, true)
+	hostedPolicy(t, w, core.ErasurePolicy{WaitDays: 7})
+
+	in := hostedInput(w, w.fresh(t, w.users["mix"]))
+	in.Assurance = core.ErasureAssuranceKnown
+
+	if err := core.CancelErasure(w.app(), w.ctx, w.hosted(t, in), nil, "test", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	core.SetErasureStepHook(func(_ *core.Record, step string) error {
+		if step == stopAt {
+			return errors.New("the disk is full")
+		}
+
+		return nil
+	})
+	t.Cleanup(func() { core.SetErasureStepHook(nil) })
+
+	hostedPolicy(t, w, core.ErasurePolicy{GraceDays: zero(), SkipEmail: true})
+
+	again := hostedInput(w, w.fresh(t, w.users["mix"]))
+	again.StatusToken = strings.Repeat("n", 40)
+	again.Proof = core.ErasureProofPasskey // another proof, so no cool down
+	again.Provider = ""
+
+	return w.finish(t, w.hosted(t, again).Id)
+}
+
+// A later erasure takes the person out of the earlier requests before it
+// reaches the account. When it gives up in between, the account lives on, and
+// the token of an earlier request must not say otherwise.
+func TestHostedErasureStatusOfAnEarlierRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stopAt, state, want string
+		erased              bool
+	}{
+		"the later one gave up before the account": {"subject", core.DataRequestStateFailed, core.ErasureStatusCancelled, false},
+		"the later one gave up after the account":  {"audit", core.DataRequestStateFailed, core.ErasureStatusDeleted, true},
+		"the later one is done":                    {"", "", core.ErasureStatusDeleted, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newErWorld(t)
+			later := keptThenAsked(t, w, tc.stopAt)
+
+			if s := later.GetString("state"); tc.state != "" && s != tc.state {
+				t.Fatalf("the later request is %s", s)
+			}
+
+			if erased := core.IsErasedAccount(w.fresh(t, w.users["mix"])); erased != tc.erased {
+				t.Fatalf("erased %v", erased)
+			}
+
+			// the premise: the earlier request does not name the person any more
+			earlier := 0
+
+			for _, r := range w.erasures(t) {
+				if r.Id != later.Id && strings.HasPrefix(r.GetString("recordRef"), "erased-") {
+					earlier++
+				}
+			}
+
+			if earlier != 1 {
+				t.Fatalf("%d earlier requests carry the pseudonym", earlier)
+			}
+
+			if s := hostedStatus(t, w); s != tc.want {
+				t.Fatalf("status %q, want %q", s, tc.want)
+			}
+		})
+	}
+}
+
+// A collection that is gone, or was imported anew, proves nothing about the people.
+func TestHostedErasureStatusWithoutItsCollection(t *testing.T) {
+	w := newErWorld(t)
+	hostedKEK(t, w, true)
+	hostedPolicy(t, w, core.ErasurePolicy{WaitDays: 7})
+
+	in := hostedInput(w, w.fresh(t, w.users["mix"]))
+	in.Assurance = core.ErasureAssuranceKnown
+	req := w.hosted(t, in)
+
+	for _, ref := range []string{"", "pbc_not_there"} {
+		req.Set("collectionRef", ref)
+
+		if err := w.app().UnsafeWithoutHooks().SaveNoValidate(req); err != nil {
+			t.Fatal(err)
+		}
+
+		if s := hostedStatus(t, w); s != core.ErasureStatusScheduled {
+			t.Fatalf("collection %q: status %q", ref, s)
+		}
+	}
+}
+
+func TestHostedErasureStatusAfterANewImportOfTheCollection(t *testing.T) {
+	w := newErWorld(t)
+	hostedKEK(t, w, true)
+	hostedPolicy(t, w, core.ErasurePolicy{WaitDays: 7})
+
+	in := hostedInput(w, w.fresh(t, w.users["mix"]))
+	in.Assurance = core.ErasureAssuranceKnown
+	w.hosted(t, in)
+
+	// the same id and no people, as a deleted and imported collection has
+	later := types.NowDateTime().Add(time.Hour).String()
+
+	for _, q := range []*dbx.Query{
+		w.app().NonconcurrentDB().Delete("users", dbx.HashExp{"id": in.Subject.Id}),
+		w.app().NonconcurrentDB().Update("_collections", dbx.Params{"created": later}, dbx.HashExp{"name": "users"}),
+	} {
+		if _, err := q.Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := w.app().ReloadCachedCollections(); err != nil {
+		t.Fatal(err)
+	}
+
+	if s := hostedStatus(t, w); s != core.ErasureStatusScheduled {
+		t.Fatalf("status %q", s)
+	}
+}
+
 // brokenKMS is a key service that can stop working.
 type brokenKMS struct {
 	keys.KeySource

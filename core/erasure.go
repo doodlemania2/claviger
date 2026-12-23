@@ -283,13 +283,15 @@ func ErasureSubjectHash(app App, collection, id string) string {
 	return erasureHMAC(app, "claviger-erasure-log:"+collection+":"+id)
 }
 
+const erasurePseudonymPrefix = "erased-"
+
 // ErasurePseudonym is the stand-in for the id of an erased person in the
 // evidence that stays (audit entries, consents, break-glass grants, ...):
 // "erased-" and 24 hex characters of an HMAC-SHA-256 of the id under the
 // per-install secret. Whoever holds an old id (a webhook receiver, a relying
 // party) cannot compute it.
 func ErasurePseudonym(app App, id string) string {
-	return "erased-" + erasureHMAC(app, "claviger-pseudonym:"+id)[:24]
+	return erasurePseudonymPrefix + erasureHMAC(app, "claviger-pseudonym:"+id)[:24]
 }
 
 // IsErasedAccount reports whether the auth record is an erased stub.
