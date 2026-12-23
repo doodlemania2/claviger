@@ -11,7 +11,7 @@ One variable chooses the engine, `CLAVIGER_DB_URL`; the URL scheme says which. U
 | SQLite | (unset) | The default, unchanged. | No (single writer, `entrypoint.sh` handover) | n/a (the source) | bundled `modernc.org/sqlite` |
 | [PostgreSQL](#postgresql) | `postgres://` or `postgresql://` | Supported. | Yes, opt-in | Yes | 16, 17 |
 | [CockroachDB](#cockroachdb) | `cockroach://` or `cockroachdb://`; a `postgres://` URL that reaches CockroachDB is detected | Supported, with the limits listed in its section. | **Refused** (no `LISTEN`/`NOTIFY`, no advisory locks) | Yes | v25.4 (single node) |
-| [MySQL](#mysql-experimental) | `mysql://` | **Experimental.** Passes the tagged suites, the regular ones only in part (see the section). | **Refused** | No | 8.4 |
+| [MySQL](#mysql-experimental) | `mysql://` | **Experimental.** Passes the tagged suites and the regular ones with documented exceptions; a failed schema change is not rolled back (see the section). | **Refused** | No | 8.4 |
 | [SQL Server](#sql-server-experimental) | `sqlserver://` (or `mssql://`) | **Experimental.** Passes the tagged suites, not the regular ones (see the section). | **Refused** | No | 2019 (Azure SQL Edge, 15.0); 2022 untested here |
 | MariaDB | `mysql://` or `mariadb://` | **Refused at startup** (no functional indexes in 11.4, which the partial and case insensitive unique indexes need). | n/a | n/a | n/a |
 | [libSQL](#libsql-experimental) | `libsql://`, `http://` or `https://` (a sqld or Turso server) | **Experimental** until its CI job has been green on `master`. The tagged suite and the regular suites pass locally; Claviger carries its own pure Go Hrana over HTTP driver (`tools/libsqlhttp`, see the section). | **Refused** (one primary, no coordination) | No (a dump path, see the section) | sqld 0.24.33 |
@@ -372,7 +372,7 @@ The **regular suites** (`CLAVIGER_TEST_DB=postgres`, see `scripts/test_postgres_
 
 ## MySQL (experimental)
 
-Status: **experimental** (issue #106). A MySQL 8.0.13+ dialect (`dialect.MySQL`, name `mysql`) exists and the tagged suites (`tests/pgtests`) pass against MySQL 8.4 (419 pass, 0 fail, 36 skips for the engine gaps below), but the regular `core`/`apis` suites were run only on a sample (see [Running the tests](#running-the-tests-1)), `migrate-db` does not target MySQL, several replicas are refused, and SQLite semantics are approximated in places (list below). Do not use it for data you cannot lose. **MariaDB is refused at startup**: its 11.4 has no functional indexes.
+Status: **experimental** (issue #106). A MySQL 8.0.13+ dialect (`dialect.MySQL`, name `mysql`) passes the tagged suites and, since 2026-12-23, the regular ones against MySQL 8.4, except for the tests listed with their reasons in `tests/mysql_skip.txt` and `tests/postgres_skip.txt` (see [Running the tests](#running-the-tests-1)). What keeps it experimental: a failed migration, collection save or import is **not rolled back** (DDL commits implicitly), `migrate-db` does not target MySQL, several replicas are refused, and SQLite semantics are approximated in places (list below). Do not use it for data you cannot lose. **MariaDB is refused at startup**: its 11.4 has no functional indexes.
 
 ### Turning it on
 
@@ -409,6 +409,7 @@ Besides the PostgreSQL list above (most of it applies in spirit), these are the 
 - The `info` of a table (`app.TableInfo`) reports MySQL's type spellings (`varchar(255)`, `longtext`, `tinyint(1)`) and defaults (`concat(_utf8mb4\'r\', ...)`).
 - A view query is MySQL SQL, as written (`CAST(x AS SIGNED)`, not `INTEGER`; a comparison is typed as a number, not a boolean).
 - The superuser SQL endpoint (`/api/sql`) runs MySQL SQL as written; the PostgreSQL oriented test of it is skipped.
+- The rows of a query without a sort come back in primary key order, not insertion order (the record lists sort by the hidden `_rowid_` and are not affected).
 - Several replicas, zip backups of the database (as on PostgreSQL: use `mysqldump`) and `migrate-db` to MySQL are not available. Migrations are not serialized (start one instance first).
 - `TestTryUsesSavepoints` is skipped: a failed statement does not abort a MySQL transaction.
 
@@ -421,13 +422,17 @@ CLAVIGER_TEST_PG_URL='mysql://root:test@127.0.0.1:3307/claviger' \
   go test -tags postgres -count=1 -v ./tests/pgtests/...           # about a minute
 ```
 
-Every test creates and drops its own database (`CREATE DATABASE ... utf8mb4_bin`), so the root user is needed. The regular suites need `CLAVIGER_TEST_DB=postgres` plus the same URL and build one database per test app from the fixture (about 4 seconds), so a full run takes hours and was **not** run. What was run (skip list: `tests/postgres_skip.txt`, as `scripts/test_postgres_suites.sh` builds it):
+Every test creates and drops its own database (`CREATE DATABASE ... utf8mb4_bin`), so the root user is needed. The regular suites need `CLAVIGER_TEST_DB=postgres` plus the same URL and copy the tables of a template database for every test app (about 0.4 seconds, `tests/app_clone_mysql.go`). `scripts/test_postgres_suites.sh` runs them; give the server memory and redo log (`--innodb-redo-log-capacity=2G`), a full run writes tens of gigabytes. Last local run (MySQL 8.4.6, macOS arm64, 2026-12-23), in parts with that skip list:
 
-| Run | Result |
+| Run | Passed |
 | --- | --- |
-| `./core -run '^TestRecord'` | 310 tests pass. |
-| `./core -run '^TestCollection'` | 233 tests pass, 1 fails: `TestCollectionDelete/view_with_reference` (DDL commits implicitly, see the table above). |
-| `./apis -run '^TestRecordCrud'` | 249 tests pass; 2 failed on the unique field error check (the violated MySQL index was not mapped to its field), fixed since and re-run alone: both pass. |
+| `./tests/pgtests` (tag `postgres`) | 421, with 37 documented skips |
+| `./core` | about 2,850 |
+| `./apis` | about 2,890 |
+| `./forms`, `./cmd`, `./mails`, `./oidc` | 77, 75, 44, 157 |
+| `./plugins/jsvm`, `./plugins/migratecmd` | 93, 12 |
+
+No failure is left in these runs. (Counts include subtests; the sum of the parts, some of which overlap or were repeated.) Now and then a test that creates many users fails with `username: Value must be unique`: the fixture draws five digit usernames, on every engine; the script repeats a failed test once.
 
 MariaDB 11.4 is refused at startup, so there is nothing to run against it.
 
@@ -648,10 +653,10 @@ Bugs that these runs found, fixed since: dbx's mssql builder leaves the offset o
 | Job | Server | How it is started | Selection |
 | --- | --- | --- | --- |
 | `cockroach` | `cockroachdb/cockroach:v25.4.21`, single node | `docker run` step (a service container cannot pass arguments to the image), then the settings from the CockroachDB section above ("Running the tests") | `CLAVIGER_TEST_PG_URL=postgresql://root@127.0.0.1:26257/defaultdb?sslmode=disable`, tag `postgres`; plus `scripts/test_migrate_db_smoke.sh` |
-| `mysql` | `mysql:8.4.6` | service container | `CLAVIGER_TEST_PG_URL=mysql://root:test@127.0.0.1:3306/claviger`, tag `postgres` |
+| `mysql` | `mysql:8.4.6` | service container | `CLAVIGER_TEST_PG_URL=mysql://root:test@127.0.0.1:3306/claviger`, tag `postgres`; plus the regular suites (`scripts/test_postgres_suites.sh`) |
 | `mssql` | `mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04` (amd64, 2 GiB or more) | service container | `CLAVIGER_TEST_PG_URL=sqlserver://sa:...@127.0.0.1:1433?database=master&encrypt=disable`, tag `postgres` |
 | `libsql` | `ghcr.io/tursodatabase/libsql-server:v0.24.33` (sqld with namespaces) | `docker run` step (arguments after the image name) | `CLAVIGER_TEST_DB=libsql`, `CLAVIGER_TEST_LIBSQL_URL` and `..._ADMIN_URL`, tags `postgres,libsql`; plus the regular suites in full (`scripts/test_postgres_suites.sh`) |
 
 The harness needs no engine specific code: `tests/pgtests` detects the engine from the URL and the server (`engine_test.go`), and the tests that differ per engine are the `known_gap(<engine>)` skips and `engineGaps`. Every job ends with `scripts/ci/check_engine_log`, which fails on a failed test, a panic, a skip that is not a documented known gap, and a run that passes fewer tests than the job's minimum (a green that ran nothing is a failure). To run the same check locally: `go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine.log; scripts/ci/check_engine_log engine.log 340`.
 
-There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites of the engines other than libSQL are not part of these jobs. The images are pinned by hand; Nothing scans workflow service images for updates (Dependabot is gone with the GitHub CI).
+There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites on CockroachDB and SQL Server are not part of these jobs. The images are pinned by hand; Nothing scans workflow service images for updates (Dependabot is gone with the GitHub CI).
