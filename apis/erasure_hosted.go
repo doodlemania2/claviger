@@ -22,7 +22,8 @@ import (
 //
 // An attempt lives in memory until the person confirms it: nothing is written
 // before that, and a restart only means starting again. With several replicas
-// the page needs sticky routing, like the same-window sign-in.
+// the page and the status call need sticky routing until then
+// (docs/datastores.md, "What stays per replica").
 
 const (
 	hostedErasureStoreKey = "@clvHostedErasure"
@@ -100,12 +101,23 @@ func (s *hostedErasureStore) put(a *hostedErasure) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	var ended *hostedErasure // the oldest one that is over
+
 	for ref, old := range s.attempts {
 		if time.Since(old.expires) > hostedErasureMemory {
 			s.remove(ref)
-		} else if !old.live() {
+		} else if !old.live() && old.status != hostedErasureConfirming {
 			old.tokens, old.proof = nil, nil // nothing outlives its use
+
+			if ended == nil || old.expires.Before(ended.expires) {
+				ended = old
+			}
 		}
+	}
+
+	// one that is over only answers its status token: it makes room
+	if len(s.attempts) >= hostedErasureMax && ended != nil {
+		s.remove(ended.ref)
 	}
 
 	if len(s.attempts) >= hostedErasureMax {
