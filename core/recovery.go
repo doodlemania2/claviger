@@ -668,7 +668,7 @@ func redeemMatchingRecovery(app App, ctx context.Context, rec *Record) (string, 
 		}
 	}
 
-	token, err := user.NewPasskeyResetToken()
+	token, err := user.NewStaffPasskeyResetToken()
 	if err != nil {
 		return fail("token")
 	}

@@ -230,6 +230,51 @@ standing: the change records its proof, so the first code on the new number is a
 
 ## Account pre-hijacking
 
+**The rule.** Somebody who is not signed in proves an address or a number for the first time (a code, a reset link, a
+provider or single sign-on that vouches for the address). What happens depends on what else is proved on the account:
+
+| First proof of | Nothing else on the account is proved | The account has another proved identifier |
+|---|---|---|
+| the email address: emailed code, password reset, passkey reset | The prover takes the account over | The address comes off the account, which keeps everything else. The proof answers `400` (`first_proof_other_owner`) |
+| the email address: OAuth2 with no link yet, single sign-on | The same | The address comes off, and the person goes on to an account of their own |
+| the number: text message code | The same | The number comes off, and the sign-in answers `400`. A new code then signs up, where `signUp` is on |
+| either, when the field cannot be empty | The same; a number that cannot be emptied stays unproved | Refused with the same `400`; nothing changes |
+
+- **Proved** means a verified email address whose owner can get in with it, or a number whose `verifiedField` is true or that has a proof row. A password,
+  a passkey or a linked identity is not a proof: whoever pre-registered the account has those too.
+- **Where a text message is the only way in**, a verified address does not count: the holder of the number takes the
+  account over, address included, because nobody else could reach it. The address counts as soon as the collection has
+  password, emailed code, passkey or provider sign-in on, or a single sign-on connection covers its domain.
+- **A takeover** removes the password, every session, passkeys, API keys, TOTP enrollment, linked identities, organization
+  memberships, live recovery codes and the other, unproved identifier. Single sign-on keeps the membership of its own
+  organization. An emailed code keeps the password when it is only the second of two factors.
+- **When an address comes off an account**, its sessions end and its API keys are revoked, as with every change of the email.
+- **A signed-in owner** keeps everything when they confirm a number, connect a provider or open the verification link
+  (a first verification does remove identities linked before it, and a changed or first email address revokes the API
+  keys, as always). An emailed code, a password reset and a passkey reset
+  of an unverified account clean it up even then, and spare only the number: a session does not show who made the
+  account (somebody else may have signed this browser in to it), and those are the ways an owner takes an account back.
+  To confirm an address and keep the sign-in, use the verification link. To confirm a number, call `auth-with-sms-otp`
+  with the account's session. The session must come from a sign-in of the last five minutes or a fresh passkey
+  (`403 first_proof_sign_in_again` otherwise), because a stolen session must not add a way to sign in.
+- **A provider that is already linked** never resets the account because its address differs or is missing. An
+  unverified account that has no address gets the provider's and becomes verified; that one sign-in is a takeover.
+- **A passkey reset** of an unverified account asks for no authenticator code: the authenticator may be the
+  pre-registerer's. A verified account always needs its code.
+- **A recovery code from staff** proves no address: it replaces the passkeys only.
+- **The emailed verification link** marks the address verified. It also removes the linked identities, and the password
+  when password sign-in is off. Passkeys, API keys, memberships and (with password sign-in on) the password stay, because
+  the person who clicks may have just signed up. An unproved number stays until a signed-out code on it, which takes it
+  off the account.
+- **"I did not create this account"** on the hosted verification page is the takeover for that link: it does the whole
+  clean-up, verifies the address and offers a new sign-in. See [account-pages.md](account-pages.md).
+- **The last owner of an organization** loses that membership in a takeover too. The server logs a warning and writes an
+  `org_owner_lost` audit entry with the organization id, and a superuser must name a new owner.
+
+If an operator imported verified addresses together with numbers, set `verifiedField` for the numbers you trust. Otherwise
+the first code on such a number takes it off the account (or, where a text message is the only way in, takes the account
+over and removes the address).
+
 The number is the key of the account. If clients may write the phone field (a public `createRule`, or an `updateRule`
 that lets a user set it), someone can create an account with a number that is not theirs before its owner signs in,
 with their own email and password. `verifiedField` cannot be set by clients. On the **first** code sign-in that
@@ -244,10 +289,9 @@ has no row in the internal `_smsOtpProofs` table, written by the server at the f
 
 All of it happens in one transaction with the save: if it fails, nothing changes and the sign-in fails.
 
-**Exception:** if the collection's email field is **required**, the email cannot be cleared, so it is kept (with its
-verified state). The password and the sessions are still reset, but a password reset by email would reach whoever set
-that email. On such a collection keep the phone field out of reach of clients (a superuser-only `createRule`, or a
-rule with `@request.body.phone:isset = false`).
+**Exception:** if the collection's email field is **required**, the unproved email cannot be cleared, so it is kept,
+unverified. The password and the sessions are still reset. Whoever set that address cannot take the account back with it,
+because the number is now proved (see the table).
 
 An update by the account's own owner that loaded the account before the takeover committed is refused with a `409`
 (the stored token key is re-read in a transaction after a no-op write that locks the row, which works on every engine), so it cannot write the old password
@@ -258,12 +302,15 @@ written at sign-up by code, at the first code sign-in of an already verified acc
 changed. Accounts whose number an operator verified by hand, and whose owner never signed in by code before changing the
 number, are covered by the last of these. Accounts verified before this table existed have no row until one of those
 happens; an account that was proved before but has the flag false at deploy time is treated as never proved. An account an operator created
-with an email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
+with an unverified email and an unproven number loses that email at its first code sign-in; set `verifiedField` to true for
 numbers you have proved yourself.
 
-The same clean-up runs when the real owner proves the address on the other squatter paths (email code, password reset
-confirmation, OAuth2 sign-in to an unverified account); the single sign-on path drops the credentials but keeps the
-membership it is about to grant.
+The same clean-up runs when the real owner proves the address on the other squatter paths (see the table). It also
+empties an unproved phone number: the number was set before the address was proved and may be the creator's, who could
+otherwise sign in by code. The owner sets their number again (or a manager does).
+**Exception:** a phone field that is required, or whose unique index has no `WHERE phone != ''`, cannot be emptied; the
+number stays unproved, a warning with the record id is logged, and a code on it signs nobody in until the signed-in owner
+confirms it.
 
 **Credential inserts racing a takeover.** An API key, passkey, TOTP enrollment or OAuth2 link made while signed in
 runs in a transaction that locks the account row and compares its token key with the one the request authenticated
@@ -273,8 +320,8 @@ disabled draft) is not guarded; the draft does nothing until the confirm step, w
 
 ## Before you deploy this version: check the accounts it would take back
 
-From this version on, the first code sign-in of an account whose number was never proved (flag false, no proof row)
-deletes its email and password, linked identities, passkeys, API keys, TOTP, organization memberships and recovery codes (see
+From this version on, the first code sign-in of an account whose number was never proved (flag false, no proof row) and whose
+email address is not verified deletes its email and password, linked identities, passkeys, API keys, TOTP, organization memberships and recovery codes (see
 [Account pre-hijacking](#account-pre-hijacking)). Accounts that an operator or an import created with an email and a
 phone number, without ever proving the number, are in that group, and so are accounts that were proved on an older
 version and have the flag false today. Count them first (replace `bidders`, `phone`, `phoneVerified` with your

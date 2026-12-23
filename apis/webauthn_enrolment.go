@@ -12,6 +12,7 @@ import (
 	"github.com/doodlemania2/claviger/tools/routine"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/spf13/cast"
 )
 
 // Fork-local: passkey enrolment helpers (the notice of a new passkey, the
@@ -21,6 +22,34 @@ import (
 // webauthnPurposePasskeyReset marks a registration session opened through
 // the emailed passkey-reset token (after its TOTP check).
 const webauthnPurposePasskeyReset = "passkeyreset"
+
+// webauthnPurposePasskeyTakeover marks one that skipped the TOTP check, because
+// the account was unverified and the TOTP is not its real owner's.
+const webauthnPurposePasskeyTakeover = "passkeytakeover"
+
+// passkeyResetProvesAddress reports whether redeeming token (verified by the
+// caller) proves the address of the unverified account record for the first time.
+func passkeyResetProvesAddress(record *core.Record, token string) bool {
+	claims, _ := security.ParseUnverifiedJWT(token)
+
+	// a link that staff handed over in person proves nothing about the mailbox
+	if cast.ToBool(claims[core.TokenClaimStaffIssued]) {
+		return false
+	}
+
+	return !record.Verified() && record.Email() != "" && cast.ToString(claims[core.TokenClaimEmail]) == record.Email()
+}
+
+// passkeyResetPurpose runs the second factor check of a passkey reset and returns
+// the purpose of its session. The owner of the address of an unverified account
+// takes it over, so whoever pre-registered it must not block them with a TOTP.
+func passkeyResetPurpose(e *core.RequestEvent, record *core.Record, form *recordConfirmPasskeyResetBeginForm) (string, error) {
+	if passkeyResetProvesAddress(record, form.Token) {
+		return webauthnPurposePasskeyTakeover, nil
+	}
+
+	return webauthnPurposePasskeyReset, requireResetSecondFactor(e, record, form.TOTPCode)
+}
 
 // webauthnRegisteredResponse tells the owner about the new passkey (it skips
 // TOTP, so an unexpected one must be noticed) and answers the registration. A
@@ -40,9 +69,14 @@ func webauthnRegisteredResponse(e *core.RequestEvent, record *core.Record, wcRec
 }
 
 // passkeyResetSessionMismatch reports whether a stored WebAuthn session is not
-// the passkey-reset registration of the token owner.
-func passkeyResetSessionMismatch(entry *webauthnSessionEntry, record *core.Record) bool {
-	return entry.Decoy || entry.Purpose != webauthnPurposePasskeyReset || entry.RecordId != record.Id
+// the passkey-reset registration of the token owner. A session that skipped the
+// TOTP check is good only while the reset still is a takeover.
+func passkeyResetSessionMismatch(entry *webauthnSessionEntry, record *core.Record, takeover bool) bool {
+	if entry.Decoy || entry.RecordId != record.Id {
+		return true
+	}
+
+	return entry.Purpose != webauthnPurposePasskeyReset && (entry.Purpose != webauthnPurposePasskeyTakeover || !takeover)
 }
 
 // smsOTPAttemptAllowed spends one attempt of the sign-in by text message. One

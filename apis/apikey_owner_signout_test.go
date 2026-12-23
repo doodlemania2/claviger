@@ -177,6 +177,17 @@ func TestPasskeyResetConfirmRevokesTheKeysOfTheAccount(t *testing.T) {
 	env := newCeremonyEnv(t)
 	makePasskeyOnly(t, env)
 
+	// a verified account: the reset of an unverified one is a takeover, which
+	// deletes the keys (TestA2PasskeyResetTakesAnUnverifiedAccountOver)
+	user, err := env.app.FindRecordById("users", ceremonyUserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user.SetVerified(true)
+	if err := env.app.Save(user); err != nil {
+		t.Fatal(err)
+	}
+
 	users, _ := env.app.FindCollectionByNameOrId("users")
 	keys, _ := env.app.FindCollectionByNameOrId(core.CollectionNameAPIKeys)
 	row := core.NewRecord(keys)

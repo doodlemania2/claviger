@@ -1,6 +1,10 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+)
 
 // Fork-local (Claviger #80, 80-2): rule snippets for households.
 //
@@ -113,12 +117,31 @@ func householdStaffRule(orgField string, legacy bool) string {
 
 // HouseholdRuleSet is the preset for an app collection about people: household
 // members (and the person) read; an active guardian writes while the person is
-// a minor. Delete follows write.
+// a minor, and cannot move the record to another person. Delete follows write.
 func HouseholdRuleSet(opts HouseholdRuleOpts) OrgRuleSet {
 	read := HouseholdPersonReadRule(opts)
 	write := HouseholdGuardianWriteRule(opts)
 
-	return OrgRuleSet{List: &read, View: &read, Create: &write, Update: &write, Delete: &write}
+	update := write + householdNoMoveRule(opts)
+
+	return OrgRuleSet{List: &read, View: &read, Create: &write, Update: &update, Delete: &write}
+}
+
+// householdNoMoveRule keeps an update from naming another person or household:
+// the write rule looks at the stored row only, so without it a guardian could
+// turn a record about their own child into one about somebody else's.
+func householdNoMoveRule(opts HouseholdRuleOpts) string {
+	fields := []string{opts.household()}
+	if opts.member() != "-" {
+		fields = append(fields, opts.member())
+	}
+
+	var rule string
+	for _, f := range fields {
+		rule += fmt.Sprintf(` && (@request.body.%s:isset = false || @request.body.%s = %s)`, f, f, f)
+	}
+
+	return rule
 }
 
 // householdRules returns the list and view rules of the two system collections:
@@ -146,6 +169,17 @@ func HouseholdRules() (households, members string) { return householdRules() }
 // _householdMembers (not "-").
 func BindHouseholdCopy(app App, collection string, opts HouseholdRuleOpts) {
 	app.OnRecordValidate(collection).BindFunc(func(e *RecordEvent) error {
+		// a record stays about the person it was made for: an update rule sees the
+		// stored member only, so a guardian could move it to another family's child
+		changed, err := householdPersonChanged(e.App, e.Record, opts.member())
+		if err != nil {
+			return err
+		}
+
+		if changed {
+			return validation.Errors{opts.member(): validation.NewError("validation_immutable", "The person of a record cannot change.")}
+		}
+
 		if id := e.Record.GetString(opts.member()); id != "" {
 			if m, err := e.App.FindRecordById(CollectionNameHouseholdMembers, id); err == nil {
 				e.Record.Set(opts.household(), m.GetString("household"))
@@ -154,4 +188,22 @@ func BindHouseholdCopy(app App, collection string, opts HouseholdRuleOpts) {
 
 		return e.Next()
 	})
+}
+
+// householdPersonChanged reports whether record, already saved with a person,
+// now names another one. It reads the stored row: Original() of a record that
+// was created and saved again in the same process does not have it.
+func householdPersonChanged(app App, record *Record, field string) (bool, error) {
+	if record.IsNew() {
+		return false, nil
+	}
+
+	stored, err := app.FindRecordById(record.Collection(), record.Id)
+	if err != nil {
+		return false, err
+	}
+
+	before := stored.GetString(field)
+
+	return before != "" && before != record.GetString(field), nil
 }

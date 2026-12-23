@@ -31,6 +31,8 @@ func (app *BaseApp) registerCheckinHooks() {
 	app.OnModelUpdate().Bind(&hook.Handler[*ModelEvent]{Id: "__pbCheckinLogGuard__", Func: guard, Priority: -100000})
 	app.OnModelDelete().Bind(&hook.Handler[*ModelEvent]{Id: "__pbCheckinLogGuard__", Func: guard, Priority: -100000})
 
+	app.OnRecordValidate(CheckinEventsCollection).Bind(&hook.Handler[*RecordEvent]{Id: "__clvCheckinEventOrg__", Func: guardCheckinEventOrg})
+
 	// a pickup authorization names a child of its own household, in that household's
 	// org (the org on the row is a copy the rules read); household and child never move
 	app.OnRecordValidate(PickupAuthCollection).Bind(&hook.Handler[*RecordEvent]{
@@ -63,4 +65,14 @@ func (app *BaseApp) registerCheckinHooks() {
 			return pickupOrgThenNext(e, r, h)
 		},
 	})
+}
+
+// guardCheckinEventOrg keeps an event in its org: the update rule only looks at
+// the stored org, so an admin could move an event into another one.
+func guardCheckinEventOrg(e *RecordEvent) error {
+	if orig := e.Record.Original(); !e.Record.IsNew() && orig != nil && orig.GetString("org") != e.Record.GetString("org") {
+		return validation.Errors{"org": validation.NewError("validation_immutable", "The organization of an event cannot change.")}
+	}
+
+	return e.Next()
 }

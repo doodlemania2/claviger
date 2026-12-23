@@ -2,6 +2,7 @@ package sso
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -108,19 +109,13 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 
 		// 3. an existing account by email
 		if out.User == nil {
-			if u, err := tx.FindAuthRecordByEmail(col, email); err == nil {
-				if !id.EmailVerified {
-					return newErr(http.StatusForbidden, "email_unverified",
-						"An account with this address exists, but the identity provider does not confirm the address.")
-				}
-
-				if err := takeOverUnverified(tx, base, ip, u); err != nil {
-					return err
-				}
-
-				out.User = u
-				out.Linked = true
+			u, err := claimByEmail(tx, base, ip, c.OrgId, col, email, id.EmailVerified)
+			if err != nil {
+				return err
 			}
+
+			out.User = u
+			out.Linked = u != nil
 		}
 
 		// 4. just-in-time creation
@@ -252,10 +247,38 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 	return member, nil
 }
 
+// claimByEmail finds the account that has the address and takes it over when it
+// was never verified. It returns nil when there is none for this person: no
+// account, or one that a proved phone number owns, whose address then comes off
+// (core/first_proof.go).
+func claimByEmail(tx core.App, base context.Context, ip, orgId string, col *core.Collection, email string, emailVerified bool) (*core.Record, error) {
+	u, err := tx.FindAuthRecordByEmail(col, email)
+	if err != nil {
+		return nil, nil //nolint:nilerr // no account with this address
+	}
+
+	if !emailVerified {
+		return nil, newErr(http.StatusForbidden, "email_unverified",
+			"An account with this address exists, but the identity provider does not confirm the address.")
+	}
+
+	released, err := core.ReleaseClaimedEmail(tx.WithContext(system(base, ip)), u)
+	if errors.Is(err, core.ErrIdentifierRequired) {
+		return nil, newErr(http.StatusForbidden, "email_claimed",
+			"This address belongs to an account that signs in with a confirmed phone number.")
+	}
+	if err != nil || released {
+		return nil, err
+	}
+
+	return u, takeOverUnverified(tx, base, ip, orgId, u)
+}
+
 // takeOverUnverified claims a pre-registered, unverified account for the person
 // the identity provider just vouched for: it is marked verified and every
-// secret the pre-registerer set is dropped (password, token key, passkeys, API keys, TOTP).
-func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Record) error {
+// secret the pre-registerer set is dropped (password, token key, passkeys, API keys, TOTP),
+// with the recovery codes and the memberships of any org but orgId, the connection's.
+func takeOverUnverified(tx core.App, base context.Context, ip, orgId string, u *core.Record) error {
 	if u.Verified() {
 		return nil
 	}
@@ -263,11 +286,16 @@ func takeOverUnverified(tx core.App, base context.Context, ip string, u *core.Re
 	u.SetVerified(true)
 	u.SetRandomPassword()
 	u.RefreshTokenKey()
+	core.ClearSquatterPhone(tx, u)
 
 	actx := tx.WithContext(core.WithAuditContext(base, core.NewSelfAuditActor(u), ip))
 	if err := actx.Save(u); err != nil {
 		return err
 	}
 
-	return core.RemoveSquatterCredentials(actx, u)
+	if err := core.RemoveSquatterCredentials(actx, u); err != nil {
+		return err
+	}
+
+	return core.RemoveSquatterMembershipsExcept(actx, u, orgId)
 }

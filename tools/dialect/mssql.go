@@ -509,7 +509,7 @@ func (mssqlDialect) StrFTime(format string, timeValue string, timeValueIsNumber 
 	}
 
 	// the NULL of an unparsable time value stays NULL
-	return strings.ReplaceAll("(CASE WHEN @@TS@@ IS NULL THEN NULL ELSE "+out+" END)", "@@TS@@", ts), nil
+	return fillStrFTime(format, "(CASE WHEN @@TS@@ IS NULL THEN NULL ELSE "+out+" END)", ts)
 }
 
 // ---------------------------------------------------------------------

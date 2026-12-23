@@ -229,29 +229,18 @@ func TestRecordAuthWithOAuth2(t *testing.T) {
 				"OnRecordAuthRequest":           1,
 				"OnRecordEnrich":                1,
 				// ---
-				"OnModelCreate":              2, // user + recreated external auth
-				"OnModelCreateExecute":       2,
-				"OnModelAfterCreateSuccess":  2,
-				"OnRecordCreate":             2,
-				"OnRecordCreateExecute":      2,
-				"OnRecordAfterCreateSuccess": 2,
+				// fork (audit 2, A2-11): only the auth origin is written. Upstream
+				// resets the password and the other links here, and does it again at
+				// every later sign-in because the account stays unverified.
+				"OnModelCreate":              1,
+				"OnModelCreateExecute":       1,
+				"OnModelAfterCreateSuccess":  1,
+				"OnRecordCreate":             1,
+				"OnRecordCreateExecute":      1,
+				"OnRecordAfterCreateSuccess": 1,
 				// ---
-				"OnModelUpdate":              1,
-				"OnModelUpdateExecute":       1,
-				"OnModelAfterUpdateSuccess":  1,
-				"OnRecordUpdate":             1,
-				"OnRecordUpdateExecute":      1,
-				"OnRecordAfterUpdateSuccess": 1,
-				// ---
-				"OnModelDelete":              3, // pre-existing external auths
-				"OnModelDeleteExecute":       3,
-				"OnModelAfterDeleteSuccess":  3,
-				"OnRecordDelete":             3,
-				"OnRecordDeleteExecute":      3,
-				"OnRecordAfterDeleteSuccess": 3,
-				// ---
-				"OnModelValidate":  3, // user create/update + recreated external auth
-				"OnRecordValidate": 3,
+				"OnModelValidate":  1,
+				"OnRecordValidate": 1,
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
 				user, err := app.FindAuthRecordByEmail("users", "test@example.com")
@@ -263,8 +252,8 @@ func TestRecordAuthWithOAuth2(t *testing.T) {
 					t.Fatalf("Expected name to not change, got %q", name)
 				}
 
-				if user.ValidatePassword("1234567890") {
-					t.Fatalf("Expected password %q to be changed", "1234567890")
+				if !user.ValidatePassword("1234567890") {
+					t.Fatalf("Expected password %q to be kept", "1234567890")
 				}
 
 				devices, err := app.FindAllAuthOriginsByRecord(user)
@@ -272,22 +261,10 @@ func TestRecordAuthWithOAuth2(t *testing.T) {
 					t.Fatalf("Expected only 1 auth origin to be created, got %d (%v)", len(devices), err)
 				}
 
-				// ensure that other linked external auths have been deleted
+				// the links of the account stay
 				externalAuths, _ := app.FindAllExternalAuthsByRecord(user)
-				if len(externalAuths) != 1 {
-					t.Fatalf("Expected only 1 external auth to remain, got %d", len(externalAuths))
-				}
-				if provider := externalAuths[0].Provider(); provider != "test" {
-					t.Fatalf("Expected %q external auth, got %q", "test", provider)
-				}
-				if providerId := externalAuths[0].ProviderId(); providerId != "test_id" {
-					t.Fatalf("Expected %q providerId, got %q", "test_id", providerId)
-				}
-				if recordRef := externalAuths[0].RecordRef(); recordRef != user.Id {
-					t.Fatalf("Expected %q recordRef, got %q", user.Id, recordRef)
-				}
-				if collectionRef := externalAuths[0].CollectionRef(); collectionRef != user.Collection().Id {
-					t.Fatalf("Expected %q collectionRef, got %q", user.Collection().Id, collectionRef)
+				if len(externalAuths) != 3 {
+					t.Fatalf("Expected the 3 external auths to remain, got %d", len(externalAuths))
 				}
 			},
 		},

@@ -372,7 +372,7 @@ func TestPastoralVaultSurvivesStaffRecovery(t *testing.T) {
 	}
 
 	// staff-vouched recovery: the passkey reset removes the old passkeys
-	resetTok, err := user.NewPasskeyResetToken()
+	resetTok, err := user.NewStaffPasskeyResetToken()
 	orgMust(t, err)
 
 	if s, body := resetFinish(t, env.ceremonyEnv, resetTok, newSoftAuthenticator(t, "example.com"), "new phone"); s != http.StatusCreated {

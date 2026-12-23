@@ -146,18 +146,14 @@ func ScrubAuditForErasure(app App, ctx context.Context, t AuditScrubTarget) (int
 			return scrubbed, nil
 		}
 
-		for _, r := range rows {
-			last = r.Id
+		n, err := scrubAuditRows(app, scrubCtx, rows, ids, needles, t.Rows)
+		scrubbed += n
 
-			changed, err := scrubAuditRow(app, scrubCtx, r, ids)
-			if err != nil {
-				return scrubbed, err
-			}
-
-			if changed {
-				scrubbed++
-			}
+		if err != nil {
+			return scrubbed, err
 		}
+
+		last = rows[len(rows)-1].Id
 
 		if len(rows) < auditScrubBatch {
 			return scrubbed, nil

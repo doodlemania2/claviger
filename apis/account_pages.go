@@ -96,12 +96,12 @@ func accountTokenCollection(app core.App, token, tokenType string) *core.Collect
 }
 
 // accountPageSubject finds the collection a page's token belongs to. The
-// passkey reset page also shows the account's email, so its token is fully
-// verified (signature, expiry, token key) and the email is the record's own; a
-// forged or expired link gets the invalid-link page. The other kinds read the
-// unverified claims, which only choose the endpoint the page posts to.
+// passkey reset and verification pages also show the account's email, so their
+// token is fully verified (signature, expiry, token key) and the email is the
+// record's own; a forged or expired link gets the invalid-link page. The other
+// kinds read the unverified claims, which only choose the endpoint the page posts to.
 func accountPageSubject(app core.App, kind, token, tokenType string) (*core.Collection, string) {
-	if kind != "confirm-passkey-reset" {
+	if kind != "confirm-passkey-reset" && kind != "confirm-verification" {
 		return accountTokenCollection(app, token, tokenType), ""
 	}
 
@@ -191,8 +191,12 @@ var accountPageTemplate = template.Must(template.New("account").Funcs(template.F
 <button type="submit">{{.Text.T "js.account.reset.button"}}</button>
 </form>
 {{else if eq .Kind "confirm-verification"}}<form id="form" method="post">
+<p class="sub">{{.Text.T "js.account.verify.lead"}} <strong>{{.Email}}</strong></p>
 <button type="submit">{{.Text.T "js.account.verify.button"}}</button>
+<p class="sub">{{.Text.T "js.account.notMine.lead"}}</p>
+<button type="button" id="notMine" class="plain">{{.Text.T "js.account.notMine.button"}}</button>
 </form>
+<p id="next" class="sub" hidden><a href="/">{{.Text.T "js.account.notMine.next"}}</a></p>
 {{else if eq .Kind "confirm-passkey-reset"}}<form id="form" method="post">
 <p class="sub">{{.Text.T "js.account.passkey.lead"}} <strong>{{.Email}}</strong></p>
 <p class="sub">{{.Text.T "js.account.passkey.warning"}}</p>
@@ -396,6 +400,42 @@ async function passkeyReset() {
   }
 }
 
+// "I did not create this account": everything that was set on it goes, then the
+// owner of the address sets a sign-in of their own
+async function notMine() {
+  show("");
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const res = await fetch("/api/collections/" + encodeURIComponent(collection) + "/reject-verification", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) {
+      form.hidden = true;
+      if (body.next) {
+        const next = document.getElementById("next");
+        next.querySelector("a").href = body.next;
+        next.hidden = false;
+      }
+      return show(t("js.account.notMine.done"), true);
+    }
+    if (res.status === 429) return show(t("js.tooMany"), false);
+    const c = body && body.data && body.data.token;
+    if (c) return show(t(c.code === "verification_already_confirmed" ? "js.account.notMine.late" : "js.account.invalidLink"), false);
+    show(fieldMessage(body) || t("js.account.failed"), false);
+  } catch (e) {
+    show(t("js.account.failed"), false);
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+const notMineButton = document.getElementById("notMine");
+if (notMineButton) notMineButton.addEventListener("click", notMine);
+
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   show("");
@@ -446,6 +486,7 @@ input { display: block; width: 100%; margin-top: 4px; padding: 10px; font: inher
 input:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button { width: 100%; margin-top: 16px; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer;
   color: var(--btn-ink); background: var(--btn-bg); border: 1px solid var(--btn-bg); border-radius: 8px; }
+button.plain { color: inherit; background: transparent; border-color: var(--line); }
 button[disabled] { opacity: .55; cursor: not-allowed; }
 .msg { margin: 14px 0 0; padding: 10px 12px; border-radius: 8px; }
 .msg.err { background: var(--err-bg); color: var(--err-fg); } .msg.ok { background: var(--ok-bg); color: var(--ok-fg); }
