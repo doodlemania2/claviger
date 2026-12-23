@@ -81,6 +81,7 @@
     "apis/record_auth_sms_otp.go",
     "apis/record_auth_sms_otp_guard.go",
     "apis/record_auth_totp.go",
+    "apis/record_auth_verification_reject.go",
     "apis/record_auth_webauthn_reauth.go",
     "apis/record_auth_with_oauth2_noaccount.go",
     "apis/record_auth_with_webauthn.go",

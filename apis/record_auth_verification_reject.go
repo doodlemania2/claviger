@@ -32,24 +32,9 @@ func recordRejectVerification(e *core.RequestEvent) error {
 		return e.TooManyRequestsError("Too many attempts, please try again later.", nil)
 	}
 
-	form := &recordConfirmVerificationForm{app: e.App, collection: collection}
-	if err := e.BindBody(form); err != nil {
-		return firstApiError(err, e.BadRequestError("An error occurred while loading the submitted data.", err))
-	}
-	if err := form.validate(); err != nil {
-		return firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
-	}
-
-	record, err := e.App.FindAuthRecordByToken(form.Token, core.TokenTypeVerification)
+	record, err := rejectedVerificationRecord(e, collection)
 	if err != nil {
-		return e.BadRequestError("Invalid or expired verification token.", err)
-	}
-
-	// an old link must not empty an account that is in use
-	if record.Verified() {
-		return e.BadRequestError("The account is already verified.", validation.Errors{
-			"token": validation.NewError("verification_already_confirmed", "The account is already verified."),
-		})
+		return err
 	}
 
 	if err := refuseClaimedEmail(e, record); err != nil {
@@ -68,6 +53,31 @@ func recordRejectVerification(e *core.RequestEvent) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
 
 	return e.JSON(http.StatusOK, map[string]any{"next": next})
+}
+
+// rejectedVerificationRecord returns the unverified account of the submitted token.
+func rejectedVerificationRecord(e *core.RequestEvent, collection *core.Collection) (*core.Record, error) {
+	form := &recordConfirmVerificationForm{app: e.App, collection: collection}
+	if err := e.BindBody(form); err != nil {
+		return nil, firstApiError(err, e.BadRequestError("An error occurred while loading the submitted data.", err))
+	}
+	if err := form.validate(); err != nil {
+		return nil, firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
+	}
+
+	record, err := e.App.FindAuthRecordByToken(form.Token, core.TokenTypeVerification)
+	if err != nil {
+		return nil, e.BadRequestError("Invalid or expired verification token.", err)
+	}
+
+	// an old link must not empty an account that is in use
+	if record.Verified() {
+		return nil, e.BadRequestError("The account is already verified.", validation.Errors{
+			"token": validation.NewError("verification_already_confirmed", "The account is already verified."),
+		})
+	}
+
+	return record, nil
 }
 
 // takeOverByRejection does the clean-up of an emailed password reset of an
