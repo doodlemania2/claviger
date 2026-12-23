@@ -1,7 +1,9 @@
 package apis
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
@@ -23,7 +25,22 @@ func ssoDomainJSON(rec *core.Record) map[string]any {
 		"created":       rec.GetDateTime("created"),
 	}
 
-	if rec.GetString("status") != core.SSODomainVerified {
+	missing := !rec.GetDateTime("missingSince").IsZero()
+
+	if missing {
+		m := map[string]any{"since": rec.GetDateTime("missingSince"), "warnings": rec.GetInt("warnings"), "lapsesAt": nil}
+		if at := sso.DomainLapsesAt(rec); !at.IsZero() {
+			m["lapsesAt"] = at.UTC()
+		}
+
+		out["missing"] = m
+	}
+
+	if at := rec.GetDateTime("lapsedAt"); !at.IsZero() {
+		out["lapsedAt"] = at
+	}
+
+	if missing || rec.GetString("status") != core.SSODomainVerified {
 		out["verification"] = map[string]any{
 			"type":  "TXT",
 			"name":  domain,
@@ -102,7 +119,7 @@ func ssoDomainsVerify(e *core.RequestEvent) error {
 	}
 
 	out := ssoDomainJSON(rec)
-	out["verified"] = verified
+	out["verified"] = verified && out["missing"] == nil
 
 	return e.JSON(http.StatusOK, out)
 }
@@ -123,4 +140,16 @@ func ssoDomainsDelete(e *core.RequestEvent) error {
 	}
 
 	return e.NoContent(http.StatusNoContent)
+}
+
+// bindSSODomainRecheck registers the daily check of the verified claims. It is
+// a shared job: with several replicas one of them runs it.
+func bindSSODomainRecheck(app core.App) {
+	app.Cron().Add(sso.DomainRecheckCronID, sso.DomainRecheckCronExpr, func() {
+		ctx := core.WithAuditContext(context.Background(), core.AuditActor{Type: core.AuditActorTypeSystem}, "")
+
+		if err := sso.RecheckDomains(app, ctx, time.Now()); err != nil {
+			app.Logger().Error("The daily check of the single sign-on domains failed", "error", err.Error())
+		}
+	})
 }

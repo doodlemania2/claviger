@@ -64,6 +64,7 @@ func bindSSOApi(app core.App, rg *router.RouterGroup[*core.RequestEvent], orgs *
 	pub.GET("/{connection}/saml/metadata", ssoSAMLMetadata)
 
 	bindSSORequired(app)
+	bindSSODomainRecheck(app)
 }
 
 func ssoErr(e *core.RequestEvent, err error) error {
