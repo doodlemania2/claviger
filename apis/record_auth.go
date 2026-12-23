@@ -149,6 +149,10 @@ func bindRecordAuthApi(app core.App, rg *router.RouterGroup[*core.RequestEvent])
 	sub.POST("/confirm-verification", recordConfirmVerification).Bind(
 		collectionPathRateLimit("", "confirmVerification"),
 	)
+	// fork-local: "I did not create this account" (security audit 2)
+	sub.POST("/reject-verification", recordRejectVerification).Bind(
+		collectionPathRateLimit("", "confirmVerification"),
+	)
 
 	sub.POST("/request-email-change", recordRequestEmailChange).Bind(
 		collectionPathRateLimit("", "requestEmailChange"),

@@ -17,6 +17,14 @@ This holds for the built-in templates, and for a stored template that still cont
 
 The passkey reset page shows the account's email, an optional passkey name, and a button that creates the passkey with the browser (WebAuthn), then removes the old passkeys, as the admin UI page does. It asks for an authenticator app code or a backup code only when the account has an authenticator app: the first attempt is made without a code, and if the server asks for one the field appears. When it is done the page links to the sign-in page (`/passkeys`). The collection must have passkeys turned on.
 
+The verification page shows the email address of the account and two buttons: **Verify my email address**, and **I did not create this account** for a person whose address somebody else signed up with. The second one posts the token to
+
+```
+POST /api/collections/{collection}/reject-verification   {"token": "..."}   -> {"next": "/auth/confirm-password-reset/..."}
+```
+
+which removes everything that was set on the account (password, sessions, passkeys, API keys, authenticator, linked identities, memberships, an unproved phone number), marks the address verified and returns the page where the owner sets a sign-in: a new password, or a passkey when password sign-in is off (`next` is empty when the collection has neither). It works only while the account is unverified (`400` with `data.token.code == "verification_already_confirmed"` afterwards), only once per link, and at most 10 times in 5 minutes per client address. Opening the link does nothing by itself, so a mail scanner changes nothing. `confirm-verification` is unchanged.
+
 The pages read the collection from the token, and post the token to the ordinary endpoints (`confirm-verification`, `confirm-password-reset`, `confirm-email-change`, and `confirm-passkey-reset/begin` and `/finish`), which verify it. A token of the wrong kind or an unknown collection shows "This link is invalid or has expired" with status 400. The pages have no inline script or style, send `Referrer-Policy: no-referrer` (the token is in the URL), and are not indexed.
 
 `meta.appURL` must be the public address of the instance, and SMTP must be configured, or no email arrives.
