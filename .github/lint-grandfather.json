@@ -406,7 +406,7 @@
       "file": "apis/sso.go",
       "func": "",
       "kind": "filelen",
-      "value": 769
+      "value": 600
     },
     {
       "file": "apis/sso.go",
@@ -2155,12 +2155,6 @@
       "value": 86
     },
     {
-      "file": "sso/domains.go",
-      "func": "CheckDomain",
-      "kind": "cyclo",
-      "value": 11
-    },
-    {
       "file": "sso/flow.go",
       "func": "Callback",
       "kind": "cyclo",
@@ -2215,34 +2209,16 @@
       "value": 118
     },
     {
-      "file": "sso/provision.go",
-      "func": "syncMembership",
-      "kind": "cyclo",
-      "value": 11
-    },
-    {
       "file": "sso/saml.go",
       "func": "",
       "kind": "filelen",
-      "value": 682
-    },
-    {
-      "file": "sso/saml.go",
-      "func": "samlIdentity",
-      "kind": "cyclo",
-      "value": 14
+      "value": 546
     },
     {
       "file": "sso/saml.go",
       "func": "samlProvider.Validate",
       "kind": "cyclo",
-      "value": 14
-    },
-    {
-      "file": "sso/samltest/idp.go",
-      "func": "IdP.Response",
-      "kind": "cyclo",
-      "value": 11
+      "value": 13
     },
     {
       "file": "tools/backupenc/backupenc.go",

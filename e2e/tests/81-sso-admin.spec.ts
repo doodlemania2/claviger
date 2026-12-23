@@ -74,3 +74,34 @@ test("SSO admin: connection from the Okta preset, domain claim, enable and delet
     await admin.getByRole("button", { name: "Yes" }).click();
     await expect(admin.locator("tr[data-sso-connection]")).toHaveCount(0);
 });
+
+test("SSO admin: request signing makes a key, and the rotation goes step by step", async ({ admin }) => {
+    const org = await api("POST", "/api/orgs", { name: "E2E SAML Parish", slug: "e2e-saml-parish" });
+    await api("POST", `/api/orgs/${org.id}/sso/connections`, {
+        name: "E2E SAML",
+        type: "saml",
+        config: { metadataUrl: "https://idp.example.org/metadata" },
+    });
+
+    await admin.goto(`/_/#/orgs?org=${org.id}`);
+    const row = admin.locator("tr[data-sso-connection]");
+    await row.getByRole("button", { name: "Edit" }).click();
+    await admin.getByLabel("Sign the requests").check({ force: true });
+    await admin.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(admin.locator(".sso-modal")).toHaveCount(0);
+
+    await row.getByRole("button", { name: "Certificates" }).click();
+    const keys = admin.locator("[data-sso-key]");
+    await expect(keys).toHaveCount(1);
+    await expect(keys).toContainText("Signing certificate");
+
+    await admin.getByRole("button", { name: "Start a rotation" }).click();
+    await expect(keys).toHaveCount(2);
+    await admin.getByRole("button", { name: "Use the new key" }).click();
+    await expect(admin.locator("[data-sso-key=previous]")).toHaveCount(1);
+    await admin.getByRole("button", { name: "Delete the old key" }).click();
+    await expect(keys).toHaveCount(1);
+    await admin.getByRole("button", { name: "Close", exact: true }).click();
+
+    await api("DELETE", `/api/orgs/${org.id}/sso/connections/${(await api("GET", `/api/orgs/${org.id}/sso/connections`)).items[0].id}`);
+});

@@ -32,7 +32,7 @@ All three collections are hidden system collections with null rules (superusers 
    If the DNS host cannot hold a second TXT record at the apex, publish the same value at `_claviger.example.org` instead. Both names are checked.
 
    The lookup uses the system resolver. Where that resolver cannot see the public record (split-horizon DNS), set `CLAVIGER_SSO_DNS_SERVER` to the DNS server to ask instead (`host` or `host:port`, port 53 by default; an operator setting).
-5. **Verify**: `POST .../domains/{did}/verify`. It answers `verified: true` once the record is visible; until then it answers `verified: false` and you can call it again as DNS propagates. Verification is not repeated for a claim that is already verified.
+5. **Verify**: `POST .../domains/{did}/verify`. It answers `verified: true` once the record is visible; until then it answers `verified: false` and you can call it again as DNS propagates. **Keep the record published**: it is checked again every day (see [When the DNS record disappears](#when-the-dns-record-disappears)).
 6. **Enable** the connection: `PATCH .../connections/{cid}` with `{"enabled": true}`.
 
 An unverified claim, a disabled connection and an archived organization are never routed. A domain can be **verified for one organization only**; a second organization that publishes a valid record for the same domain gets 409 `domain_taken`.
@@ -46,12 +46,13 @@ Management needs an owner or admin of the organization (or a superuser); a membe
 | `GET /api/orgs/{id}/sso/presets` | provider presets, the connection types, the callback URL |
 | `GET`, `POST /api/orgs/{id}/sso/connections` | list, create |
 | `GET`, `PATCH`, `DELETE /api/orgs/{id}/sso/connections/{cid}` | view, change, delete (its domain claims go with it) |
-| `POST /api/orgs/{id}/sso/connections/{cid}/test` | check the provider's discovery document |
+| `POST /api/orgs/{id}/sso/connections/{cid}/test` | check the provider's discovery document or metadata |
+| `GET`, `POST /api/orgs/{id}/sso/connections/{cid}/saml/keys` | the certificates of a SAML connection; `{"action"}`: `create`, `rotate`, `activate`, `retire` |
 | `GET`, `POST /api/orgs/{id}/sso/domains` | list, claim |
 | `POST /api/orgs/{id}/sso/domains/{did}/verify` | look for the TXT record |
 | `DELETE /api/orgs/{id}/sso/domains/{did}` | release a claim |
 
-Connection fields: `name`, `type` (`oidc`), `enabled`, `ssoRequired`, `jit` (default true), `issuer` (a pasted `.../.well-known/openid-configuration` is trimmed to the issuer), `clientId`, `clientSecret` (write-only), `scopes` (array, must include `openid`; default `openid email profile`), `groupsClaim` (default `groups`; a dotted path such as `realm_access.roles` reads a nested claim), `roleMapping` (`{"<group>": "<role>"}`), `defaultRole`, `config` (type-specific settings, unused by OIDC).
+Connection fields: `name`, `type` (`oidc`), `enabled`, `ssoRequired`, `jit` (default true), `issuer` (a pasted `.../.well-known/openid-configuration` is trimmed to the issuer), `clientId`, `clientSecret` (write-only), `scopes` (array, must include `openid`; default `openid email profile`), `groupsClaim` (default `groups`; a dotted path such as `realm_access.roles` reads a nested claim), `roleMapping` (`{"<group>": "<role>"}`), `defaultRole`, `config` (type-specific settings, unused by OIDC). A connection also carries `notices`, a list of `{code, message}` an administrator should act on (see [When the provider withholds the groups](#when-the-provider-withholds-the-groups)).
 
 The client secret is stored encrypted (AES-256-GCM, the key of the encrypted settings) when `--encryptionEnv`/`PB_ENCRYPTION_KEY` is configured, and as given otherwise, like webhook secrets. Set the key in production.
 
@@ -87,6 +88,32 @@ The accounts live in the organization user collection (`CLAVIGER_ORGS_USER_COLLE
 5. **Membership and role.** The person becomes a member with `source: "sso"`. The role is the highest-ranked role that any of their groups maps to in `roleMapping`; with no match, `defaultRole`; with none, `member`. Single sign-on **never assigns `owner`** (validated at save and again at sign-in). An `sso` member follows the mapping at every sign-in (a demotion is an `sso_role_sync` audit entry); a member added by hand, invitation or SCIM keeps their role. A suspended member stays suspended. The usual guards apply (the last owner cannot be demoted).
 
 Mapping matches group values exactly (case-sensitive).
+
+### When the provider withholds the groups
+
+"This person is in no group" and "I am not telling you the groups" look alike, and only the first may take a role away.
+
+| The provider says | Recognized by | An existing `sso` member | A new member |
+|---|---|---|---|
+| no groups | the claim or attribute is absent or empty | follows the mapping: falls back to `defaultRole` | `defaultRole` |
+| too many groups (Entra ID **overage**: over 200 in a token, over 150 in SAML) | OpenID Connect `_claim_names` for the groups claim, or `hasgroups`; SAML: the attribute `http://schemas.microsoft.com/claims/groups.link` | **keeps the role they have** | `defaultRole` |
+| Google over OpenID Connect, which has no groups | the issuer, with a `groupsClaim` other than `hd` | **keeps the role they have** | `defaultRole` |
+
+In the last two cases every sign-in writes an `sso_groups_withheld` audit entry, the log gets a warning, and the connection carries a notice (`groups_overage` for 30 days after the last such sign-in, or `groups_unsupported`) in the API and the admin UI. Nothing changes for a connection without a `roleMapping`.
+
+The other side of keeping the role: while a person is over the limit, taking them out of an administrators group at the provider does **not** demote them here. Change the role in Claviger too, or fix the cause at the provider: in Entra ID emit only the "groups assigned to the application", or map on **app roles** (`groupsClaim: "roles"`), which have no overage. For Google groups use the SAML connection type. Claviger does not look the groups up through Microsoft Graph: that needs an application permission to read the directory, granted by a tenant administrator.
+
+## When the DNS record disappears
+
+Every verified claim is looked up again once a day (04:41 server time), at both names.
+
+- **The record is there**: nothing happens.
+- **No usable answer** (a timeout, SERVFAIL): nothing changes. Only an answer that does not contain the record counts as missing.
+- **The record is missing**: a grace period of **30 days** starts. Single sign-on keeps working. From the second check in a row on, the organization's owners and admins get an email (the superusers when there is no owner or admin with an address): at once, every 7 days, and 2 days before the end. The claim shows `missing` (`since`, `lapsesAt`, `warnings`) and the TXT value to publish again. `POST .../verify` checks at once.
+- **The record comes back**: everything is reset.
+- **The grace period is over**: the claim **lapses**. It goes back to `pending` with `lapsedAt`, and the administrators are told. Until it is verified again nobody at the domain is sent to the connection or can sign in through it, `ssoRequired` stops applying to the domain, and another organization can verify it. Accounts, memberships and links stay; people sign in with a passkey or set a password with a reset.
+
+A claim lapses only after at least 5 missing checks and at least 2 warnings that were really sent: a server that cannot send mail never lapses a claim (it logs a warning). `CLAVIGER_SSO_DOMAIN_GRACE_DAYS` sets the grace period (at least 7); `0` turns lapsing off and keeps the warnings. This also applies to claims verified before the check existed: if their record was removed, the grace period starts at the first check after the upgrade.
 
 ## SSO required
 
@@ -145,9 +172,36 @@ A response is accepted only when all of this holds, otherwise the sign-in fails 
 | `metadataXml` / `metadataUrl` / `idpEntityId`, `idpSsoUrl`, `idpCertificate` | the identity provider (one of the three forms). The sign-on endpoint must offer the HTTP-Redirect binding |
 | `spEntityId` | override of the SP entity id (what the identity provider calls "Audience" or "Identifier") |
 | `emailAttribute`, `nameAttribute`, `groupsAttribute` | attribute names (the `groupsClaim` column is the fallback for the groups attribute) |
+| `signRequests` | `true` signs the AuthnRequests (see [Signed requests](#signed-requests-and-certificates)) |
+| `encryptedAssertions` | `true` accepts encrypted assertions (see [Encrypted assertions](#encrypted-assertions)) |
 | `emailAuthoritative` | `true` when the identity provider is **authoritative for the connection's verified domains** (see below) |
 
 The metadata URL is fetched with the same client as OIDC discovery: it refuses private, loopback and link-local addresses (see [Provider URLs and the network](#provider-urls-and-the-network)), needs `https`, and is cached for ten minutes; pasting the XML needs no network at all. Metadata is not itself signature-checked: fetch it over https from the provider, or paste it, and watch for a certificate rotation (the sign-in fails with "untrusted signing certificate" until the metadata is refreshed; a URL refreshes within ten minutes, pasted XML must be replaced).
+
+### Signed requests and certificates
+
+`signRequests: true` signs every AuthnRequest with RSA-SHA256 (the HTTP-Redirect query signature, over `SAMLRequest`, `RelayState` and `SigAlg`). Turn it on when the identity provider asks for it; the connection test returns the notice `provider_wants_signed_requests` when its metadata does. If the key cannot be read, the sign-in fails; it never falls back to an unsigned request.
+
+The first time `signRequests` or `encryptedAssertions` is turned on, the connection gets its own keys: one RSA 3072 pair for signing and a separate one for encryption, with self-signed certificates that are valid for 10 years. They are stored like the client secret (sealed with the settings encryption key when one is configured) and no route returns a private key. The certificates are in the SP metadata and at `GET .../saml/keys` (PEM, SHA-256 fingerprint, expiry). To register the certificate before signing starts, call `create` first.
+
+**Rotation** has three steps, `POST .../saml/keys` with an `action`:
+
+1. `rotate`: a new key is made. The metadata publishes **both** certificates; requests are still signed with the old key. Give the identity provider the new certificate (or let it refresh the metadata).
+2. `activate`: requests are signed with the new key, and only the new certificates are published. The old key still decrypts.
+3. `retire`: the old key is deleted. Do this once the identity provider encrypts to the new certificate.
+
+An identity provider that holds only one certificate needs the new one at the same moment as `activate`. Each step is audited (`sso_saml_keys`).
+
+### Encrypted assertions
+
+`encryptedAssertions: true` publishes an encryption certificate in the metadata and accepts encrypted assertions; plain signed ones still work. Turn it on here first, then at the identity provider. While it is off an encrypted assertion is refused.
+
+- Encryption does not replace the signature. The certificate is public, so anyone can encrypt: the assertion must be signed inside the encryption, or the response around it must be signed.
+- Content encryption: **AES-GCM** (128, 192, 256). **AES-CBC** is accepted only when the **response** is signed, and that signature is checked before anything is decrypted; otherwise the server could be used as a padding oracle. 3DES is refused.
+- Key transport: **RSA-OAEP**. RSA PKCS #1 v1.5 is refused.
+- Microsoft Entra ID: set the signing option to "Sign SAML response and assertion", so that its assertions are accepted whichever AES mode it uses. Token encryption needs a paid Entra ID plan.
+
+When a response is refused, the browser gets `invalid_token` and the audit entry says why in `meta.detail`.
 
 ### Attributes and the vouched email
 
@@ -195,8 +249,11 @@ Besides the ordinary record-change entries of `_ssoConnections` and `_ssoDomains
 | Action | When |
 |---|---|
 | `sso_domain_verify` | a claim became verified |
-| `sso_login` | a sign-in completed (`meta`: org, connection, created, linked) |
-| `sso_login_failed` | a refused or failed sign-in (`meta.reason` is the code) |
+| `sso_domain_missing`, `sso_domain_warned`, `sso_domain_restored`, `sso_domain_lapsed` | the TXT record of a verified claim is gone, the administrators were warned, it came back, the grace period ended |
+| `sso_saml_keys` | the keys of a SAML connection changed (`meta.op`) |
+| `sso_groups_withheld` | the role mapping was not applied because the provider withheld the groups (`meta.groups`: `overage` or `unsupported`) |
+| `sso_login` | a sign-in completed (`meta`: org, connection, created, linked, groups) |
+| `sso_login_failed` | a refused or failed sign-in (`meta.reason` is the code, `meta.detail` the reason) |
 | `sso_jit_create` | an account was created at sign-in |
 | `sso_link` | an existing account was linked by verified email |
 | `sso_role_sync` | an SSO member's role changed (`meta.from`, `meta.to`) |
@@ -225,11 +282,18 @@ type Provider interface {
 
 ## Limits
 
-- SAML: SP-initiated only (no IdP-initiated responses), HTTP-Redirect AuthnRequest and HTTP-POST response only (no artifact or SOAP binding); AuthnRequests are not signed and encrypted assertions are not supported (publish none of the encryption options at the identity provider; the SP metadata lists no keys). Single logout is not implemented.
+- SAML: SP-initiated only (no IdP-initiated responses), HTTP-Redirect AuthnRequest and HTTP-POST response only (no artifact or SOAP binding). IdP-initiated sign-in and single logout are left out on purpose (below).
 - The SAML assertion replay cache is in memory (per process, cleared on restart): the single-use sign-in state and the InResponseTo tie cover the restart case. A multi-replica deployment (PostgreSQL) shares the state through the database, so a replay would also have to match a live flow.
 - IdP metadata is not signature-verified, and a metadata URL is fetched at most every ten minutes.
 - The admin UI (Organizations, the "Single sign-on" section of an organization) is for superusers; organization owners and admins use the routes above.
-- Domain claims are verified once. A TXT record that is later removed does not revoke the claim (release it with `DELETE`).
-- The provider's groups are read from the ID token only (no userinfo or Graph lookup), so Entra's group overage and Google's missing groups are not bridged.
+- The provider's groups are read from the ID token only (no userinfo or Graph lookup), so groups that Entra ID or Google withhold are detected, not fetched.
 - One connection per domain; an organization can hold several connections for different domains.
 - Sign-out at the provider (single logout) is not propagated.
+
+### Why there is no IdP-initiated sign-in
+
+An IdP-initiated (unsolicited) response answers no request of ours. The two checks that tie a response to this browser and this sign-in, InResponseTo and the binding cookie, cannot be made. Anyone who gets hold of a valid response can post it from their own browser or make a victim's browser post it (login CSRF: the victim works in the attacker's account). What is left is the replay cache and the short validity. Recommendation: do not build it. The tile in the identity provider's portal should open `<application URL>/api/sso/start?connection=<id>&returnTo=<path>`, which starts an ordinary sign-in and needs no extra click when the person has a session at the provider (Okta: a bookmark app; Entra ID: the Sign on URL of the application).
+
+### Why there is no single logout
+
+SAML single logout sends the browser through every application in turn. One that does not answer, or a blocked cookie, stops the chain, and the person believes they are signed out everywhere when they are not. It also needs signed logout messages, the provider's session index stored with each session, and an endpoint that ends sessions on the word of an outside party; a mistake there signs people out at will. Recommendation: do not build it on its own. Decide it together with "sign out everywhere"; if a provider-driven sign-out is needed, start with OpenID Connect back-channel logout (a signed server-to-server message that depends on no browser). Until then, suspending the member or shortening the session lifetime limits a session that outlives the provider's.

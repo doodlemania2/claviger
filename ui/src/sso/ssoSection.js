@@ -1,6 +1,7 @@
 // Fork-local (Claviger #92): the "Single sign-on" section of the organizations page. Everything goes
 // through /api/orgs/{id}/sso/..., so the owner/admin guard and the audit trail apply here too.
 
+import { openSsoKeysModal } from "./ssoKeysModal";
 import { openSsoConnectionModal, openSsoDomainModal } from "./ssoModals";
 
 const when = (v) => {
@@ -79,7 +80,8 @@ export function ssoSection(getOrg) {
         try {
             const res = await app.pb.send(`/api/orgs/${getOrg().id}/sso/connections/${c.id}/test`, { method: "POST" });
             if (res.ok) {
-                app.toasts.success("The provider answered and its discovery document is valid.");
+                app.toasts.success(c.type == "saml" ? "The provider's metadata is valid." : "The provider answered and its discovery document is valid.");
+                (res.notices || []).forEach((n) => app.toasts.info(n.message));
             } else {
                 app.toasts.error(res.error || "The provider check failed.");
             }
@@ -113,7 +115,7 @@ export function ssoSection(getOrg) {
             if (res.verified) {
                 app.toasts.success(`${d.domain} is verified.`);
             } else {
-                app.toasts.error(`The TXT record for ${d.domain} is not visible yet. DNS can take a while; try again.`);
+                app.toasts.error(`The TXT record for ${d.domain} is not visible${d.missing ? "" : " yet"}. DNS can take a while; try again.`);
             }
             await load();
         } catch (err) {
@@ -130,6 +132,18 @@ export function ssoSection(getOrg) {
                 app.checkApiError(err);
             }
         });
+    }
+
+    // a verified claim whose record is gone, or one that lapsed for that reason
+    function domainNote(d) {
+        let text = "";
+        if (d.missing) {
+            text = `The TXT record is missing since ${String(d.missing.since).slice(0, 10)}. Publish it again`
+                + (d.missing.lapsesAt ? `, or the claim lapses after ${String(d.missing.lapsesAt).slice(0, 10)}.` : ".");
+        } else if (d.lapsedAt) {
+            text = `Lapsed ${String(d.lapsedAt).slice(0, 10)}: the TXT record stayed away.`;
+        }
+        return text ? t.div({ className: "txt-sm", "html-data-sso-domain-note": "" }, text) : null;
     }
 
     const empty = (text) => t.tr(null, t.td({ colSpan: 99 }, t.div({ className: "txt-center txt-hint" }, text)));
@@ -168,7 +182,8 @@ export function ssoSection(getOrg) {
                     t.tr(
                         { "html-data-sso-connection": c.id },
                         t.td(null, t.span({ className: "label sm" }, c.type)),
-                        t.td(null, t.div({ className: "txt-bold" }, c.name), c.issuer ? t.div({ className: "txt-hint txt-sm txt-break" }, c.issuer) : null),
+                        t.td(null, t.div({ className: "txt-bold" }, c.name), c.issuer ? t.div({ className: "txt-hint txt-sm txt-break" }, c.issuer) : null,
+                            (c.notices || []).map((n) => t.div({ className: "alert warning txt-sm m-t-10", "html-data-sso-notice": n.code }, n.message))),
                         t.td(null, t.span({ className: `label sm ${c.enabled ? "success" : "warning"}` }, c.enabled ? "enabled" : "disabled")),
                         t.td(null, c.ssoRequired ? t.span({ className: "label sm danger" }, "required") : t.span({ className: "txt-hint" }, "no")),
                         t.td(null, state.domains.filter((d) => d.connection == c.id).map((d) => d.domain).join(", ") || t.span({ className: "txt-hint" }, "none")),
@@ -177,7 +192,8 @@ export function ssoSection(getOrg) {
                             t.div(
                                 { className: "inline-flex gap-xs" },
                                 btn(c.enabled ? "ri-pause-circle-line" : "ri-play-circle-line", c.enabled ? "Disable" : "Enable", () => setEnabled(c, !c.enabled)),
-                                c.type == "oidc" ? btn("ri-plug-line", "Test provider", () => testConnection(c)) : null,
+                                btn("ri-plug-line", "Test provider", () => testConnection(c)),
+                                c.type == "saml" ? btn("ri-key-2-line", "Certificates", () => openSsoKeysModal(getOrg(), c)) : null,
                                 btn("ri-pencil-line", "Edit", () => editConnection(c)),
                                 btn("ri-delete-bin-7-line", "Delete", () => deleteConnection(c), "danger"),
                             ),
@@ -218,7 +234,7 @@ export function ssoSection(getOrg) {
                         { "html-data-sso-domain": d.id },
                         t.td(null, d.domain),
                         t.td(null, connName(d.connection)),
-                        t.td(null, t.span({ className: `label sm ${d.status == "verified" ? "success" : "warning"}` }, d.status)),
+                        t.td(null, t.span({ className: `label sm ${d.status == "verified" && !d.missing ? "success" : "warning"}` }, d.status), domainNote(d)),
                         t.td(
                             null,
                             d.verification
@@ -234,7 +250,7 @@ export function ssoSection(getOrg) {
                             { className: "col-meta" },
                             t.div(
                                 { className: "inline-flex gap-xs" },
-                                d.status != "verified"
+                                d.status != "verified" || d.missing
                                     ? t.button(
                                         { type: "button", className: "btn sm secondary", onclick: () => verifyDomain(d) },
                                         t.i({ className: "ri-refresh-line", ariaHidden: true }),
