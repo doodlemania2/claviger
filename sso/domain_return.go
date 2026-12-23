@@ -76,7 +76,7 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 		return err
 	}
 
-	dropped, err := saveKeepingLink(tx, ctx, c, user, id.Subject)
+	dropped, putBack, err := saveKeepingLink(tx, ctx, c, user, id.Subject)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func comeBack(tx core.App, ctx context.Context, c *Connection, m, user *core.Rec
 	return core.WriteSSOAudit(tx, ctx, core.AuditActionSSOLapseReturn, core.CollectionNameOrgMembers, m.Id, map[string]any{
 		"orgId": org.Id, "connection": c.Id, "domain": domain, "since": since.String(), "passwordReset": true,
 		"passkeys": removed.Passkeys, "links": removed.Links, "totp": removed.TOTP, "recoveryCodes": removed.RecoveryCodes,
-		"phone": removed.Phone,
+		"phone": removed.Phone, "linkPutBack": putBack,
 	})
 }
 
@@ -121,22 +121,19 @@ func resetPhone(tx core.App, ctx context.Context, user *core.Record, id *Identit
 // the address verified, a hook deletes every linked sign-in of the account
 // (core/external_auth_model.go). The one of this connection was used just now
 // and is put back, with its age and origin; the number of the others is
-// returned, for the audit entry and the mail.
-func saveKeepingLink(tx core.App, ctx context.Context, c *Connection, user *core.Record, subject string) (int, error) {
+// returned, for the audit entry and the mail, and whether a link was put back.
+func saveKeepingLink(tx core.App, ctx context.Context, c *Connection, user *core.Record, subject string) (dropped int, putBack bool, err error) {
 	var links []*core.ExternalAuth
 
 	if user.Verified() && !user.Original().Verified() {
-		var err error
 		if links, err = tx.FindAllExternalAuthsByRecord(user); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 
 	if err := tx.WithContext(ctx).Save(user); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-
-	dropped := 0
 
 	for _, old := range links {
 		if old.Provider() != ExternalAuthProvider(c.Id) || old.ProviderId() != subject {
@@ -145,11 +142,13 @@ func saveKeepingLink(tx core.App, ctx context.Context, c *Connection, user *core
 		}
 
 		if err := putLinkBack(tx, ctx, old); err != nil {
-			return 0, err
+			return 0, false, err
 		}
+
+		putBack = true
 	}
 
-	return dropped, nil
+	return dropped, putBack, nil
 }
 
 // putLinkBack stores a deleted link again, without hooks like linkExternalAuth.

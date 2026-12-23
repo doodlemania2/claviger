@@ -178,8 +178,9 @@ func TestLapseReturnWithAKeptNumberVerifiesTheAddress(t *testing.T) {
 	}
 
 	rows, err := env.app.FindRecordsByFilter(core.CollectionNameAuditLog, "action='sso_lapse_return'", "", 0, 0)
-	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].GetString("meta"), `"links":1`) {
-		t.Errorf("the audit entry must count the other link: %v %v", rows, err)
+	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].GetString("meta"), `"links":1`) ||
+		!strings.Contains(rows[0].GetString("meta"), `"linkPutBack":true`) {
+		t.Errorf("the audit entry must count the other link and name the one put back: %v %v", rows, err)
 	}
 }
 
