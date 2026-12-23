@@ -51,6 +51,7 @@ func serviceProvider(c *Connection, s samlSettings, callbackURL string, idp *sam
 		RejectSHA1Signatures:             true,
 		RejectExpiredIDPMetadata:         true,
 		ReplayCache:                      replays,
+		RequireSignedResponseForCBC:      true, // see saml_encryption.go
 		HTTPClient:                       idpClient(),
 	}
 
@@ -179,6 +180,16 @@ func publishSPKeys(md *saml.EntityDescriptor, c *Connection, s samlSettings) err
 	for _, state := range []string{SPKeyActive, SPKeyNext} {
 		if k := findSPKey(keys, state); k != nil {
 			d.KeyDescriptors = append(d.KeyDescriptors, keyDescriptor("signing", k.Signing.Cert))
+		}
+	}
+
+	if !s.EncryptedAssertions {
+		return nil
+	}
+
+	for _, state := range []string{SPKeyActive, SPKeyNext} {
+		if k := findSPKey(keys, state); k != nil {
+			d.KeyDescriptors = append(d.KeyDescriptors, encryptionDescriptor(k.Encryption.Cert))
 		}
 	}
 

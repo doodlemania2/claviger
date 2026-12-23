@@ -38,7 +38,7 @@ import (
 //   - the mapping of NameID and attributes to an Identity.
 //
 // The service provider side (metadata, request signing) is in saml_sp.go, its
-// keys in saml_keys.go.
+// keys in saml_keys.go and the decryption of assertions in saml_encryption.go.
 // Unsolicited (IdP-initiated) and unsigned responses are not supported.
 
 const (
@@ -442,19 +442,33 @@ func (samlProvider) Complete(ctx context.Context, c *Connection, in CompleteInpu
 	// the ReplayCache is per connection
 	sp.ReplayCache = replayScope{c.Id, replays}
 
+	if s.EncryptedAssertions {
+		if err := decryptWithSPKeys(sp, c); err != nil {
+			return nil, err
+		}
+	}
+
 	a, err := sp.ParseXMLResponse(xmlBytes, []string{requestID(in.Nonce)}, sp.AcsURL)
 	if err != nil {
-		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The SAML response could not be verified: "+samlFailure(err))
+		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The SAML response could not be verified: "+samlFailure(sp, err))
 	}
 
 	return samlIdentity(s, a)
 }
 
 // samlFailure names the reason without the response contents.
-func samlFailure(err error) string {
+func samlFailure(sp *saml.ServiceProvider, err error) string {
 	var ive *saml.InvalidResponseError
 	if errors.As(err, &ive) && ive.PrivateErr != nil {
 		err = ive.PrivateErr
+	}
+
+	if s := decryptionFailure(sp, err); s != "" {
+		return s
+	}
+
+	if err != nil && strings.Contains(err.Error(), "RequireSignedResponseForCBC") {
+		return "AES-CBC encryption needs a signed response; let the identity provider sign the response, or use AES-GCM"
 	}
 
 	if err != nil && strings.Contains(err.Error(), "signature element not present") {
