@@ -1,9 +1,10 @@
-package apis
+package apis_test
 
 import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
 	"github.com/doodlemania2/claviger/tools/router"
@@ -56,7 +57,7 @@ func TestA2RejectVerificationLosesToAConfirmation(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/", nil)
 	e := &core.RequestEvent{App: app, Event: router.Event{Request: req, Response: httptest.NewRecorder()}}
-	if err := takeOverByRejection(e, stale); err == nil {
+	if err := apis.TakeOverByRejectionForTest(e, stale); err == nil {
 		t.Error("the rejection went through on a confirmed account")
 	}
 

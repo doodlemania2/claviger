@@ -60,7 +60,7 @@ test("the owner of the address takes a pre-registered account over from the veri
     // and the owner sets a sign-in of their own
     await page.getByRole("link", { name: "Set up your own sign-in" }).click();
     await expect(page).toHaveURL(/\/auth\/confirm-password-reset\//);
-    await page.getByLabel("New password").fill(OWNER);
+    await page.getByLabel("New password", { exact: true }).fill(OWNER);
     await page.getByLabel("Confirm the new password").fill(OWNER);
     await page.getByRole("button", { name: "Save the new password" }).click();
     await expect(page.locator("#status")).toContainText("Your password has been changed");
