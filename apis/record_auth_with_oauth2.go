@@ -347,24 +347,26 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 
 			isLoggedAuthRecord := authIsRecord(e.Auth, e.Record)
 
-			// does this sign-in prove the address the account has? Only then can it
-			// be the owner taking over an account someone else pre-registered.
-			// (the letter case is ignored, as in the lookup by email above)
+			// does this sign-in prove the address the account has? (the letter case is ignored, as in the lookup by email above)
 			provesEmail := e.Record.Email() != "" && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email)
 
 			// prevent pre-hijacking with password auth
 			//
 			// reset the unverified user password in case the record was precreated by a malicious actor
 			//
-			// fork: only when the address is proved, and no proved phone number owns
-			// the account (see releaseClaimedOAuth2Email). Otherwise the account stays
-			// unverified and each later sign-in would reset it again (audit 2, A2-11)
+			// fork: only when the account becomes verified by this sign-in, and no
+			// proved phone number owns it (see releaseClaimedOAuth2Email). Otherwise it
+			// stays unverified and each later sign-in would reset it again (audit 2, A2-11)
 			phoneOwned, err := core.HasProvedPhone(txApp, e.Record)
 			if err != nil {
 				return err
 			}
 
-			if !isLoggedAuthRecord && !e.Record.Verified() && provesEmail && !phoneOwned {
+			// the provider an account already has may add or prove its address: the
+			// account becomes verified, once
+			becomesVerified := !e.Record.Verified() && (e.Record.Email() == "" || provesEmail)
+
+			if becomesVerified && !isLoggedAuthRecord && !phoneOwned {
 				needUpdate = true
 				e.Record.SetRandomPassword()
 
@@ -376,9 +378,6 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 
 				core.ClearSquatterPhone(txApp, e.Record)
 			}
-
-			// fork: the provider an account already has may add or prove its address
-			becomesVerified := !e.Record.Verified() && (e.Record.Email() == "" || provesEmail)
 
 			// prevent pre-hijacking with different OAuth2 provider
 			//
