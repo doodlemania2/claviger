@@ -2038,7 +2038,7 @@
       "file": "oidc/device.go",
       "func": "",
       "kind": "filelen",
-      "value": 840
+      "value": 837
     },
     {
       "file": "oidc/device.go",
@@ -2080,13 +2080,7 @@
       "file": "oidc/login.go",
       "func": "",
       "kind": "filelen",
-      "value": 726
-    },
-    {
-      "file": "oidc/login.go",
-      "func": "authnContext",
-      "kind": "cyclo",
-      "value": 11
+      "value": 692
     },
     {
       "file": "oidc/login.go",
@@ -2128,7 +2122,7 @@
       "file": "oidc/store.go",
       "func": "",
       "kind": "filelen",
-      "value": 934
+      "value": 900
     },
     {
       "file": "oidc/store.go",
