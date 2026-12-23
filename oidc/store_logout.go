@@ -8,28 +8,54 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-// endBrowserSessions signs every account of the browser out when nothing says
-// which one is leaving.
+// endBrowserSessions signs accounts of this browser out, next to the session
+// that an id_token_hint names.
+//
+// With a hint, that is the hint's own account: the app may hold an ID token of
+// an earlier sign-in, and the person who signs out there does not expect the
+// account to stay signed in here. The single sign-on cookie proves which
+// browser this is. Without it (an app's server, a cross-site form post) only the
+// session in the hint ends, so an old ID token in the wrong hands never reaches
+// the account's other devices.
 //
 // L6: a request with no id_token_hint is a cross-site GET away from signing
-// the browser out everywhere, so it only ends sessions after the user posted
-// the confirmation form (see endSessionGate).
+// the browser out everywhere, so it only ends sessions (of every account) after
+// the user posted the confirmation form (see endSessionGate).
 func (s *Store) endBrowserSessions(ctx context.Context, req *op.EndSessionRequest, hinted bool, hintSid string) error {
 	confirmed, _ := ctx.Value(ctxKeyLogoutConfirmed).(bool)
-
-	if hintSid != "" || (!hinted && !confirmed) {
+	if !hinted && !confirmed {
 		return nil
 	}
 
 	for _, value := range ssoValues(ssoFromContext(ctx)) {
-		if sso := s.ssoRow(value); sso != nil {
-			if err := s.endSession(ctx, sso.Sid, sso.Subject, "signed out of the sign-in page", req.ClientID); err != nil {
-				return err
-			}
+		sso := s.ssoRow(value)
+		if sso == nil || sso.Sid == hintSid || (hinted && !s.hintedAccount(req, sso)) {
+			continue
+		}
+
+		if err := s.endSession(ctx, sso.Sid, sso.Subject, "signed out of the sign-in page", req.ClientID); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+// hintedAccount reports whether the browser's session is of the account that
+// the id_token_hint names (record ids are unique per collection only).
+func (s *Store) hintedAccount(req *op.EndSessionRequest, sso *ssoRow) bool {
+	if sso.Subject != req.UserID {
+		return false
+	}
+
+	c, err := s.findClient(req.ClientID)
+	if err != nil {
+		return false
+	}
+
+	col, err := c.collection()
+
+	return err == nil && col.Id == sso.CollectionRef
 }
 
 // endSession revokes the Claviger session sid of the user, every OIDC token

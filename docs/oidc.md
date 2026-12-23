@@ -243,8 +243,9 @@ An account leaves the chooser when its Claviger session is revoked or expires (t
 password change, a ban), when it is banned or deleted (re-checked on every use, so this is immediate), after 12
 hours, when the chooser signs it out, and on `end_session`:
 
-- with an `id_token_hint`, only the account named by the hint's `sid` signs out (its Claviger session and every
-  OIDC token issued under it are revoked); the browser's other accounts stay, and the cookie is rewritten without it;
+- with an `id_token_hint`, only the account named by the hint signs out: the Claviger session of its `sid` and every
+  OIDC token issued under it are revoked, and so is a newer sign-in of the same account in this browser (see
+  [Logout](#logout)); the browser's other accounts stay, and the cookie is rewritten without it;
 - without a hint, nothing says who is leaving, so Claviger shows a confirmation form first, and only the person's
   confirmation signs every account of the browser out and clears the cookie (a hostile page can no longer sign a
   user out of all accounts by itself);
@@ -440,7 +441,22 @@ redacted from audit entries and never returned by an API.
 `/oidc/end_session?id_token_hint=...&post_logout_redirect_uri=...&state=...` revokes the Claviger session named
 by the hint's `sid` (so every client holding that session loses its refresh chain), then redirects to the
 registered `post_logout_redirect_uri`. Only that account signs out of the browser; its other accounts stay (see
-[the chooser](#single-sign-on-and-the-account-chooser)). Without an `id_token_hint` nothing identifies the
+[the chooser](#single-sign-on-and-the-account-chooser)).
+
+The hint may be older than the browser's current sign-in. What ends depends on whether the single sign-on cookie
+came along:
+
+- **With the cookie** (the app sends the browser here), every sign-in of the hint's account in **this browser** ends,
+  not only the one in the hint.
+- **Without it** (a request from the app's server, a phone app's background call, a form or `fetch` POST from another
+  site, which does not carry a `SameSite=Lax` cookie), only the session in the hint ends. An ID token is not proof
+  of who is asking, so an old or stolen one never signs out the account's other browsers and devices.
+
+So send the browser to `end_session` with a GET navigation, as the RP-Initiated Logout specification describes, and
+use a background call only as an addition. The hint works in a form POST body with nothing else, and after it has
+expired. One signed with a key that has been rotated out (after its grace period) answers 400 and ends nothing.
+
+Without an `id_token_hint` nothing identifies the
 account, so a confirmation form is shown; once the person confirms, every account of the browser signs out and the
 redirect happens.
 

@@ -34,6 +34,21 @@ func (e *env) alive(sid string) bool {
 	return core.ValidateSession(e.app, sid, e.user().Collection().Id, e.user().Id) == nil
 }
 
+// signInAgain signs the same account in once more in the same browser (the
+// single sign-on cookie stays) and returns the tokens.
+func (b *browser) signInAgain(clientID string) map[string]any {
+	b.env.t.Helper()
+
+	reqID, p := b.startAuthorize(clientID, authOpts{extra: url.Values{"prompt": {"login"}}})
+
+	status, out := b.finish(reqID, b.signInToken(reqID))
+	if status != 200 {
+		b.env.t.Fatalf("finish: %d %v", status, out)
+	}
+
+	return b.env.mustExchange(clientID, "", loginResult{code: b.resume(out["redirect"].(string)).Query().Get("code"), pkce: p})
+}
+
 // ---- a code outlives its session (item 2) --------------------------------
 
 func TestCodeOfAnEndedSessionIsRefused(t *testing.T) {
@@ -103,6 +118,74 @@ func TestLogoutVoidsARequestThatWaitsForConsent(t *testing.T) {
 	if status, out := b.json("POST", "/oidc/consent", map[string]any{"authRequestID": reqID, "allow": true}, nil); status == 200 {
 		t.Fatalf("a request of an ended session was approved: %v", out)
 	}
+}
+
+// ---- an older hint (item 3) ------------------------------------------------
+
+func TestEndSessionWithAnOlderHint(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+
+	t.Run("the browser's newer sign-in of the account ends too", func(t *testing.T) {
+		b := e.browser()
+		older := e.mustExchange(a, "", b.login(a, authOpts{}))
+		newer := b.signInAgain(a)
+		phone := e.mustExchange(a, "", e.browser().login(a, authOpts{}))
+
+		rec := b.do("GET", "/oidc/end_session?"+url.Values{"id_token_hint": {older["id_token"].(string)}}.Encode(), nil, nil)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("end_session: %d %s", rec.Code, rec.Body.String())
+		}
+
+		if e.alive(e.sidOf(older)) || e.alive(e.sidOf(newer)) {
+			t.Errorf("older alive: %v, newer alive: %v", e.alive(e.sidOf(older)), e.alive(e.sidOf(newer)))
+		}
+
+		if out := b.authorizeSilently(a, authOpts{}); out.kind != "login" {
+			t.Errorf("the next sign-in in this browser must ask, got %s", out.kind)
+		}
+
+		if !e.alive(e.sidOf(phone)) {
+			t.Error("a sign-in on another device ended")
+		}
+	})
+
+	t.Run("without the cookie only the hinted session ends", func(t *testing.T) {
+		b := e.browser()
+		older := e.mustExchange(a, "", b.login(a, authOpts{}))
+		newer := b.signInAgain(a)
+
+		if rec := postHint(e.browser(), older["id_token"].(string)); rec.Code != http.StatusFound {
+			t.Fatalf("end_session: %d", rec.Code)
+		}
+
+		if e.alive(e.sidOf(older)) || !e.alive(e.sidOf(newer)) {
+			t.Fatal("an old ID token alone must end its own session and no other")
+		}
+	})
+
+	t.Run("another account of the browser stays", func(t *testing.T) {
+		b := e.browser()
+		older := e.mustExchange(a, "", b.login(a, authOpts{}))
+
+		// make the browser's entry somebody else's
+		if _, err := e.app.DB().NewQuery("UPDATE {{" + core.CollectionNameOAuthSso + "}} SET [[subject]] = 'someone_else000' WHERE [[sid]] = {:sid}").
+			Bind(dbx.Params{"sid": e.sidOf(older)}).Execute(); err != nil {
+			t.Fatal(err)
+		}
+
+		phone := e.mustExchange(a, "", e.browser().login(a, authOpts{}))
+		before := ssoRowCount(t, e)
+
+		if rec := b.do("POST", "/oidc/end_session", formType,
+			strings.NewReader(url.Values{"id_token_hint": {phone["id_token"].(string)}}.Encode())); rec.Code != http.StatusFound {
+			t.Fatalf("end_session: %d", rec.Code)
+		}
+
+		if !e.alive(e.sidOf(older)) || ssoRowCount(t, e) != before-1 {
+			t.Fatal("only the hinted account may leave the browser")
+		}
+	})
 }
 
 // ---- the background logout of apps (item 5) --------------------------------
