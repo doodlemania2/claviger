@@ -482,6 +482,7 @@
   "oidc.chooser.heading": "Escolha uma conta",
   "oidc.chooser.useAnother": "Usar outra conta",
   "oidc.chooser.signOut": "Sair",
+  "oidc.endSession.scope": "Você sairá de todos os aplicativos que usam esta página de login neste navegador.",
   "oidc.chooser.signOutAll": "Sair de todas as contas",
   "oidc.chooser.reasonCollection": "Esta conta não pode ser usada com este aplicativo.",
   "oidc.chooser.reasonOrg": "Esta conta não é membro da organização à qual este aplicativo pertence.",

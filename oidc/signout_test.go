@@ -188,6 +188,39 @@ func TestEndSessionWithAnOlderHint(t *testing.T) {
 	})
 }
 
+// ---- what the confirmation page says (item 4) ------------------------------
+
+func TestEndSessionConfirmationSaysEveryApp(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+
+	b := e.browser()
+	b.login(a, authOpts{})
+
+	seen := map[string]string{}
+
+	for _, lang := range []string{"en", "ar", "es", "fr", "ko", "pt-BR", "tl", "vi", "zh-Hans"} {
+		body := b.do("GET", "/oidc/end_session", map[string]string{"Accept-Language": lang}, nil).Body.String()
+
+		_, rest, ok := strings.Cut(body, `<p class="sub" id="scope">`)
+		note, _, _ := strings.Cut(rest, "</p>")
+
+		if !ok || note == "" || strings.Contains(note, "oidc.") {
+			t.Fatalf("%s: no note on the page:\n%s", lang, body)
+		}
+
+		if other, dup := seen[note]; dup {
+			t.Errorf("%s shows the text of %s", lang, other)
+		}
+
+		seen[note] = lang
+	}
+
+	if seen["You will be signed out of every app that uses this sign-in page in this browser."] != "en" {
+		t.Errorf("unexpected English text: %v", seen)
+	}
+}
+
 // ---- the background logout of apps (item 5) --------------------------------
 
 func TestEndSessionFormPostWithOnlyTheHint(t *testing.T) {

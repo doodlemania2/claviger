@@ -482,6 +482,7 @@
   "oidc.chooser.heading": "Elija una cuenta",
   "oidc.chooser.useAnother": "Usar otra cuenta",
   "oidc.chooser.signOut": "Cerrar sesión",
+  "oidc.endSession.scope": "Se cerrará su sesión en todas las aplicaciones que usan esta página de inicio de sesión en este navegador.",
   "oidc.chooser.signOutAll": "Cerrar sesión en todas las cuentas",
   "oidc.chooser.reasonCollection": "Esta cuenta no se puede usar con esta aplicación.",
   "oidc.chooser.reasonOrg": "Esta cuenta no es miembro de la organización a la que pertenece esta aplicación.",

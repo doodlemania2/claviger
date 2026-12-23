@@ -482,6 +482,7 @@
   "oidc.chooser.heading": "اختر حسابًا",
   "oidc.chooser.useAnother": "استخدام حساب آخر",
   "oidc.chooser.signOut": "تسجيل الخروج",
+  "oidc.endSession.scope": "سيتم تسجيل خروجك من كل التطبيقات التي تستخدم صفحة تسجيل الدخول هذه في هذا المتصفح.",
   "oidc.chooser.signOutAll": "تسجيل الخروج من جميع الحسابات",
   "oidc.chooser.reasonCollection": "لا يمكن استخدام هذا الحساب مع هذا التطبيق.",
   "oidc.chooser.reasonOrg": "هذا الحساب ليس عضوًا في المؤسسة التي ينتمي إليها هذا التطبيق.",

@@ -482,6 +482,7 @@
   "oidc.chooser.heading": "Chọn một tài khoản",
   "oidc.chooser.useAnother": "Dùng tài khoản khác",
   "oidc.chooser.signOut": "Đăng xuất",
+  "oidc.endSession.scope": "Bạn sẽ bị đăng xuất khỏi mọi ứng dụng dùng trang đăng nhập này trong trình duyệt này.",
   "oidc.chooser.signOutAll": "Đăng xuất khỏi tất cả tài khoản",
   "oidc.chooser.reasonCollection": "Không thể dùng tài khoản này với ứng dụng này.",
   "oidc.chooser.reasonOrg": "Tài khoản này không phải là thành viên của tổ chức mà ứng dụng này thuộc về.",

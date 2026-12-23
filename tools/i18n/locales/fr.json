@@ -482,6 +482,7 @@
   "oidc.chooser.heading": "Choisir un compte",
   "oidc.chooser.useAnother": "Utiliser un autre compte",
   "oidc.chooser.signOut": "Se déconnecter",
+  "oidc.endSession.scope": "Vous serez déconnecté(e) de toutes les applications qui utilisent cette page de connexion dans ce navigateur.",
   "oidc.chooser.signOutAll": "Se déconnecter de tous les comptes",
   "oidc.chooser.reasonCollection": "Ce compte ne peut pas être utilisé avec cette application.",
   "oidc.chooser.reasonOrg": "Ce compte n’est pas membre de l’organisation à laquelle appartient cette application.",

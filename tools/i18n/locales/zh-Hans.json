@@ -482,6 +482,7 @@
   "oidc.chooser.heading": "选择账户",
   "oidc.chooser.useAnother": "使用其他账户",
   "oidc.chooser.signOut": "退出登录",
+  "oidc.endSession.scope": "您将退出此浏览器中使用此登录页面的所有应用。",
   "oidc.chooser.signOutAll": "退出所有账户",
   "oidc.chooser.reasonCollection": "此账户无法用于该应用。",
   "oidc.chooser.reasonOrg": "此账户不是该应用所属组织的成员。",

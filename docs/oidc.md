@@ -457,7 +457,7 @@ use a background call only as an addition. The hint works in a form POST body wi
 expired. One signed with a key that has been rotated out (after its grace period) answers 400 and ends nothing.
 
 Without an `id_token_hint` nothing identifies the
-account, so a confirmation form is shown; once the person confirms, every account of the browser signs out and the
+account, so a confirmation form is shown, which says that it signs out of every app in this browser; once the person confirms, every account of the browser signs out and the
 redirect happens.
 
 ## Audit

@@ -103,7 +103,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(ap
 <button id="deny" type="button" class="secondary">{{.Text.T "oidc.consent.cancel"}}</button>
 </div>
 <p id="status" class="msg err" role="alert" hidden></p>
-{{end}}{{if eq .Page "endsession"}}<form method="post" action="{{.EndSession.Action}}"><input type="hidden" name="csrf" value="{{.EndSession.CSRF}}">{{range .EndSession.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">{{.Text.T "oidc.chooser.signOut"}}</button></form>{{end}}
+{{end}}{{if eq .Page "endsession"}}<p class="sub" id="scope">{{.Text.T "oidc.endSession.scope"}}</p><form method="post" action="{{.EndSession.Action}}"><input type="hidden" name="csrf" value="{{.EndSession.CSRF}}">{{range .EndSession.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">{{.Text.T "oidc.chooser.signOut"}}</button></form>{{end}}
 </main>
 <p class="powered muted">{{.Text.T "oidc.brand.securedBy"}}</p>
 {{if .Script}}<script type="module" src="{{.Script}}"></script>{{end}}

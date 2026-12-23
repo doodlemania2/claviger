@@ -481,6 +481,7 @@
   "oidc.chooser.heading": "Choose an account",
   "oidc.chooser.useAnother": "Use another account",
   "oidc.chooser.signOut": "Sign out",
+  "oidc.endSession.scope": "You will be signed out of every app that uses this sign-in page in this browser.",
   "oidc.chooser.signOutAll": "Sign out of all accounts",
   "oidc.chooser.reasonCollection": "This account cannot be used with this application.",
   "oidc.chooser.reasonOrg": "This account is not a member of the organization this application belongs to.",
