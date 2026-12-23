@@ -57,7 +57,15 @@ func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) er
 				continue
 			}
 
-			if err := app.Delete(row); err != nil {
+			// the last owner goes too: refusing would fail the owner's proof for
+			// good, and an owner membership left behind lets the staff of that
+			// org recover the account. A superuser names a new owner.
+			if name == CollectionNameOrgMembers && isActiveOrgOwner(row) && countOtherActiveOwners(app, row.GetString("org"), row.Id) == 0 {
+				app.Logger().Warn("An organization lost its last owner: that account was pre-registered and its real owner took it over. "+
+					"A superuser must name a new owner.", "orgId", row.GetString("org"), "recordId", record.Id)
+			}
+
+			if err := app.WithContext(withOrgDeletion(app.Context())).Delete(row); err != nil {
 				return err
 			}
 		}
