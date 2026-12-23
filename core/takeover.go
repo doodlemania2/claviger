@@ -57,9 +57,11 @@ func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) er
 				continue
 			}
 
-			// the last owner goes too, with a warning (warnLastOwnerRemoved)
+			// the last owner goes too, with a warning (noteLastOwnerRemoved)
 			if name == CollectionNameOrgMembers {
-				warnLastOwnerRemoved(app, row)
+				if err := noteLastOwnerRemoved(app, row); err != nil {
+					return err
+				}
 			}
 
 			if err := app.WithContext(withOrgDeletion(app.Context())).Delete(row); err != nil {
@@ -71,17 +73,38 @@ func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) er
 	return nil
 }
 
-// warnLastOwnerRemoved logs that a takeover removes the last owner of an org.
+// AuditActionOrgOwnerLost is the audit action of a takeover that leaves an
+// organization without an owner. The target is the organization.
+const AuditActionOrgOwnerLost = "org_owner_lost"
+
+// noteLastOwnerRemoved logs and audits that a takeover removes the last owner of an org.
 // Refusing instead would fail the owner's proof for good, and an owner
 // membership left behind lets the staff of that org recover the account.
-func warnLastOwnerRemoved(app App, member *Record) {
+func noteLastOwnerRemoved(app App, member *Record) error {
 	org := member.GetString("org")
 	if !isActiveOrgOwner(member) || countOtherActiveOwners(app, org, member.Id) != 0 {
-		return
+		return nil
 	}
 
 	app.Logger().Warn("An organization lost its last owner: that account was pre-registered and its real owner took it over. "+
 		"A superuser must name a new owner.", "orgId", org, "recordId", member.GetString("user"))
+
+	if !auditAvailable(app) {
+		return nil
+	}
+
+	entry := &AuditEntry{
+		Action:         AuditActionOrgOwnerLost,
+		CollectionName: CollectionNameOrgs,
+		RecordId:       org,
+		Meta:           map[string]any{"orgId": org, "user": member.GetString("user")},
+	}
+	if c, err := app.FindCachedCollectionByNameOrId(CollectionNameOrgs); err == nil {
+		entry.CollectionId = c.Id
+	}
+	applyAuditContext(app.Context(), entry)
+
+	return WriteAuditEntry(app, app.Context(), entry, nil)
 }
 
 // lockRecordRow takes the row lock of record with a write that changes nothing.

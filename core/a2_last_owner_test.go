@@ -25,4 +25,17 @@ func TestA2TakeoverOfALastOwner(t *testing.T) {
 	if n := tkCount(t, app, core.CollectionNameOrgMembers, "user", u.Id); n != 0 {
 		t.Errorf("%d membership(s) survived", n)
 	}
+
+	// an organization without an owner is on record, not only in the log
+	entry, err := app.FindFirstRecordByFilter(core.CollectionNameAuditLog, "action='org_owner_lost'")
+	if err != nil {
+		t.Fatalf("no audit entry: %v", err)
+	}
+	var meta map[string]any
+	if err := entry.UnmarshalJSONField("meta", &meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta["orgId"] != org.Id || meta["user"] != u.Id || entry.GetString("targetId") != org.Id {
+		t.Errorf("audit entry: target %q, meta %v", entry.GetString("targetId"), meta)
+	}
 }
