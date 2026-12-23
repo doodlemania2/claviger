@@ -113,12 +113,31 @@ func householdStaffRule(orgField string, legacy bool) string {
 
 // HouseholdRuleSet is the preset for an app collection about people: household
 // members (and the person) read; an active guardian writes while the person is
-// a minor. Delete follows write.
+// a minor, and cannot move the record to another person. Delete follows write.
 func HouseholdRuleSet(opts HouseholdRuleOpts) OrgRuleSet {
 	read := HouseholdPersonReadRule(opts)
 	write := HouseholdGuardianWriteRule(opts)
 
-	return OrgRuleSet{List: &read, View: &read, Create: &write, Update: &write, Delete: &write}
+	update := write + householdNoMoveRule(opts)
+
+	return OrgRuleSet{List: &read, View: &read, Create: &write, Update: &update, Delete: &write}
+}
+
+// householdNoMoveRule keeps an update from naming another person or household:
+// the write rule looks at the stored row only, so without it a guardian could
+// turn a record about their own child into one about somebody else's.
+func householdNoMoveRule(opts HouseholdRuleOpts) string {
+	fields := []string{opts.household()}
+	if opts.member() != "-" {
+		fields = append(fields, opts.member())
+	}
+
+	var rule string
+	for _, f := range fields {
+		rule += fmt.Sprintf(` && (@request.body.%s:isset = false || @request.body.%s = %s)`, f, f, f)
+	}
+
+	return rule
 }
 
 // householdRules returns the list and view rules of the two system collections:
