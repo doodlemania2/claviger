@@ -234,6 +234,7 @@ jobs:
       - name: Run the regular suites on libSQL
         env:
           PG_SUITES_PACKAGES: ./tests ./core ./apis ./oidc ./cmd ./forms ./mails ./plugins/jsvm ./plugins/migratecmd
+          PG_SUITES_MIN_PASS: "6000"
         run: scripts/test_postgres_suites.sh
 
       - name: Remove this job's containers

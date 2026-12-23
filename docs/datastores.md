@@ -11,10 +11,10 @@ One variable chooses the engine, `CLAVIGER_DB_URL`; the URL scheme says which. U
 | SQLite | (unset) | The default, unchanged. | No (single writer, `entrypoint.sh` handover) | n/a (the source) | bundled `modernc.org/sqlite` |
 | [PostgreSQL](#postgresql) | `postgres://` or `postgresql://` | Supported. | Yes, opt-in | Yes | 16, 17 |
 | [CockroachDB](#cockroachdb) | `cockroach://` or `cockroachdb://`; a `postgres://` URL that reaches CockroachDB is detected | Supported, with the limits listed in its section. | **Refused** (no `LISTEN`/`NOTIFY`, no advisory locks) | Yes | v25.4 (single node) |
-| [MySQL](#mysql-experimental) | `mysql://` | **Experimental.** Passes the tagged suites, not the regular ones (see the section). | **Refused** | No | 8.4 |
+| [MySQL](#mysql-experimental) | `mysql://` | **Experimental.** Passes the tagged suites, the regular ones only in part (see the section). | **Refused** | No | 8.4 |
 | [SQL Server](#sql-server-experimental) | `sqlserver://` (or `mssql://`) | **Experimental.** Passes the tagged suites, not the regular ones (see the section). | **Refused** | No | 2019 (Azure SQL Edge, 15.0); 2022 untested here |
 | MariaDB | `mysql://` or `mariadb://` | **Refused at startup** (no functional indexes in 11.4, which the partial and case insensitive unique indexes need). | n/a | n/a | n/a |
-| [libSQL](#libsql-experimental) | `libsql://`, `http://` or `https://` (a sqld or Turso server) | **Experimental.** The tagged suite and samples of the regular suites pass; Claviger carries its own pure Go Hrana over HTTP driver (`tools/libsqlhttp`, see the section). | **Refused** (one primary, no coordination) | No (a dump path, see the section) | sqld 0.24.33 |
+| [libSQL](#libsql-experimental) | `libsql://`, `http://` or `https://` (a sqld or Turso server) | **Experimental** until its CI job has been green on `master`. The tagged suite and the regular suites pass locally; Claviger carries its own pure Go Hrana over HTTP driver (`tools/libsqlhttp`, see the section). | **Refused** (one primary, no coordination) | No (a dump path, see the section) | sqld 0.24.33 |
 
 Everything engine specific lives behind the `Dialect` interface in `tools/dialect`. SQLite's SQL text is pinned byte for byte by `tools/search/dialect_sqlite_golden_test.go`, and the SQLite suites run as before.
 
@@ -393,10 +393,11 @@ CLAVIGER_DB_URL='mysql://user:password@host:3306/dbname'     # mariadb:// is acc
 | Dates | `LONGTEXT` in the same `2006-01-02 15:04:05.000Z` format, UTC. |
 | Numbers, booleans, JSON | `DOUBLE`, `BOOLEAN` (`tinyint(1)`), the native `JSON` type. JSON text is normalized by MySQL (a space after `:` and `,`, keys ordered by length). |
 | Insertion order | A hidden `_rowid_ BIGINT AUTO_INCREMENT UNIQUE` column, like PostgreSQL's. |
-| Indexes | MySQL cannot index a TEXT column whole, has no partial indexes and no `COLLATE NOCASE`. A plain index on text uses a 191 character prefix key. A **unique** index on text is a unique expression index over `SHA2(column, 256)`. A partial unique index (`WHERE email != ''`) is an expression that is `NULL` when the condition is false (NULLs never collide), so it keeps its meaning. A partial non unique index is created without its `WHERE`. `COLLATE NOCASE` is `LOWER(column)`. The portable definition is kept in the index comment, and `TableIndexes` returns it, so collections export and import the same indexes on every engine. |
+| Indexes | MySQL cannot index a TEXT column whole, has no partial indexes and no `COLLATE NOCASE`. A plain index on text uses a 191 character prefix key. A **unique** index on text is a unique expression index over `SHA2(column, 256)`, led by a 191 character prefix key of the first column so that `WHERE email = ...` can use it. A partial unique index (`WHERE email != ''`) is an expression that is `NULL` when the condition is false (NULLs never collide), so it keeps its meaning. A partial non unique index is created without its `WHERE`. `COLLATE NOCASE` is `LOWER(column)`. The portable definition is kept in the index comment, and `TableIndexes` returns it, so collections export and import the same indexes on every engine. |
 | Unique errors | `Duplicate entry ... for key 'table.index'` (error 1062) is mapped to the `validation_not_unique` error of the field whose name the index name contains (the primary key is `id`). |
 | DDL | DDL commits implicitly in MySQL: a migration or a collection save that fails half way is **not** rolled back. Seen in the suites: deleting a collection that a view still selects from is refused, but only after its table was dropped (`TestCollectionDelete/view_with_reference`). |
 | Transactions | Deadlocks (1213) and lock wait timeouts (1205) are retried like CockroachDB's `40001`. |
+| Affected rows | The rows that an `UPDATE` matched (`clientFoundRows`), not those whose values changed (MySQL's default): the compare-and-swap updates rely on it, so the URL cannot turn it off. |
 
 ### Differences from SQLite
 
@@ -434,7 +435,7 @@ MariaDB 11.4 is refused at startup, so there is nothing to run against it.
 
 Status: **experimental** (issue #106). libSQL is a fork of SQLite that a server (`sqld`, or Turso Cloud) exposes over the network. Claviger speaks to it over HTTP (the Hrana protocol), so **the data database is no longer a file on the app's disk**: the shared file system, and the NFS locking problems that come with it, are out of the picture for `data.db`. The SQL is SQLite's SQL, so the SQLite dialect is reused with a handful of statements turned into no-ops (`tools/dialect/libsql.go`, dialect name `libsql`).
 
-**The driver.** Claviger carries its own client, `tools/libsqlhttp`: a small pure Go (`CGO_ENABLED=0`, standard library only) `database/sql` driver for Hrana over HTTP (`POST /v2/pipeline`). It replaced `github.com/tursodatabase/libsql-client-go`, which Turso marked **deprecated** (the maintained alternatives, `go-libsql` and `turso-go`, are CGO and not clients for a libSQL server), and which pulled an ANTLR runtime and a websocket library into the binary only to split SQL statements and to speak a protocol Claviger does not use. What it does: one connection is one Hrana stream (a baton), so interactive transactions work; several statements without arguments in one `Exec` (what the system migrations send) go to the server as one Hrana `sequence`, so no SQL parser is needed; positional (`?`) and named (`:a`, `@a`, `$a`) arguments; integers, floats, text, blobs, NULL, booleans and `time.Time`; `last_insert_rowid` and the affected row count; an idle stream that the server expired is reopened once, outside a transaction. What it does not do: websockets, embedded replicas, read only transactions, isolation levels, or several statements **with** arguments in one call (refused with an error; nothing in Claviger sends one, the suites below run with that refusal). The store stays **experimental**: the driver is ours to maintain, but it has only been run against sqld 0.24.x and Turso's HTTP API is not covered by the tests.
+**The driver.** Claviger carries its own client, `tools/libsqlhttp`: a small pure Go (`CGO_ENABLED=0`, standard library only) `database/sql` driver for Hrana over HTTP (`POST /v2/pipeline`). It replaced `github.com/tursodatabase/libsql-client-go`, which Turso marked **deprecated** (the maintained alternatives, `go-libsql` and `turso-go`, are CGO and not clients for a libSQL server), and which pulled an ANTLR runtime and a websocket library into the binary only to split SQL statements and to speak a protocol Claviger does not use. What it does: one connection is one Hrana stream (a baton), so interactive transactions work; several statements without arguments in one call (what the system migrations and the SQL console send) go to the server as one Hrana `batch` that stops at the first failure, and the result is the one of the last statement. The driver splits the script itself (`scan.go`, a port of `sqlite3_complete()`, which knows trigger bodies) because the server's own splitting, the Hrana `sequence` request, **reports success and silently drops the rest when a later statement does not parse**; positional (`?`) and named (`:a`, `@a`, `$a`) arguments; integers, floats, text, blobs, NULL, booleans and `time.Time`; `last_insert_rowid` and the affected row count; an idle stream that the server expired is reopened once, outside a transaction. What it does not do: websockets, embedded replicas, read only transactions, isolation levels, or several statements **with** arguments in one call (refused with an error; nothing in Claviger sends one, the suites below run with that refusal). The store stays **experimental**: the driver is ours to maintain, but it has only been run against sqld 0.24.x and Turso's HTTP API is not covered by the tests.
 
 ### Turning it on
 
@@ -449,7 +450,7 @@ CLAVIGER_DB_URL='libsql://sqld.internal:8080?tls=0'           # the same, writte
 - **The scheme chooses libSQL**: `libsql://` (HTTPS unless `?tls=0`, which needs an explicit port), `http://` and `https://`. Nothing else in `CLAVIGER_DB_URL` is HTTP, so there is no clash with the other engines.
 - **The auth token** is read from `CLAVIGER_DB_AUTH_TOKEN`. It is also accepted as `?authToken=...` in the URL (the URL value wins when both are set), but prefer the variable: URLs end up in process lists, manifests and logs, the variable does not. A JWT that a sqld started with `--auth-jwt-key-file` (or `SQLD_AUTH_JWT_KEY`) accepts, or a Turso database token. A server without authentication needs no token.
 - Other URL parameters: `tls=0` (above) and `proxy=http://host:port` (connect to that address, but send the URL's host as the HTTP `Host` header: a sqld behind an ingress, or one namespace of a multi tenant sqld, which picks the namespace from the first label of the host name). Anything else in the query string is refused.
-- **Redaction.** The token and the URL never appear in a Claviger error message (they are replaced by `<redacted>`), and `core.RedactDBURL` masks them for any log line you add. `claviger keys check` does not open a libSQL database (it says so and skips; the app checks the keys itself when it starts and fails closed).
+- **Redaction.** The token and the URL never appear in a Claviger error message (they are replaced by `<redacted>`), and `core.RedactDBURL` masks them for any log line you add. `claviger keys check` reads a libSQL database like any other (it only sends `SELECT`s).
 - `auxiliary.db` (request logs) stays a local SQLite file, as with PostgreSQL.
 - The driver is pure Go, so `CGO_ENABLED=0` builds keep working. The driver adds no dependency to the module.
 
@@ -464,7 +465,8 @@ CLAVIGER_DB_URL='libsql://sqld.internal:8080?tls=0'           # the same, writte
 | Custom SQL functions | The fork registers **none** on the modernc connection (`core/db_connect.go` only sets pragmas), so nothing is missing: the SQL functions that the app uses are SQLite's own (`json_each`, `json_extract`, `strftime`, `randomblob`, `hex`, `lower`, `PRAGMA_TABLE_INFO`), which sqld has (SQLite 3.47). `regexp()` is also present. **Not available**: `unistr()` (SQLite 3.50+, see the dump note below) and anything that needs a loadable extension. |
 | Introspection | `sqlite_master`, `sqlite_schema` and `PRAGMA_TABLE_INFO(...)` work on sqld and are what the SQLite dialect uses. |
 | Error messages | `UNIQUE constraint failed: table.column` comes through unchanged, so the unique field errors work as on SQLite. |
-| Query log and telemetry | The OpenTelemetry DB spans wrap the modernc, pgx and mysql drivers only: a libSQL data database is traced at the HTTP request level, without DB child spans. |
+| Query log and telemetry | DB child spans and the DB duration metric, as on SQLite (`db.system.name` is `libsql`). |
+| SQL endpoint (`/api/sql`) | Runs SQLite SQL. The error texts are sqld's (`SQL string could not be parsed: ...`), a DDL statement reports 0 affected rows, and a script with a syntax error anywhere is refused before any of it runs. |
 | Settings encryption, field encryption, every fork feature | Unchanged: they are built on the dialect seam, and the tagged suite runs them (below). |
 
 ### Backups
@@ -509,20 +511,20 @@ Checked end to end with `tests/data/data.db` (16 collections): the app started o
 The tagged suite and the regular suites run against a sqld started with namespaces: every test app gets its own namespace, forked from a template that holds the converted fixture (the same conversion as the PostgreSQL mode, a file copy per app).
 
 ```sh
-docker run -d --name claviger-libsql -p 127.0.0.1:18090:8080 -p 127.0.0.1:18091:8081 \
+docker run -d --name claviger-libsql --ulimit nofile=65536:65536 -p 127.0.0.1:52362:8080 -p 127.0.0.1:55363:8081 \
   ghcr.io/tursodatabase/libsql-server:latest \
   /bin/sqld --enable-namespaces --admin-listen-addr 0.0.0.0:8081
 # note: SQLD_ENABLE_NAMESPACES is NOT read from the environment, the flag is required;
 # without it every namespace silently resolves to the one default database.
 
 export CLAVIGER_TEST_DB=libsql
-export CLAVIGER_TEST_LIBSQL_URL=http://127.0.0.1:18090
-export CLAVIGER_TEST_LIBSQL_ADMIN_URL=http://127.0.0.1:18091
+export CLAVIGER_TEST_LIBSQL_URL=http://127.0.0.1:52362
+export CLAVIGER_TEST_LIBSQL_ADMIN_URL=http://127.0.0.1:55363
 
 go test -tags postgres,libsql -count=1 -v ./tests/pgtests/...           # the tagged suite plus the libSQL-only tests, about 30 seconds
-go test ./core -run '^TestRecord'      -timeout 20m                     # about 1 minute
-go test ./core -run '^TestCollection'  -timeout 20m
-go test ./apis -run '^TestRecordCrud'  -timeout 30m                     # about 20 seconds
+scripts/test_postgres_suites.sh                                         # the regular suites, about 45 minutes
+PG_SUITES_PACKAGES=./core PG_SUITES_RUN='^TestRecord' PG_SUITES_MIN_PASS=400 \
+  scripts/test_postgres_suites.sh                                       # a part of them
 ```
 
 The live connection tests (`core.TestLibSQLLive`, `core.TestLibSQLLiveAuth`) use a plain sqld (no namespaces) and one started with a JWT key:
@@ -540,18 +542,22 @@ CLAVIGER_TEST_LIBSQL_AUTH_URL=http://127.0.0.1:18082 CLAVIGER_TEST_LIBSQL_AUTH_T
 
 The URL parsing, the redaction and the "errors never contain the token" tests need no server. The driver's own tests (`go test ./tools/libsqlhttp`) run against a fake Hrana endpoint; with `-tags libsql` and `CLAVIGER_TEST_LIBSQL_URL` set to the plain sqld they also run a live round trip and a 24 second idle stream check (`-short` skips the latter).
 
-Skipped on libSQL (each prints `known_gap(libsql)`): the eight multi replica tests, and six tagged tests that assert PostgreSQL specific outcomes (`TestIntrospection`, `TestCollectionLifecycle` (PostgreSQL column types and `pg_indexes`), `TestSQLEndpoint` (PostgreSQL SQL and its statement guard), `TestStrftimeMatchesSQLite` (checks the PostgreSQL strftime translation), `TestViewCollections` (PostgreSQL's view column type inference), `TestMultiReplicaOffByDefault` (`information_schema`)). In the regular suites one scenario is skipped, `TestCollectionSaveViewWrapping/no_wrapping_-_select_field`: the test fixture declares `demo1.select_many` as `TEXT` while the schema rebuilt from the converted fixture declares it `JSON`, so the view wrapping differs (a fixture artifact, not a libSQL behavior).
+Skipped on libSQL (each prints `known_gap(libsql)`): the eight multi replica tests, and six tagged tests that assert PostgreSQL specific outcomes (`TestIntrospection`, `TestCollectionLifecycle` (PostgreSQL column types and `pg_indexes`), `TestSQLEndpoint` (PostgreSQL SQL and its statement guard), `TestStrftimeMatchesSQLite` (checks the PostgreSQL strftime translation), `TestViewCollections` (PostgreSQL's view column type inference), `TestMultiReplicaOffByDefault` (`information_schema`)). The regular suites skip only what `tests/libsql_skip.txt` lists, each with its reason: tests that open the `data.db` of an archive, assert an error text or a quirk of the local SQLite driver, or count `VACUUM` statements.
 
-| Run | Result |
+Last local run (sqld 0.24.33, macOS arm64, 2026-12-23), in parts with that skip list, 0 failures and no other skip:
+
+| Run | Passed |
 | --- | --- |
-| `./tests/pgtests` (tag `postgres`) | 401 pass, 0 fail, 28 skips (14 whole tests, 14 filter cases where libSQL agrees with SQLite and the table lists a PostgreSQL gap). |
-| `./core -run '^TestRecord'` | 421 pass, 0 fail. |
-| `./core -run '^TestCollection'` | 248 pass, 0 fail, 1 skip. |
-| `./apis -run '^TestRecordCrud'` | 253 pass, 0 fail. |
+| `./tests/pgtests` (tags `postgres,libsql`) | 402, with 29 documented skips |
+| `./core` | 3,049 |
+| `./apis` | 2,902 |
+| `./forms`, `./cmd`, `./mails` | 76, 75, 44 |
+| `./oidc`, `./sso` | 157, 59 |
+| `./plugins/jsvm`, `./plugins/migratecmd` | 93, 12 |
 
 (Counts include subtests.)
 
-The regular suites were run on these samples, **not in full**; the full `./core` and `./apis` suites on libSQL (thousands of namespace forks) were not run.
+**One stall is unexplained.** In one run of `./core` the sqld process stopped answering every request, on all namespaces, right after a series of namespace deletions; it used no CPU and only a restart brought it back. The same tests passed when they were run again. An app does not create or delete namespaces, but the cause is not known, so watch the server with a health check that runs a query: the driver has no request timeout of its own, and a statement without a deadline waits for as long as the server does not answer.
 
 ## SQL Server (experimental)
 
@@ -644,8 +650,8 @@ Bugs that these runs found, fixed since: dbx's mssql builder leaves the offset o
 | `cockroach` | `cockroachdb/cockroach:v25.4.21`, single node | `docker run` step (a service container cannot pass arguments to the image), then the settings from the CockroachDB section above ("Running the tests") | `CLAVIGER_TEST_PG_URL=postgresql://root@127.0.0.1:26257/defaultdb?sslmode=disable`, tag `postgres`; plus `scripts/test_migrate_db_smoke.sh` |
 | `mysql` | `mysql:8.4.6` | service container | `CLAVIGER_TEST_PG_URL=mysql://root:test@127.0.0.1:3306/claviger`, tag `postgres` |
 | `mssql` | `mcr.microsoft.com/mssql/server:2022-CU20-ubuntu-22.04` (amd64, 2 GiB or more) | service container | `CLAVIGER_TEST_PG_URL=sqlserver://sa:...@127.0.0.1:1433?database=master&encrypt=disable`, tag `postgres` |
-| `libsql` | `ghcr.io/tursodatabase/libsql-server:v0.24.33` (sqld with namespaces) | `docker run` step (arguments after the image name) | `CLAVIGER_TEST_DB=libsql`, `CLAVIGER_TEST_LIBSQL_URL` and `..._ADMIN_URL`, tags `postgres,libsql`; plus the samples `./core -run '^TestRecord|^TestCollection'` and `./apis -run '^TestRecordCrud'` |
+| `libsql` | `ghcr.io/tursodatabase/libsql-server:v0.24.33` (sqld with namespaces) | `docker run` step (arguments after the image name) | `CLAVIGER_TEST_DB=libsql`, `CLAVIGER_TEST_LIBSQL_URL` and `..._ADMIN_URL`, tags `postgres,libsql`; plus the regular suites in full (`scripts/test_postgres_suites.sh`) |
 
 The harness needs no engine specific code: `tests/pgtests` detects the engine from the URL and the server (`engine_test.go`), and the tests that differ per engine are the `known_gap(<engine>)` skips and `engineGaps`. Every job ends with `scripts/ci/check_engine_log`, which fails on a failed test, a panic, a skip that is not a documented known gap, and a run that passes fewer tests than the job's minimum (a green that ran nothing is a failure). To run the same check locally: `go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine.log; scripts/ci/check_engine_log engine.log 340`.
 
-There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites (one database per test app, hours per engine) are not part of these jobs. The images are pinned by hand; Nothing scans workflow service images for updates (Dependabot is gone with the GitHub CI).
+There is no MariaDB job: MariaDB is refused at startup. The auth token tests of libSQL (a second sqld with a JWT key) and the full regular suites of the engines other than libSQL are not part of these jobs. The images are pinned by hand; Nothing scans workflow service images for updates (Dependabot is gone with the GitHub CI).
