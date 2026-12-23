@@ -4,9 +4,10 @@ import (
 	"encoding/base64"
 	"net/http"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/security"
+	"github.com/spf13/cast"
 )
 
 // recordConfirmPasskeyResetBegin validates the emailed reset token and starts a
@@ -135,23 +136,10 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	// changes and the request fails (the user can retry with the same link).
 	var wcRecord *core.WebAuthnCredential
 	auditCtx := auditContextAs(e, record)
+	takeover := takeOverByPasskeyReset(e, record, form.Token)
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		// Remove any previously registered credentials for the user, since
-		// the user has just proven recovery via the email-link token.
-		existingRecords, err := txApp.FindAllRecords(
-			core.CollectionNameWebAuthnCredentials,
-			dbx.HashExp{
-				"collectionRef": record.Collection().Id,
-				"recordRef":     record.Id,
-			},
-		)
-		if err != nil {
+		if err := dropCredentialsForPasskeyReset(txApp.WithContext(auditCtx), record, takeover); err != nil {
 			return err
-		}
-		for _, old := range existingRecords {
-			if err := txApp.WithContext(auditCtx).Delete(old); err != nil {
-				return err
-			}
 		}
 
 		// Store the new credential
@@ -177,6 +165,45 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		"name":         wcRecord.Name(),
 		"credentialId": base64.RawURLEncoding.EncodeToString(cred.ID),
 	})
+}
+
+// takeOverByPasskeyReset makes the reset of an unverified account the takeover
+// that the emailed password reset is: the link proves the address, so what the
+// pre-registerer set goes. It changes record in memory only (once, not per
+// transaction attempt) and reports whether this is a takeover.
+func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token string) bool {
+	claims, _ := security.ParseUnverifiedJWT(token) // verified by FindAuthRecordByToken
+	if record.Verified() || record.Email() == "" || cast.ToString(claims[core.TokenClaimEmail]) != record.Email() {
+		return false
+	}
+
+	record.SetVerified(true)
+	record.SetRandomPassword()
+
+	if !authIsRecord(e.Auth, record) {
+		core.ClearSquatterPhone(e.App, record)
+	}
+
+	return true
+}
+
+// dropCredentialsForPasskeyReset removes the passkeys of record, since the user
+// has just proven recovery via the email-link token, and on a takeover all else
+// a pre-registerer could have attached. It runs before the new passkey is saved.
+func dropCredentialsForPasskeyReset(txApp core.App, record *core.Record, takeover bool) error {
+	if !takeover {
+		return core.DeleteWebAuthnCredentialsByRecord(txApp, record)
+	}
+
+	if err := txApp.DeleteAllExternalAuthsByRecord(record); err != nil {
+		return err
+	}
+
+	if err := core.RemoveSquatterCredentials(txApp, record); err != nil {
+		return err
+	}
+
+	return core.RemoveSquatterMemberships(txApp, record)
 }
 
 // -------------------------------------------------------------------
