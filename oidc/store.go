@@ -38,6 +38,7 @@ const (
 	ctxKeyAlg ctxKey = iota
 	ctxKeySSO
 	ctxKeyLogoutConfirmed
+	ctxKeyLogoutRequest
 )
 
 func withAlg(ctx context.Context, alg string) context.Context {
@@ -834,41 +835,6 @@ func (s *Store) audit(ctx context.Context, action, collectionRef, subject string
 // TerminateSession implements op.Storage. It is only reached when
 // TerminateSessionFromRequest is not (it always is); kept for the interface.
 func (s *Store) TerminateSession(context.Context, string, string) error { return nil }
-
-// TerminateSessionFromRequest implements op.CanTerminateSessionFromRequest
-// (RP-initiated logout). The id_token_hint was already verified by the library;
-// its sid names the Claviger session to revoke. The single sign-on session of
-// the browser (its cookie travels with the request) ends too, together with the
-// Claviger session it is bound to.
-func (s *Store) TerminateSessionFromRequest(ctx context.Context, req *op.EndSessionRequest) (string, error) {
-	hinted := req.IDTokenHintClaims != nil && req.UserID != ""
-
-	hintSid := ""
-	if hinted {
-		hintSid = req.IDTokenHintClaims.SessionID
-	}
-
-	if err := s.endBrowserSessions(ctx, req, hinted, hintSid); err != nil {
-		return "", err
-	}
-
-	if !hinted {
-		// nothing identifies the session: only the redirect is honoured
-		return req.RedirectURI, nil
-	}
-
-	if hintSid != "" {
-		// the id_token_hint names one account: that one signs out, the browser's
-		// other accounts stay
-		if err := s.endSession(ctx, hintSid, req.UserID, "signed out by "+req.ClientID, req.ClientID); err != nil {
-			return "", err
-		}
-	} else {
-		s.audit(ctx, "oidc_logout", "", req.UserID, map[string]any{"clientId": req.ClientID, "sid": ""})
-	}
-
-	return req.RedirectURI, nil
-}
 
 // RevokeToken implements op.Storage (RFC 7009).
 func (s *Store) RevokeToken(ctx context.Context, tokenOrID, userID, clientID string) *oidc.Error {

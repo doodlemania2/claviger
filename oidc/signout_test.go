@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -98,25 +99,45 @@ func TestCodeOfAnEndedSessionIsRefused(t *testing.T) {
 	})
 }
 
-func TestLogoutVoidsARequestThatWaitsForConsent(t *testing.T) {
-	e := newEnv(t)
-	first, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
-	third, _ := e.createClient(map[string]any{"public": true, "name": "Third"})
+func TestAnEndedSessionCannotConsent(t *testing.T) {
+	for name, end := range map[string]func(e *env, tok map[string]any) error{
+		"after a logout": func(e *env, tok map[string]any) error {
+			postHint(e.browser(), tok["id_token"].(string))
 
-	b := e.browser()
-	tok := e.mustExchange(first, "", b.login(first, authOpts{}))
+			return nil
+		},
+		// nothing marks the request then
+		"after a revocation elsewhere": func(e *env, _ map[string]any) error {
+			_, err := core.RevokeSessions(e.app, e.user().Collection().Id, e.user().Id, "revoked by user", "")
 
-	reqID, _ := b.startAuthorize(third, authOpts{})
-	if loc := b.do("GET", "/oidc/login?authRequestID="+reqID, nil, nil).Header().Get("Location"); !strings.HasPrefix(loc, "/oidc/consent") {
-		t.Fatalf("expected the consent page, got %q", loc)
-	}
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			first, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+			third, _ := e.createClient(map[string]any{"public": true, "name": "Third"})
 
-	if rec := postHint(e.browser(), tok["id_token"].(string)); rec.Code != http.StatusFound {
-		t.Fatalf("end_session: %d", rec.Code)
-	}
+			b := e.browser()
+			tok := e.mustExchange(first, "", b.login(first, authOpts{}))
 
-	if status, out := b.json("POST", "/oidc/consent", map[string]any{"authRequestID": reqID, "allow": true}, nil); status == 200 {
-		t.Fatalf("a request of an ended session was approved: %v", out)
+			reqID, _ := b.startAuthorize(third, authOpts{})
+			if loc := b.do("GET", "/oidc/login?authRequestID="+reqID, nil, nil).Header().Get("Location"); !strings.HasPrefix(loc, "/oidc/consent") {
+				t.Fatalf("expected the consent page, got %q", loc)
+			}
+
+			if err := end(e, tok); err != nil || e.alive(e.sidOf(tok)) {
+				t.Fatalf("the session goes on: %v", err)
+			}
+
+			if status, out := b.json("POST", "/oidc/consent", map[string]any{"authRequestID": reqID, "allow": true}, nil); status == 200 {
+				t.Fatalf("a request of an ended session was approved: %v", out)
+			}
+
+			if n, err := e.app.CountRecords(core.CollectionNameOAuthConsents); err != nil || n != 0 {
+				t.Fatalf("%d consents were stored (%v)", n, err)
+			}
+		})
 	}
 }
 
@@ -186,6 +207,171 @@ func TestEndSessionWithAnOlderHint(t *testing.T) {
 			t.Fatal("only the hinted account may leave the browser")
 		}
 	})
+}
+
+// asOld makes an ID token one that was issued some time ago (and expired).
+func (e *env) asOld(tok map[string]any, d time.Duration) string {
+	return e.resign(tok["id_token"].(string), func(c map[string]any) {
+		c["iat"], c["exp"] = time.Now().Add(-d).Unix(), time.Now().Add(time.Minute-d).Unix()
+	})
+}
+
+// A link on any page can carry an old ID token (from the browser's history,
+// say) here together with the cookie. It ends its own session; for the newer
+// one the person is asked.
+func TestEndSessionWithAnOldHintAsks(t *testing.T) {
+	const bye = "https://app.example.net/bye"
+
+	e := newEnv(t)
+	a, _ := e.createClient(map[string]any{"public": true, "firstParty": true, "postLogoutUris": []string{bye}})
+
+	twice := func() (*browser, map[string]any, map[string]any) {
+		b := e.browser()
+		older := e.mustExchange(a, "", b.login(a, authOpts{}))
+
+		return b, older, b.signInAgain(a)
+	}
+	get := func(b *browser, hint string) string {
+		q := url.Values{"id_token_hint": {hint}, "post_logout_redirect_uri": {bye}, "state": {"st-1"}}
+
+		rec := b.do("GET", "/oidc/end_session?"+q.Encode(), nil, nil)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("end_session: %d %s", rec.Code, rec.Body.String())
+		}
+
+		return rec.Header().Get("Location")
+	}
+
+	t.Run("an old hint", func(t *testing.T) {
+		b, older, newer := twice()
+		loc := get(b, e.asOld(older, 61*time.Minute))
+
+		if e.alive(e.sidOf(older)) || !e.alive(e.sidOf(newer)) {
+			t.Fatalf("older alive: %v, newer alive: %v", e.alive(e.sidOf(older)), e.alive(e.sidOf(newer)))
+		}
+
+		page := b.do("GET", loc, nil, nil)
+
+		m := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.Body.String())
+		if !strings.HasPrefix(loc, "/oidc/end_session?") || m == nil {
+			t.Fatalf("expected the confirmation page: %s %d", loc, page.Code)
+		}
+
+		form := url.Values{"csrf": {m[1]}, "post_logout_redirect_uri": {bye}, "state": {"st-1"}, "client_id": {a}}
+		for k := range form {
+			if !strings.Contains(page.Body.String(), `name="`+k+`" value="`+form.Get(k)+`"`) {
+				t.Errorf("%s was lost on the way", k)
+			}
+		}
+
+		rec := b.do("POST", "/oidc/end_session", formType, strings.NewReader(form.Encode()))
+		if rec.Header().Get("Location") != bye+"?state=st-1" || e.alive(e.sidOf(newer)) {
+			t.Fatalf("confirmed: %d %q, newer alive %v", rec.Code, rec.Header().Get("Location"), e.alive(e.sidOf(newer)))
+		}
+	})
+
+	t.Run("a hint of this hour", func(t *testing.T) {
+		b, older, newer := twice()
+		if loc := get(b, e.asOld(older, 59*time.Minute)); loc != bye+"?state=st-1" || e.alive(e.sidOf(newer)) {
+			t.Fatalf("%s, newer alive %v", loc, e.alive(e.sidOf(newer)))
+		}
+	})
+
+	t.Run("an old hint of the browser's current sign-in", func(t *testing.T) {
+		b, _, newer := twice()
+		if loc := get(b, e.asOld(newer, 10*time.Hour)); loc != bye+"?state=st-1" || e.alive(e.sidOf(newer)) {
+			t.Fatalf("%s, alive %v", loc, e.alive(e.sidOf(newer)))
+		}
+	})
+
+	t.Run("an old hint in a POST from this site", func(t *testing.T) {
+		b, older, newer := twice()
+		if rec := postHint(b, e.asOld(older, 10*time.Hour)); rec.Header().Get("Location") != "/oidc/logged-out" || e.alive(e.sidOf(newer)) {
+			t.Fatalf("%d %s, newer alive %v", rec.Code, rec.Header().Get("Location"), e.alive(e.sidOf(newer)))
+		}
+	})
+}
+
+// Record ids are unique per collection only.
+func TestEndSessionHintIsOfOneCollection(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+
+	b := e.browser()
+	older := e.mustExchange(a, "", b.login(a, authOpts{}))
+	newer := b.signInAgain(a)
+
+	if _, err := e.app.DB().NewQuery("UPDATE {{" + core.CollectionNameOAuthSso + "}} SET [[collectionRef]] = 'another_type000' WHERE [[sid]] = {:sid}").
+		Bind(dbx.Params{"sid": e.sidOf(newer)}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	if rec := postHint(b, older["id_token"].(string)); rec.Code != http.StatusFound {
+		t.Fatalf("end_session: %d", rec.Code)
+	}
+
+	if e.alive(e.sidOf(older)) || !e.alive(e.sidOf(newer)) {
+		t.Fatal("the same id in another collection is another account")
+	}
+}
+
+// What a device got through the browser's session, a logout there takes back.
+func TestLogoutAndDevices(t *testing.T) {
+	e := newEnv(t)
+	client, _ := deviceClient(e, map[string]any{"public": true})
+	web, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+
+	b := e.browser()
+	tok := e.mustExchange(web, "", b.login(web, authOpts{}))
+	account := ssoIDOf(t, e, e.user().Id)
+
+	start := func() (deviceAuth, string) {
+		d := e.mustDeviceStart(client, "", "openid offline_access")
+		ref, _ := b.enterCode(d.userCode)
+		b.mustJSON("/oidc/account/select", map[string]any{"flow": "device", "ref": ref, "account": account}, "")
+
+		return d, ref
+	}
+	approve := func(ref string) {
+		if status, out := b.decide(ref, true); status != 200 {
+			t.Fatalf("approve: %d %v", status, out)
+		}
+	}
+
+	collected, ref := start()
+	approve(ref)
+	e.rewindPolls()
+
+	status, tv := e.devicePoll(client, "", collected)
+	if status != 200 {
+		t.Fatalf("poll: %d %v", status, tv)
+	}
+
+	approved, ref := start()
+	approve(ref)
+
+	waiting, waitingRef := start()
+
+	if rec := postHint(e.browser(), tok["id_token"].(string)); rec.Code != http.StatusFound {
+		t.Fatalf("end_session: %d", rec.Code)
+	}
+
+	if status, _ := b.decide(waitingRef, true); status == 200 {
+		t.Error("a device was approved after the sign-in ended")
+	}
+
+	e.rewindPolls()
+
+	for what, d := range map[string]deviceAuth{"approved": approved, "waiting for approval": waiting} {
+		if status, out := e.devicePoll(client, "", d); status == 200 || out["error"] != "access_denied" {
+			t.Errorf("%s: %d %v", what, status, out)
+		}
+	}
+
+	// docs/oidc.md: its tokens carry the sid of the sign-in that approved it
+	if status, _ := e.refresh(client, "", tv["refresh_token"].(string)); status == 200 {
+		t.Error("the device's tokens outlived their session")
+	}
 }
 
 // ---- what the confirmation page says (item 4) ------------------------------
