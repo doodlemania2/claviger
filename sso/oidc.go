@@ -417,6 +417,7 @@ func identityFromClaims(c *Connection, claims map[string]any) (*Identity, error)
 	id.EmailVerified = truthy(claims["email_verified"]) || truthy(claims["xms_edov"])
 
 	id.Groups = stringList(claimPath(claims, c.GroupsClaim))
+	id.GroupsState = oidcGroupsState(c, claims, id.Groups)
 
 	return id, nil
 }

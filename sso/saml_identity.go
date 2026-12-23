@@ -24,7 +24,10 @@ func samlIdentity(s samlSettings, a *saml.Assertion) (*Identity, error) {
 	id := &Identity{
 		Subject: nameID,
 		Groups:  attrs[s.GroupsAttribute],
-		Claims:  map[string]any{"nameId": nameID, "issuer": a.Issuer.Value},
+
+		GroupsState: samlGroupsState(s, attrs),
+
+		Claims: map[string]any{"nameId": nameID, "issuer": a.Issuer.Value},
 	}
 
 	for k, v := range attrs {

@@ -61,7 +61,8 @@ func MapRole(c *Connection, groups []string) string {
 //  5. The person becomes a member of the org: role from the mapped groups, else
 //     the connection's default role, else "member". A member whose source is
 //     "sso" follows the mapping on every sign-in; a member added another way
-//     keeps their role. Nobody is made owner, a suspended member stays
+//     keeps their role, and so does everybody when the provider withheld the
+//     groups that the mapping needs (groups.go). Nobody is made owner, a suspended member stays
 //     suspended.
 func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection, id *Identity) (*Outcome, error) {
 	if id == nil || id.Subject == "" {
@@ -206,21 +207,7 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 	ctx := core.WithAuditContext(base, core.NewSelfAuditActor(user), ip)
 	actor := &core.OrgActor{Record: user, System: true}
 
-	mapped := MapRole(c, id.Groups)
-
-	want := mapped
-	if want == "" {
-		want = c.DefaultRole
-	}
-
-	if want == "" {
-		want = core.OrgRoleMember
-	}
-
-	// never owner, whatever a stored mapping says
-	if want == core.OrgRoleOwner {
-		want = core.OrgRoleAdmin
-	}
+	want, known := wantedRole(c, id)
 
 	member, err := core.FindOrgMember(tx, org.Id, user.Id)
 	if err != nil {
@@ -231,7 +218,15 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error())
 		}
 
+		if !known {
+			return m, noteGroupsWithheld(tx, ctx, c, user, id, want)
+		}
+
 		return m, nil
+	}
+
+	if !known {
+		return member, noteGroupsWithheld(tx, ctx, c, user, id, member.GetString("role"))
 	}
 
 	if member.GetString("source") == core.OrgSourceSSO &&

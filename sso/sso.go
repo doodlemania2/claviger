@@ -55,6 +55,8 @@ type Identity struct {
 	Name          string
 	// Groups are the values of the configured groups claim (or SAML attribute).
 	Groups []string
+	// GroupsState says what an empty Groups means (groups.go); "" is GroupsListed.
+	GroupsState string
 	// Claims is the raw set of verified claims or attributes, for debugging and
 	// for mappings on other claims.
 	Claims map[string]any

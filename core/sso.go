@@ -46,6 +46,8 @@ const (
 	AuditActionSSORoleSync     = "sso_role_sync"
 	AuditActionSSOBlocked      = "sso_password_blocked"
 	AuditActionSSOSAMLKeys     = "sso_saml_keys"
+	// a sign-in whose groups the provider withheld (package sso, groups.go)
+	AuditActionSSOGroupsWithheld = "sso_groups_withheld"
 
 	ssoSecretPrefix = "sso:enc:v1:"
 )

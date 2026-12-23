@@ -135,7 +135,7 @@ func ssoAppOrigin(e *core.RequestEvent) string {
 
 // ---- connections -------------------------------------------------------------
 
-func ssoConnectionJSON(rec *core.Record) map[string]any {
+func ssoConnectionJSON(app core.App, rec *core.Record) map[string]any {
 	var mapping map[string]string
 
 	_ = rec.UnmarshalJSONField("roleMapping", &mapping)
@@ -168,6 +168,7 @@ func ssoConnectionJSON(rec *core.Record) map[string]any {
 		"roleMapping": mapping,
 		"defaultRole": rec.GetString("defaultRole"),
 		"config":      config,
+		"notices":     sso.ConnectionNotices(app, rec),
 		"created":     rec.GetDateTime("created"),
 		"updated":     rec.GetDateTime("updated"),
 	}
@@ -273,7 +274,7 @@ func ssoConnectionsList(e *core.RequestEvent) error {
 
 	items := make([]map[string]any, 0, len(recs))
 	for _, r := range recs {
-		items = append(items, ssoConnectionJSON(r))
+		items = append(items, ssoConnectionJSON(e.App, r))
 	}
 
 	return e.JSON(http.StatusOK, map[string]any{"items": items})
@@ -290,7 +291,7 @@ func ssoConnectionsView(e *core.RequestEvent) error {
 		return err
 	}
 
-	return e.JSON(http.StatusOK, ssoConnectionJSON(rec))
+	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
 // ssoSave validates the connection as it would be loaded and saves it.
@@ -344,7 +345,7 @@ func ssoConnectionsCreate(e *core.RequestEvent) error {
 		return err
 	}
 
-	return e.JSON(http.StatusOK, ssoConnectionJSON(rec))
+	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
 func ssoConnectionsUpdate(e *core.RequestEvent) error {
@@ -375,7 +376,7 @@ func ssoConnectionsUpdate(e *core.RequestEvent) error {
 		return err
 	}
 
-	return e.JSON(http.StatusOK, ssoConnectionJSON(rec))
+	return e.JSON(http.StatusOK, ssoConnectionJSON(e.App, rec))
 }
 
 func ssoConnectionsDelete(e *core.RequestEvent) error {
