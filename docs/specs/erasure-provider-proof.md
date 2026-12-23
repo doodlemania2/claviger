@@ -59,8 +59,8 @@ A provider proof is accepted only when all of these hold:
 |---|---|
 | `strong` | The person's own sign-in, made moments ago: a passkey, or a provider whose id_token has the nonce and an `auth_time` that is not older than the attempt |
 | `known` | The person's own sign-in, but nothing shows that they signed in just now: an id_token without a fresh `auth_time`, Google, plain OAuth2 providers, the password, an emailed code. Also every provider sign-in of an account with an authenticator app or in a collection with MFA |
-| `new_passkey` | A passkey added in the last 30 days |
-| `recent` | A provider connected to the account in the last 30 days, unless its link has a mark (below) |
+| `new_passkey` | A passkey added in the last 30 days, of an account with nothing older to sign in with |
+| `recent` | A provider connected to the account in the last 30 days, unless its link has a mark (below). Also a new passkey of an account that has something older |
 
 *No provider is believed without an `auth_time`.* That includes Apple. Apple documents no `prompt` or `max_age`, and does not document `auth_time` either, so most Apple sign-ins are `known`. Microsoft sends `auth_time` only when the optional claim is on. An old `auth_time` after `prompt=login` is refused (`stale_login`); with Apple, which cannot be asked, it only does not count.
 
@@ -75,7 +75,7 @@ The age of the account itself is not used: most collections have no `created` fi
 
 *Accepted risk.* A thief who had already connected their own provider as the first link of an account before the upgrade has the mark `existing`. With `waitDays` that starts a waiting period the owner is told about and can cancel, no more.
 
-*Why a new passkey is its own level.* The first passkey takes only a sign-in of the last few minutes. Someone who just connected their own Apple Account has that, so a new passkey must not count for more than that link. But it may be all a new person has. With `waitDays` it starts a wait of 30 days: that is how long it takes to count as an old one, so a thief gains nothing by it. For those 30 days it does not shut out the sign-ins the account had before.
+*A new passkey.* The first passkey takes only a sign-in of the last few minutes. Someone with a stolen session has that. So while the account has **anything older** to sign in with, a new passkey is `recent`: it needs the emailed link, and the page points to the older way. Older means: a provider link that is marked or 30 days old (also an organization's single sign-on), a passkey of 30 days, password sign-in, or emailed codes to a verified address. Claviger cannot tell a password the person knows from a random one, so password sign-in counts whenever the collection has it on. Only when there is nothing older is it `new_passkey`, and `waitDays` then starts a wait of 30 days: as long as it takes to count as an old one. *Residual:* a thief with a session can first disconnect the only provider and then add a passkey. The owner gets the notice and the reminder, and has 30 days to sign in and keep the account.
 
 *A lost passkey.* An account that has had a passkey for 30 days is proved by it. With `waitDays` the linked provider, the password and the emailed code are offered next to it, and can start the waiting period, but never delete at once. Without `waitDays` only the passkey counts.
 
@@ -96,7 +96,9 @@ The age of the account itself is not used: most collections have no `created` fi
 
 **Changing one's mind.** During the wait the account is locked. A passkey sign-in cancels, as before. A sign-in with a provider or the password does not cancel by itself: the hosted sign-in page says that the account is due for deletion and when, and asks. The refusal carries a token of 10 minutes, signed with the account's own key, that can only cancel that one deletion (`apis/erasure_pending.go`). The link in the email works too.
 
-**Cool-down.** Someone who can sign in as the person could lock the account again and again. After a deletion that had locked the account was cancelled, the **same kind of proof** (the same provider, or the password, ...) needs the emailed link for 24 hours. It is a longer way, not a refusal: the link, another kind of proof and an immediate deletion with a strong proof work as before. Only an account without an address is told to come back (`kept_recently`), and never for more than a day.
+**Cool-down.** Someone who can sign in as the person could lock the account again and again. After a deletion that had locked the account was cancelled, the **same kind of proof** (the same provider, or the password, ...) needs the emailed link for 24 hours. It is a longer way, not a refusal: the link, another kind of proof and an immediate deletion with a strong proof work as before. Only an account without an address is told to come back (`kept_recently`), and never for more than a day. A cancellation by a sign-in that was itself added in the last 30 days (an unmarked link, a new passkey) starts no cool-down: it may be a thief's, who would otherwise make the owner's next try harder every day.
+
+**Notices.** When there is an address, an email says at once that the account is locked, until when, and how to keep it. A wait of 3 days or more is followed by one reminder in the last 48 hours.
 
 **Refusals.** `last_guardian`, `last_owner` and an open erasure are checked at the start (a 409 for the app), at the confirmation (a message on the page that says what to do next) and again by the job. An unconfirmed emailed request of the same person is replaced by the hosted one. A legal hold does not refuse: as today the job keeps the held rows, and the page and the status never mention a hold. If the account itself is held, the status is `failed` with the code `account_kept`, because the sign-in still exists.
 
@@ -113,10 +115,21 @@ With `waitDays` 7 and `skipEmail` off:
 | Signs in with an emailed code | A new code, then 7 days |
 | Has had a passkey for 30 days | The passkey, then 7 days. If it is lost: any older way above |
 | New person with only a passkey | The passkey, then 30 days |
+| New passkey, but something older too | The older way, as above. The passkey alone needs the emailed link |
 | Kept the account less than a day ago, same kind of proof | The emailed link this time; tomorrow as before |
 | Only guardian of a child, only owner of an organization | Refused, with what to do first |
-| Signs in only by text message | Nothing on the page fits: the operator has to delete the account |
-| Account made through an organization's single sign-on less than 30 days ago | The emailed link, then at least the instance's grace period |
+| Signs in only by text message, or only through an organization's single sign-on | Nothing on the page fits: an administrator deletes the account |
+
+**Who cannot finish alone** (with `waitDays`):
+
+- Someone whose **only** sign-in is a provider connected in the last 30 days, and whose mail bounces. That includes a person who holds only a newer second link, and an owner who disconnected the original link and connected the same account again: the new link has no mark. It works once the link is 30 days old.
+- Someone who kept the account less than a day ago, uses the same kind of proof and gets no mail. It works the next day.
+- Someone who lost their passkey and has no other way to sign in, or no mail.
+- Someone with a new passkey and something older that no longer works (a forgotten password, a random one after a text-message sign-up), and no mail. It works once the passkey is 30 days old.
+- **Organization single sign-on only.** The page does not offer it: the sign-in belongs to the organization's identity provider and has its own flow, without a purpose that could bind it to a deletion. Text message only is the same.
+- The only guardian of a child, the only owner of an organization, until someone else takes over.
+
+For those who cannot wait, an administrator deletes the account (`POST /api/gdpr/subjects/{id}/erase`).
 
 Without `waitDays` everyone needs the emailed link, and an account with an old passkey needs that passkey.
 
@@ -169,6 +182,42 @@ Only Apple is implemented, behind a small interface. Microsoft and Google have n
 
 - The request, the lock and the audit entries are one transaction. If any of them fails, the page says so and nothing is left to run later.
 - If the job gives up after the account was erased, the status is `deleted`, because for the person it is. The request stays `failed`, `result.errors` names the steps that are left, and an error is logged for the operator. A pending revocation is still tried again.
+
+## Rolling back
+
+The version before this feature is `758b1161`. The database stays as it is: the migrations are not undone, and the old version ignores the new columns. What changes while it runs:
+
+- Sign-ups with a provider get **no mark**.
+- The settings do not know `erasure.collections`. The first save of any setting **drops `waitDays`** and the rest.
+- The sign-in page does not offer "Keep my account". A locked person who has only a provider or a password **cannot keep the account by signing in**. A passkey sign-in and the link in the notice still work.
+- The job still deletes accounts whose waiting period ends, but revokes nothing at Apple. No reminder is sent.
+- The page `/account/delete` and the status calls are gone. An app must treat that as "unknown" and delete nothing.
+
+**Before rolling back**, as a superuser:
+
+1. List the accounts in the waiting period, and keep the list: `GET /api/gdpr/erasures?state=grace`.
+2. Decide for each one whose end falls into the rollback: leave it, or cancel it (`POST /api/gdpr/erasures/{id}/cancel`) and tell the person to start again later. Cancelling is the safe choice when nobody can answer mail.
+3. Write down `erasure` from `GET /api/settings`, and the time.
+
+**While rolled back**, cancel for anyone on the list who asks to keep the account.
+
+**After rolling forward again:**
+
+1. Set `erasure.collections` again.
+2. The migration does not run a second time, so provider sign-ups made in between are unmarked: for 30 days they need the emailed link. Leave it at that, or mark the oldest link of the accounts whose links were all made in that time (SQLite and PostgreSQL; the two times are in UTC, for example `2026-01-02 03:04:05.000Z`). Back up first, and stop the server for SQLite:
+
+   ```sql
+   UPDATE "_externalAuths" SET "origin" = 'existing'
+   WHERE "origin" = '' AND "created" >= '<rolled back at>' AND "created" < '<rolled forward at>'
+     AND NOT EXISTS (
+       SELECT 1 FROM "_externalAuths" o
+       WHERE o."collectionRef" = "_externalAuths"."collectionRef" AND o."recordRef" = "_externalAuths"."recordRef"
+         AND (o."created" < "_externalAuths"."created"
+              OR (o."created" = "_externalAuths"."created" AND o."id" < "_externalAuths"."id")));
+   ```
+
+   `existing` starts the waiting period and never deletes at once. The accepted risk is the one of the upgrade: a first link that a thief connected in that time counts too.
+3. People who only use Apple and were deleted in between still have the app in their Apple Account. They can remove it there.
 
 ## Limits
 

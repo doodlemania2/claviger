@@ -54,9 +54,11 @@ These settings are only for deletions made on the page. Every other request (by 
 
 A proof is **strong** when it is a passkey, or a sign-in whose id_token has a fresh `auth_time`. OIDC providers send one; for Microsoft turn on the optional claim `auth_time` in the app registration; Apple does not promise one, so expect most people who only use Apple to need the emailed link or `waitDays`. The password, Google, plain OAuth2 providers, and any provider sign-in of an account with an authenticator app or MFA are not strong.
 
-A provider that was **connected in the last 30 days** always needs the emailed link and then at least the instance's grace period, whatever the settings say: someone who got into the account could have connected their own. This does not apply to the provider the account was created with, nor to the oldest link an account had when this version was installed (that one can start `waitDays`, but deletes at once only when it is 30 days old). A **new passkey** starts a wait of 30 days with `waitDays`, and needs the emailed link without it.
+A provider that was **connected in the last 30 days** always needs the emailed link and then at least the instance's grace period, whatever the settings say: someone who got into the account could have connected their own. This does not apply to the provider the account was created with, nor to the oldest link an account had when this version was installed (that one can start `waitDays`, but deletes at once only when it is 30 days old). A **new passkey** needs the emailed link too, as long as the account has anything older to sign in with. If it is all the person has, `waitDays` starts a wait of 30 days.
 
-After a person keeps their account, the same kind of proof needs the emailed link for **one day**. Another kind of proof, and the link itself, work at once. An account without an email address gets `kept_recently` and can start again after that day.
+After a person keeps their account, the same kind of proof needs the emailed link for **one day**. Another kind of proof, and the link itself, work at once. An account without an email address gets `kept_recently` and can start again after that day. Keeping it with a passkey or a provider that was itself added in the last 30 days has no such effect.
+
+The person is emailed when the account is locked, and once more in the last 48 hours of a wait of 3 days or more. Who cannot finish alone, and what to do **before and after rolling back** to an older version, is in the design document.
 
 If the emailed link is needed, Apple's private relay delivers it only when the sender's domain is registered with Apple. Without that, people with a relay address can never confirm: set `waitDays`. A settings update adds or replaces entries; `"collections": null` removes them all. An app can never ask for any of this.
 
@@ -189,7 +191,7 @@ GET/POST /erasure/confirm, /erasure/cancel     the pages the emailed links open
 
 A person's view of a request hides the ids of kept rows and the hold ids; a superuser sees them.
 
-Audit actions: `gdpr_erase_request`, `gdpr_erase_confirm`, `gdpr_erase_cancel`, `gdpr_erase`. Emails: `email.erasureConfirm.*`, `email.erasureGrace.*`, `email.erasureResult.*` in the catalog (English is the source; the other languages are drafts until a native speaker reviews them).
+Audit actions: `gdpr_erase_request`, `gdpr_erase_confirm`, `gdpr_erase_cancel`, `gdpr_erase`. Emails: `email.erasureConfirm.*`, `email.erasureGrace.*`, `email.erasureReminder.*`, `email.erasureCode.*`, `email.erasureResult.*` in the catalog (English is the source; the other languages are drafts until a native speaker reviews them).
 
 ## In the admin UI
 
