@@ -146,24 +146,14 @@ func ScrubAuditForErasure(app App, ctx context.Context, t AuditScrubTarget) (int
 			return scrubbed, nil
 		}
 
-		for _, r := range rows {
-			last = r.Id
+		n, err := scrubAuditRows(app, scrubCtx, rows, ids, needles, t.Rows)
+		scrubbed += n
 
-			// the LIKE above only narrows the search: its wildcards and missing
-			// boundary also find "joann@x" for "ann@x" (audit 2, A2-10)
-			if !auditRowConcerns(r, ids, needles, t.Rows) {
-				continue
-			}
-
-			changed, err := scrubAuditRow(app, scrubCtx, r, ids)
-			if err != nil {
-				return scrubbed, err
-			}
-
-			if changed {
-				scrubbed++
-			}
+		if err != nil {
+			return scrubbed, err
 		}
+
+		last = rows[len(rows)-1].Id
 
 		if len(rows) < auditScrubBatch {
 			return scrubbed, nil

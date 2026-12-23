@@ -54,22 +54,7 @@ func ReleaseClaimedEmail(app App, record *Record) (released bool, err error) {
 		return false, ErrIdentifierRequired
 	}
 
-	err = app.RunInTransaction(func(txApp App) error {
-		fresh, err := txApp.FindRecordById(record.Collection(), record.Id)
-		if err != nil {
-			return err
-		}
-
-		if fresh.Verified() || fresh.Email() != record.Email() {
-			return errors.New("the account changed while its address was being proved")
-		}
-
-		fresh.SetEmail("")
-
-		return txApp.Save(fresh)
-	})
-
-	return err == nil, err
+	return emptyClaimedField(app, record, FieldNameEmail)
 }
 
 // ReleaseClaimedPhone takes a number that was never proved off an account that
@@ -81,17 +66,23 @@ func ReleaseClaimedPhone(app App, record *Record) (released bool, err error) {
 		return false, nil
 	}
 
-	err = app.RunInTransaction(func(txApp App) error {
+	return emptyClaimedField(app, record, c.PhoneField)
+}
+
+// emptyClaimedField empties field of record, unless the account changed since
+// it was loaded. A record whose address was verified meanwhile is left alone.
+func emptyClaimedField(app App, record *Record, field string) (bool, error) {
+	err := app.RunInTransaction(func(txApp App) error {
 		fresh, err := txApp.FindRecordById(record.Collection(), record.Id)
 		if err != nil {
 			return err
 		}
 
-		if fresh.GetString(c.PhoneField) != record.GetString(c.PhoneField) {
-			return errors.New("the account changed while its number was being proved")
+		if fresh.GetString(field) != record.GetString(field) || fresh.Verified() != record.Verified() {
+			return errors.New("the account changed while its address or number was being proved")
 		}
 
-		fresh.Set(c.PhoneField, "")
+		fresh.Set(field, "")
 
 		return txApp.Save(fresh)
 	})

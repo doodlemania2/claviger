@@ -112,7 +112,8 @@ func TestA2RestrictedRegisterEntryIsNoSortOracle(t *testing.T) {
 		return -1
 	}
 
-	if (position(first, "surname,id") < position(last, "surname,id")) != (first < last) {
+	// with the surnames hidden the id decides, whichever way the surname sorts
+	if (position(first, "surname,id") < position(last, "surname,id")) != (position(first, "-surname,id") < position(last, "-surname,id")) {
 		t.Error("the sort order gives the surnames of restricted entries away")
 	}
 }

@@ -1,12 +1,37 @@
 package core
 
 import (
+	"context"
 	"encoding/json/v2"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
+
+// scrubAuditRows scrubs the rows that are about the person and returns how many
+// it changed. The LIKE that found them only narrows the search: its wildcards
+// and missing boundary also find "joann@x" for "ann@x" (audit 2, A2-10).
+func scrubAuditRows(app App, ctx context.Context, rows []*Record, ids, needles []string, byRow map[string][]string) (int, error) {
+	n := 0
+
+	for _, r := range rows {
+		if !auditRowConcerns(r, ids, needles, byRow) {
+			continue
+		}
+
+		changed, err := scrubAuditRow(app, ctx, r, ids)
+		if err != nil {
+			return n, err
+		}
+
+		if changed {
+			n++
+		}
+	}
+
+	return n, nil
+}
 
 // auditRowConcerns reports whether an audit entry is about the erased person:
 // by its actor or target, or because before, after or meta name one of the

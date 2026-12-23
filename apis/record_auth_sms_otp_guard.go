@@ -142,20 +142,15 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 
 	if record.GetBool(cfg.VerifiedField) {
 		if !proved {
-			// signed up by code, or verified by an operator
-			if err := core.RecordSMSNumberProof(e.App, record); err != nil {
-				e.App.Logger().Error("Failed to note the number proof", "error", err, "recordId", record.Id)
-			}
+			noteSMSNumberProof(e, record)
 		}
 
 		return nil
 	}
 
-	takeOver := false
-	if !proved {
-		if takeOver, err = smsFirstProof(e, record); err != nil {
-			return err
-		}
+	takeOver, err := smsFirstProof(e, record, proved)
+	if err != nil {
+		return err
 	}
 
 	err = e.App.RunInTransaction(func(txApp core.App) error {
@@ -183,6 +178,14 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 	}
 
 	return err
+}
+
+// noteSMSNumberProof writes the proof row of a number whose flag is already set
+// (signed up by code, or verified by an operator).
+func noteSMSNumberProof(e *core.RequestEvent, record *core.Record) {
+	if err := core.RecordSMSNumberProof(e.App, record); err != nil {
+		e.App.Logger().Error("Failed to note the number proof", "error", err, "recordId", record.Id)
+	}
 }
 
 func smsOTPEmailRequired(col *core.Collection) bool {

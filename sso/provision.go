@@ -2,6 +2,7 @@ package sso
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -108,28 +109,13 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 
 		// 3. an existing account by email
 		if out.User == nil {
-			if u, err := tx.FindAuthRecordByEmail(col, email); err == nil {
-				if !id.EmailVerified {
-					return newErr(http.StatusForbidden, "email_unverified",
-						"An account with this address exists, but the identity provider does not confirm the address.")
-				}
-
-				// a proved phone number owns it: the address comes off, and the
-				// person gets an account of their own below (core/first_proof.go)
-				released, err := core.ReleaseClaimedEmail(tx.WithContext(system(base, ip)), u)
-				if err != nil {
-					return newErr(http.StatusForbidden, "email_claimed", err.Error())
-				}
-
-				if !released {
-					if err := takeOverUnverified(tx, base, ip, c.OrgId, u); err != nil {
-						return err
-					}
-
-					out.User = u
-					out.Linked = true
-				}
+			u, err := claimByEmail(tx, base, ip, c.OrgId, col, email, id.EmailVerified)
+			if err != nil {
+				return err
 			}
+
+			out.User = u
+			out.Linked = u != nil
 		}
 
 		// 4. just-in-time creation
@@ -259,6 +245,33 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 	}
 
 	return member, nil
+}
+
+// claimByEmail finds the account that has the address and takes it over when it
+// was never verified. It returns nil when there is none for this person: no
+// account, or one that a proved phone number owns, whose address then comes off
+// (core/first_proof.go).
+func claimByEmail(tx core.App, base context.Context, ip, orgId string, col *core.Collection, email string, emailVerified bool) (*core.Record, error) {
+	u, err := tx.FindAuthRecordByEmail(col, email)
+	if err != nil {
+		return nil, nil //nolint:nilerr // no account with this address
+	}
+
+	if !emailVerified {
+		return nil, newErr(http.StatusForbidden, "email_unverified",
+			"An account with this address exists, but the identity provider does not confirm the address.")
+	}
+
+	released, err := core.ReleaseClaimedEmail(tx.WithContext(system(base, ip)), u)
+	if errors.Is(err, core.ErrIdentifierRequired) {
+		return nil, newErr(http.StatusForbidden, "email_claimed",
+			"This address belongs to an account that signs in with a confirmed phone number.")
+	}
+	if err != nil || released {
+		return nil, err
+	}
+
+	return u, takeOverUnverified(tx, base, ip, orgId, u)
 }
 
 // takeOverUnverified claims a pre-registered, unverified account for the person

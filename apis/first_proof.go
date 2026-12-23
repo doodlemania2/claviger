@@ -47,8 +47,13 @@ func refuseClaimedEmail(e *core.RequestEvent, record *core.Record) error {
 
 // smsFirstProof decides what the first proof of the number of record does.
 // takeOver is true when the number's owner takes the account over; an error is
-// the answer for the client. Neither means: only mark the number proved.
-func smsFirstProof(e *core.RequestEvent, record *core.Record) (takeOver bool, err error) {
+// the answer for the client. Neither means: only mark the number proved, as for a
+// number that was proved before.
+func smsFirstProof(e *core.RequestEvent, record *core.Record, provedBefore bool) (takeOver bool, err error) {
+	if provedBefore {
+		return false, nil
+	}
+
 	if authIsRecord(e.Auth, record) {
 		// confirming a number adds a way to sign in, so a session alone, which
 		// may be stolen, is not enough (as for a new passkey)

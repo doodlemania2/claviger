@@ -57,12 +57,9 @@ func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) er
 				continue
 			}
 
-			// the last owner goes too: refusing would fail the owner's proof for
-			// good, and an owner membership left behind lets the staff of that
-			// org recover the account. A superuser names a new owner.
-			if name == CollectionNameOrgMembers && isActiveOrgOwner(row) && countOtherActiveOwners(app, row.GetString("org"), row.Id) == 0 {
-				app.Logger().Warn("An organization lost its last owner: that account was pre-registered and its real owner took it over. "+
-					"A superuser must name a new owner.", "orgId", row.GetString("org"), "recordId", record.Id)
+			// the last owner goes too, with a warning (warnLastOwnerRemoved)
+			if name == CollectionNameOrgMembers {
+				warnLastOwnerRemoved(app, row)
 			}
 
 			if err := app.WithContext(withOrgDeletion(app.Context())).Delete(row); err != nil {
@@ -72,6 +69,19 @@ func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) er
 	}
 
 	return nil
+}
+
+// warnLastOwnerRemoved logs that a takeover removes the last owner of an org.
+// Refusing instead would fail the owner's proof for good, and an owner
+// membership left behind lets the staff of that org recover the account.
+func warnLastOwnerRemoved(app App, member *Record) {
+	org := member.GetString("org")
+	if !isActiveOrgOwner(member) || countOtherActiveOwners(app, org, member.Id) != 0 {
+		return
+	}
+
+	app.Logger().Warn("An organization lost its last owner: that account was pre-registered and its real owner took it over. "+
+		"A superuser must name a new owner.", "orgId", org, "recordId", member.GetString("user"))
 }
 
 // lockRecordRow takes the row lock of record with a write that changes nothing.
