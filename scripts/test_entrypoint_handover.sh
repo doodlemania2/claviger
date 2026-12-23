@@ -67,10 +67,36 @@ exit 1
 EOF
 chmod +x "$WORK/bin-nfs/cat"
 
+# nfs_script SCRIPT — a copy whose file tests on the state files go through the
+# same cache. `[` is a shell builtin, so a PATH shim cannot reach it, and a poll
+# with `[ -f file ]` would otherwise see new files at once.
+nfs_script() {
+    out="$WORK/nfs-$(basename "$1")"
+    {
+        cat <<'EOF'
+#!/usr/bin/env sh
+nfs_test() { # -e|-f|-s FILE ]
+    case "$2" in
+        */.pb_handover|*/.pb_handover_ack|*/.pb_owner|*/.pb_released) ;;
+        *) test "$1" "$2"; return ;;
+    esac
+    if [ "$1" = "-s" ]; then [ -n "$(cat "$2" 2>/dev/null)" ]; else cat "$2" >/dev/null 2>&1; fi
+}
+EOF
+        sed 's/\[ \(-[efs]\) "/nfs_test \1 "/g' "$1"
+    } > "$out"
+    echo "$out"
+}
+
 # With PATH="$SLOW_PATH" the outgoing replica needs 3s more between dropping the
-# lock and writing the ack (it trims .pb_released in between). On NFS that gap
-# is a handful of round trips; an incoming replica that looks for the ack inside
-# it finds none, and its cache then keeps saying so (#64).
+# lock and writing the ack: it trims .pb_released in between, which
+# full_released_list makes necessary. On NFS that gap is a handful of round
+# trips; an incoming replica that looks for the ack inside it finds none, and
+# its cache then keeps saying so (#64).
+full_released_list() {
+    n=0
+    while [ "$n" -lt 50 ]; do n=$((n + 1)); echo "retired-$n"; done > "$1/.pb_released"
+}
 SLOW_PATH="$WORK/bin-slow:$PATH"
 mkdir -p "$WORK/bin-slow"
 cat > "$WORK/bin-slow/tail" <<EOF
@@ -131,6 +157,7 @@ cleanup_scenario() {
 }
 
 NEW="$ROOT/entrypoint.sh"
+NFS_NEW=$(nfs_script "$NEW")
 A=ca-auth--azd-1000000100-aaaa-aaaaa
 B=ca-auth--azd-1000000200-bbbb-bbbbb
 
@@ -237,7 +264,7 @@ echo "T6: flock missing -> request is still written, WARN logged, replica starts
 D="$WORK/t6"; mkdir -p "$D"; PIDS=""
 # A PATH with the tools entrypoint.sh needs and no flock.
 NOFLOCK="$WORK/bin-noflock"; mkdir -p "$NOFLOCK"
-for tool in cat grep tail mv rm date hostname sleep mkdir touch kill tr sed basename wget; do
+for tool in cat grep tail mv rm date hostname sleep mkdir touch kill tr sed basename wget wc; do
     src=$(command -v "$tool" 2>/dev/null) && [ -x "$src" ] && ln -sf "$src" "$NOFLOCK/$tool"
 done
 SH_ABS=$(command -v "$SH")
@@ -350,21 +377,25 @@ handed_over() {
 
 echo "T15: the incoming replica looks between the lock release and the ack, and its NFS cache then hides the ack (#64, prod 2026-09-28)"
 D="$WORK/t15"; mkdir -p "$D"; PIDS=""
+full_released_list "$D"
 pa=$(start_replica "$D" "$A" "$NEW" PATH="$SLOW_PATH"); PIDS="$PIDS $pa"
 wait_until 15 serving "$D" "$A" || fail "A never started"
-pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=15 PATH="$NFS_PATH" NFS_NEG_DIR="$WORK/neg15b" NFS_NEG_TTL=60); PIDS="$PIDS $pb"
+pb=$(start_replica "$D" "$B" "$NFS_NEW" PB_HANDOVER_TIMEOUT=15 PATH="$NFS_PATH" NFS_NEG_DIR="$WORK/neg15b" NFS_NEG_TTL=60); PIDS="$PIDS $pb"
 wait_until 40 serving "$D" "$B" && pass "B serving" || fail "B never started"
 handed_over "$D" "$B" 10
+trimmed() { [ "$(grep -c . "$D/.pb_released")" = "50" ] && grep -qxF "$A" "$D/.pb_released"; }
+wait_until 15 trimmed && pass "released list trimmed to 50, A on it" || fail "released list has $(grep -c . "$D/.pb_released") lines"
 no_overlap "$D"
 cleanup_scenario
 
-echo "T16: the outgoing replica's NFS cache hides the request as well (#64, prod 2026-10-16)"
+echo "T16: the outgoing replica's NFS cache hides the request (#64, prod 2026-10-16)"
 D="$WORK/t16"; mkdir -p "$D"; PIDS=""
-pa=$(start_replica "$D" "$A" "$NEW" PATH="$WORK/bin-slow:$NFS_PATH" NFS_NEG_DIR="$WORK/neg16a" NFS_NEG_TTL=9); PIDS="$PIDS $pa"
+pa=$(start_replica "$D" "$A" "$NFS_NEW" PATH="$NFS_PATH" NFS_NEG_DIR="$WORK/neg16a" NFS_NEG_TTL=60); PIDS="$PIDS $pa"
 wait_until 15 serving "$D" "$A" || fail "A never started"
+rm -f "$D/.pb_handover" # as a replica from before #64 leaves it
 sleep 2 # let A's watcher look for a request and find none
-pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=20 PATH="$NFS_PATH" NFS_NEG_DIR="$WORK/neg16b" NFS_NEG_TTL=60); PIDS="$PIDS $pb"
-wait_until 45 serving "$D" "$B" && pass "B serving" || fail "B never started"
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=15); PIDS="$PIDS $pb"
+wait_until 40 serving "$D" "$B" && pass "B serving" || fail "B never started"
 handed_over "$D" "$B" 10
 no_overlap "$D"
 cleanup_scenario
@@ -429,6 +460,35 @@ pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=0 FAKE_PB_STOP_DELAY=3);
 wait_until 15 serving "$D" "$B" && pass "B serving with the kill switch on" || fail "B never started"
 pc=$(start_replica "$D" "$C" "$NEW" PB_HANDOVER_TIMEOUT=20); PIDS="$PIDS $pc"
 wait_until 30 serving "$D" "$C" && pass "C serving" || fail "C never started"
+no_overlap "$D"
+cleanup_scenario
+
+echo "T22: a waiter whose request was cleared before the owner saw it asks again"
+D="$WORK/t22"; mkdir -p "$D"; PIDS=""
+pa=$(start_replica "$D" "$A" "$NEW" PB_HANDOVER_POLL=8); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+sleep 1 # A has just looked
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=20); PIDS="$PIDS $pb"
+wait_until 5 grep -qxF "$B" "$D/.pb_handover" || fail "B did not ask"
+: > "$D/.pb_handover" # what a replica that took over in between does
+wait_until 40 serving "$D" "$B" && pass "B serving" || fail "B never started"
+handed_over "$D" "$B" 18
+no_overlap "$D"
+cleanup_scenario
+
+echo "T23: two replicas wait at once; the one whose request was overwritten asks again"
+D="$WORK/t23"; mkdir -p "$D"; PIDS=""
+C=ca-auth--azd-1000000200-bbbb-ccccc # same revision as B, so neither is stale to the other
+pa=$(start_replica "$D" "$A" "$NEW" PB_HANDOVER_POLL=6); PIDS="$PIDS $pa"
+wait_until 15 serving "$D" "$A" || fail "A never started"
+sleep 1 # A has just looked, so both requests are written before it looks again
+pb=$(start_replica "$D" "$B" "$NEW" PB_HANDOVER_TIMEOUT=30); PIDS="$PIDS $pb"
+pc=$(start_replica "$D" "$C" "$NEW" PB_HANDOVER_TIMEOUT=30); PIDS="$PIDS $pc"
+confirmed_twice() { [ "$(grep "$B\|$C" "$D/.pb_handover.log" | grep -c "single writer confirmed")" = "2" ]; }
+wait_until 50 confirmed_twice && pass "both took the volume in turn, by proof" || fail "a waiter fell back: $(cat "$D/.pb_handover.log")"
+sleep 4
+[ "$(grep -c "handover requested" "$D/.pb_handover.log")" = "2" ] && pass "two handovers, no ping-pong" || fail "$(grep "handover requested" "$D/.pb_handover.log")"
+grep -q WARN "$D/.pb_handover.log" && fail "$(grep WARN "$D/.pb_handover.log")" || pass "no WARN"
 no_overlap "$D"
 cleanup_scenario
 
