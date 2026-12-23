@@ -136,7 +136,10 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	// changes and the request fails (the user can retry with the same link).
 	var wcRecord *core.WebAuthnCredential
 	auditCtx := auditContextAs(e, record)
-	takeover := takeOverByPasskeyReset(e, record, form.Token)
+	takeover, err := takeOverByPasskeyReset(e, record, form.Token)
+	if err != nil {
+		return err
+	}
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
 		if err := dropCredentialsForPasskeyReset(txApp.WithContext(auditCtx), record, takeover); err != nil {
 			return err
@@ -171,10 +174,16 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 // that the emailed password reset is: the link proves the address, so what the
 // pre-registerer set goes. It changes record in memory only (once, not per
 // transaction attempt) and reports whether this is a takeover.
-func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token string) bool {
+func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token string) (bool, error) {
 	claims, _ := security.ParseUnverifiedJWT(token) // verified by FindAuthRecordByToken
+
+	// a link that staff handed over in person proves nothing about the mailbox
+	if cast.ToBool(claims[core.TokenClaimStaffIssued]) {
+		return false, nil
+	}
+
 	if record.Verified() || record.Email() == "" || cast.ToString(claims[core.TokenClaimEmail]) != record.Email() {
-		return false
+		return false, nil
 	}
 
 	record.SetVerified(true)
@@ -184,7 +193,7 @@ func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token str
 		core.ClearSquatterPhone(e.App, record)
 	}
 
-	return true
+	return true, nil
 }
 
 // dropCredentialsForPasskeyReset removes the passkeys of record, since the user

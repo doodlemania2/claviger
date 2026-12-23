@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/doodlemania2/claviger/tools/security"
@@ -32,6 +33,10 @@ const (
 	// passkey sign-in or a passkey step-up, and is what step-up gated routes
 	// (apis.RequireFreshPasskey) check. Token refresh does not carry it over.
 	TokenClaimPasskeyAt = "passkeyAt"
+
+	// TokenClaimStaffIssued marks a passkey reset token that org staff gave to
+	// the person instead of a mail to their address.
+	TokenClaimStaffIssued = "staffIssued"
 )
 
 // Common token related errors
@@ -154,7 +159,16 @@ func (m *Record) NewPasswordResetToken() (string, error) {
 }
 
 // NewPasskeyResetToken generates and returns a new auth record passkey reset request token.
-func (m *Record) NewPasskeyResetToken() (string, error) {
+func (m *Record) NewPasskeyResetToken() (string, error) { return m.newPasskeyResetToken(nil) }
+
+// NewStaffPasskeyResetToken is a passkey reset token that org staff hand to the
+// person (a redeemed recovery code, #89). It was not sent to the account's
+// address, so using it does not prove that address (security audit 2, A2-3).
+func (m *Record) NewStaffPasskeyResetToken() (string, error) {
+	return m.newPasskeyResetToken(jwt.MapClaims{TokenClaimStaffIssued: true})
+}
+
+func (m *Record) newPasskeyResetToken(extra jwt.MapClaims) (string, error) {
 	if !m.Collection().IsAuth() {
 		return "", ErrNotAuthRecord
 	}
@@ -164,13 +178,16 @@ func (m *Record) NewPasskeyResetToken() (string, error) {
 		return "", ErrMissingSigningKey
 	}
 
+	claims := jwt.MapClaims{
+		TokenClaimType:         TokenTypePasskeyReset,
+		TokenClaimId:           m.Id,
+		TokenClaimCollectionId: m.Collection().Id,
+		TokenClaimEmail:        m.Email(),
+	}
+	maps.Copy(claims, extra)
+
 	return security.NewJWT(
-		jwt.MapClaims{
-			TokenClaimType:         TokenTypePasskeyReset,
-			TokenClaimId:           m.Id,
-			TokenClaimCollectionId: m.Collection().Id,
-			TokenClaimEmail:        m.Email(),
-		},
+		claims,
 		key,
 		m.Collection().PasskeyResetToken.DurationTime(),
 	)
