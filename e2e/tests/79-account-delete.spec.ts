@@ -1,4 +1,6 @@
 import { test, expect, state, api, watch } from "../fixtures";
+import { authorizeUrl, pkce } from "../oidc";
+import { createServer } from "node:http";
 
 // The hosted page that deletes an account: the person proves it is theirs, then
 // decides. The provider sign-in is covered by the Go tests with a fake Apple.
@@ -24,7 +26,7 @@ test("Account deletion page: password, then keep the account", async ({ browser,
     const url = new URL(s.url);
     await page.goto(url.pathname + url.search);
     await expect(page.getByRole("heading", { name: "Delete your account" })).toBeVisible();
-    await expect(page.locator("#who")).toHaveText(s.email);
+    await expect(page.locator("#who")).toHaveText("d***@e***.com");
     await expect(page.locator("#passkey")).toBeHidden();
     await expect(page.locator("#delete")).toBeHidden();
 
@@ -34,6 +36,7 @@ test("Account deletion page: password, then keep the account", async ({ browser,
 
     await page.getByLabel("Password").fill(s.password);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.locator("#who")).toHaveText(s.email);
     await expect(page.locator("#plan")).toContainText("We will email you a link");
     await expect(page.getByRole("button", { name: "Delete my account" })).toBeVisible();
     expect(await status(s.statusToken)).toBe("waiting");
@@ -52,7 +55,7 @@ test("Account deletion page: a second browser is turned away", async ({ browser,
     const url = new URL(s.url);
     problems.ignore(/status of 403.*\/account-deletion\/state/);
 
-    for (const [i, want] of [s.email, ""].entries()) {
+    for (const [i, want] of ["d***@e***.com", ""].entries()) {
         const page = await (await browser.newContext({ baseURL: base })).newPage();
         watch(page, problems);
         await page.goto(url.pathname + url.search);
@@ -63,5 +66,66 @@ test("Account deletion page: a second browser is turned away", async ({ browser,
             await expect(page.getByText(s.email)).toHaveCount(0);
         }
         await page.context().close();
+    }
+});
+
+test("Account deletion: a waiting period, then keep the account at the sign-in page", async ({ browser, problems }) => {
+    const { base } = state();
+    const redirect = "http://localhost:19003/callback";
+    const rp = createServer((_req, res) => res.writeHead(200, { "Content-Type": "text/plain" }).end("relying party"));
+    await new Promise<void>((ok) => rp.listen(19003, "127.0.0.1", ok));
+    const before = (await api("GET", "/api/settings")).erasure;
+    await api("PATCH", "/api/settings", { erasure: { collections: { users: { waitDays: 7 } } } });
+    const client = await api("POST", "/api/oidc/clients", {
+        name: "E2E deletion app", authCollection: "users", redirectUris: [redirect], firstParty: true,
+    });
+
+    try {
+        const s = await start();
+        const page = await (await browser.newContext({ baseURL: base })).newPage();
+        watch(page, problems);
+        problems.ignore(/status of 400.*\/auth-with-password/); // the refusals that ask first
+
+        const url = new URL(s.url);
+        await page.goto(url.pathname + url.search);
+        await page.getByLabel("Password").fill(s.password);
+        await page.getByRole("button", { name: "Continue", exact: true }).click();
+        await expect(page.locator("#plan")).toContainText("deleted after 7 days");
+        await page.getByRole("button", { name: "Delete my account" }).click();
+        await expect(page.getByRole("status")).toContainText("choose to keep it");
+        expect(await status(s.statusToken)).toBe("scheduled");
+
+        await page.goto(authorizeUrl(base, {
+            client_id: client.clientId, redirect_uri: redirect, response_type: "code", scope: "openid",
+            state: "st-del", nonce: "nonce-del", code_challenge: pkce().challenge, code_challenge_method: "S256",
+        }));
+
+        const signIn = async () => {
+            await page.locator("form#pw").getByLabel("Email or username").fill(s.email);
+            await page.locator("form#pw").getByLabel("Password").fill(s.password);
+            await page.getByRole("button", { name: "Sign in", exact: true }).click();
+        };
+
+        // signing in only asks; saying no changes nothing
+        await signIn();
+        await expect(page.locator("#linkAsk")).toContainText("due to be deleted on");
+        await expect(page.locator("form#pw")).toBeHidden();
+        await page.getByRole("button", { name: "Go on with the deletion" }).click();
+        await expect(page.getByRole("status")).toContainText("will be deleted on");
+        expect(await status(s.statusToken)).toBe("scheduled");
+
+        await signIn();
+        await page.getByRole("button", { name: "Keep my account" }).click();
+        await expect(page.getByRole("status")).toHaveText("Your account is kept. Sign in again to continue.");
+        expect(await status(s.statusToken)).toBe("cancelled");
+        expect(await page.evaluate(() => (window as any).__cspViolations)).toEqual([]);
+
+        await signIn();
+        await page.waitForURL(redirect + "*");
+        await page.context().close();
+    } finally {
+        await api("PATCH", "/api/settings", { erasure: { ...before, collections: null } });
+        await api("DELETE", "/api/oidc/clients/" + client.id).catch(() => {});
+        await new Promise((ok) => rp.close(ok));
     }
 });

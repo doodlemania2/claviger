@@ -50,10 +50,10 @@ func recordAuthResponse(e *core.RequestEvent, authRecord *core.Record, token str
 		}
 	}
 
-	// fork-local (#88, 88-4): a passkey sign-in of an account locked for a
-	// pending erasure cancels the erasure, then signs in
-	if authMethod == core.MFAMethodWebAuthn {
-		core.CancelPendingErasureForAccount(e.App, e.Request.Context(), authRecord, e.RealIP())
+	// fork-local (#88, 88-4): an account locked for a pending erasure can be
+	// kept by signing in
+	if err := pendingErasureSignIn(e, authRecord, authMethod); err != nil {
+		return err
 	}
 
 	// fork-local (#93)

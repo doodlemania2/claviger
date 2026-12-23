@@ -41,6 +41,7 @@ func bindHostedErasure(app core.App, rg *router.RouterGroup[*core.RequestEvent])
 	g.POST("/provider", hostedErasureCall(hostedErasureProviderLeave))
 	g.POST("/confirm", hostedErasureCall(hostedErasureConfirm))
 	g.POST("/cancel", hostedErasureCall(hostedErasureCancel))
+	g.POST("/keep", pendingErasureKeep)
 	rg.POST("/oauth2-same-window/erasure", hostedErasureCall(hostedErasureProviderReturn))
 
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
