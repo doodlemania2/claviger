@@ -47,39 +47,91 @@ func init() {
 	})
 }
 
-// markOldestExternalAuths compares in Go: the order of ids and dates must not
-// depend on the collation of the database.
+// externalAuthLink is a link as far as its age matters.
+type externalAuthLink struct {
+	Id         string         `db:"id"`
+	Collection string         `db:"collectionRef"`
+	Record     string         `db:"recordRef"`
+	Created    types.DateTime `db:"created"`
+}
+
+func (l externalAuthLink) before(o externalAuthLink) bool {
+	return l.Created.Before(o.Created) || (l.Created.Equal(o.Created) && l.Id < o.Id)
+}
+
+const externalAuthOriginBatch = 500
+
+// markOldestExternalAuths goes through the table by id. It holds one batch, and
+// the other links of the accounts in it.
 func markOldestExternalAuths(txApp core.App) error {
-	type link struct {
-		Id         string         `db:"id"`
-		Collection string         `db:"collectionRef"`
-		Record     string         `db:"recordRef"`
-		Created    types.DateTime `db:"created"`
-	}
+	last := ""
 
-	var links []link
+	for {
+		var batch []externalAuthLink
 
-	if err := txApp.DB().Select("id", "collectionRef", "recordRef", "created").From(core.CollectionNameExternalAuths).All(&links); err != nil {
-		return err
-	}
-
-	oldest := map[[2]string]link{}
-
-	for _, l := range links {
-		account := [2]string{l.Collection, l.Record}
-
-		first, ok := oldest[account]
-		if !ok || l.Created.Before(first.Created) || (l.Created.Equal(first.Created) && l.Id < first.Id) {
-			oldest[account] = l
+		if err := externalAuthLinks(txApp).AndWhere(dbx.NewExp("[[id]] > {:last}", dbx.Params{"last": last})).
+			OrderBy("id ASC").Limit(externalAuthOriginBatch).All(&batch); err != nil {
+			return err
 		}
-	}
 
-	for _, l := range oldest {
-		if _, err := txApp.DB().Update(core.CollectionNameExternalAuths,
-			dbx.Params{core.ExternalAuthOriginField: core.ExternalAuthOriginExisting}, dbx.HashExp{"id": l.Id}).Execute(); err != nil {
+		if len(batch) == 0 {
+			return nil
+		}
+
+		last = batch[len(batch)-1].Id
+
+		if err := markOldestOfAccounts(txApp, batch); err != nil {
 			return err
 		}
 	}
+}
 
-	return nil
+func externalAuthLinks(txApp core.App) *dbx.SelectQuery {
+	return txApp.DB().Select("id", "collectionRef", "recordRef", "created").From(core.CollectionNameExternalAuths)
+}
+
+// markOldestOfAccounts marks the links of the batch that are the oldest of
+// their account. It compares in Go: the order of ids and dates must not depend
+// on the collation of the database.
+func markOldestOfAccounts(txApp core.App, batch []externalAuthLink) error {
+	records := map[string][]any{} // by collection, so that the query can use the index
+
+	for _, l := range batch {
+		records[l.Collection] = append(records[l.Collection], l.Record)
+	}
+
+	oldest := map[[2]string]externalAuthLink{}
+
+	for collection, refs := range records {
+		var links []externalAuthLink
+
+		if err := externalAuthLinks(txApp).AndWhere(dbx.HashExp{"collectionRef": collection}).AndWhere(dbx.In("recordRef", refs...)).All(&links); err != nil {
+			return err
+		}
+
+		for _, l := range links {
+			account := [2]string{l.Collection, l.Record}
+
+			if first, ok := oldest[account]; !ok || l.before(first) {
+				oldest[account] = l
+			}
+		}
+	}
+
+	var ids []any
+
+	for _, l := range batch {
+		if oldest[[2]string{l.Collection, l.Record}].Id == l.Id {
+			ids = append(ids, l.Id)
+		}
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	_, err := txApp.DB().Update(core.CollectionNameExternalAuths,
+		dbx.Params{core.ExternalAuthOriginField: core.ExternalAuthOriginExisting}, dbx.In("id", ids...)).Execute()
+
+	return err
 }

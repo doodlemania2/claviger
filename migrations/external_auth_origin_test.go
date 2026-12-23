@@ -1,6 +1,10 @@
 package migrations_test
 
 import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,4 +101,91 @@ func TestExternalAuthOriginMigration(t *testing.T) {
 	}
 
 	check(want)
+}
+
+// The table can have millions of rows: no query may ask for all of them.
+func TestExternalAuthOriginMigrationWorksInBatches(t *testing.T) {
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Cleanup()
+
+	var mig *core.Migration
+
+	for _, m := range core.SystemMigrations.Items() {
+		if m.File == "1780090800_add_external_auth_origin.go" {
+			mig = m
+		}
+	}
+
+	if err := app.RunInTransaction(mig.Down); err != nil {
+		t.Fatal(err)
+	}
+
+	const accounts = 1201 // more than two batches; ids in no useful order
+
+	now := time.Now().UTC()
+
+	for i := range accounts {
+		for n, provider := range []string{"apple", "google"} {
+			// every second account has its older link under the higher id
+			at, _ := types.ParseDateTime(now.Add(-time.Duration(1+(i+n)%2) * time.Hour))
+
+			if _, err := app.NonconcurrentDB().Insert(core.CollectionNameExternalAuths, dbx.Params{
+				"id": fmt.Sprintf("%d-%05d", n, (i*7919)%accounts), "collectionRef": "col1", "recordRef": fmt.Sprintf("r%05d", i),
+				"provider": provider, "providerId": fmt.Sprintf("p%05d", i), "created": at.String(), "updated": at.String(),
+			}).Execute(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	db, ok := app.NonconcurrentDB().(*dbx.DB)
+	if !ok {
+		t.Fatal("no db")
+	}
+
+	old, selects := db.QueryLogFunc, 0
+	db.QueryLogFunc = func(_ context.Context, _ time.Duration, query string, _ *sql.Rows, _ error) {
+		query = strings.ReplaceAll(query, `"`, "`") // PostgreSQL
+
+		if strings.HasPrefix(query, "SELECT") && strings.Contains(query, "FROM `_externalAuths`") {
+			selects++
+
+			if !strings.Contains(query, "LIMIT") && !strings.Contains(query, "`recordRef` IN (") && !strings.Contains(query, "`recordRef`=") {
+				t.Errorf("reads the whole table: %s", query)
+			}
+		}
+	}
+
+	err = app.RunInTransaction(mig.Up)
+	db.QueryLogFunc = old
+
+	if err != nil || selects < 3 {
+		t.Fatalf("%v, %d reads seen", err, selects)
+	}
+
+	var marked []struct {
+		Record  string         `db:"recordRef"`
+		Created types.DateTime `db:"created"`
+	}
+
+	if err := app.DB().Select("recordRef", "created").From(core.CollectionNameExternalAuths).
+		Where(dbx.HashExp{"origin": "existing", "collectionRef": "col1"}).All(&marked); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]bool{}
+	for _, m := range marked {
+		seen[m.Record] = true
+
+		if now.Sub(m.Created.Time()) < 90*time.Minute {
+			t.Fatalf("the newer link of %s is marked", m.Record)
+		}
+	}
+
+	if len(marked) != accounts || len(seen) != accounts {
+		t.Fatalf("%d links of %d accounts marked, want %d", len(marked), len(seen), accounts)
+	}
 }
