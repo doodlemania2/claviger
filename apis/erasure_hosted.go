@@ -48,10 +48,10 @@ const (
 
 // hostedErasureProof is what the person showed, and when.
 type hostedErasureProof struct {
-	method   string // core.ErasureProof...
-	provider string
-	strong   bool
-	at       time.Time
+	method    string // core.ErasureProof...
+	provider  string
+	assurance core.ErasureAssurance
+	at        time.Time
 }
 
 func (p *hostedErasureProof) fresh() bool {

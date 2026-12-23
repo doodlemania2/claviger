@@ -991,12 +991,6 @@
       "value": 16
     },
     {
-      "file": "core/erasure.go",
-      "func": "startErasureGrace",
-      "kind": "cyclo",
-      "value": 12
-    },
-    {
       "file": "core/erasure_audit.go",
       "func": "ScrubAuditForErasure",
       "kind": "cyclo",

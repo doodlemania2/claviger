@@ -1,6 +1,8 @@
 package apis
 
 import (
+	"time"
+
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/captcha"
 )
@@ -76,4 +78,13 @@ func ProofAddressAllowForTest(app core.App, flow, ip string) bool {
 	ok, _ := proofLimitsFor(app, flow).perIP.Allow(ip)
 
 	return ok
+}
+
+// AgeHostedErasureProof makes the proof of an account deletion older.
+func AgeHostedErasureProof(app core.App, ref string, by time.Duration) {
+	hostedErasures(app).update(ref, func(a *hostedErasure) bool {
+		a.proof.at = a.proof.at.Add(-by)
+
+		return true
+	})
 }

@@ -2,8 +2,11 @@ package core
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -19,6 +22,23 @@ const (
 	ErasureProofPasskey  = "passkey"
 	ErasureProofPassword = "password"
 	ErasureProofProvider = "provider"
+)
+
+// ErasureAssurance is how much a proof shows.
+type ErasureAssurance string
+
+const (
+	// ErasureAssuranceRecent: the sign-in used was connected to the account only
+	// recently, possibly by someone else who got into it. The empty value counts
+	// as this one.
+	ErasureAssuranceRecent ErasureAssurance = "recent"
+
+	// ErasureAssuranceKnown: it is the person's own sign-in, but nothing shows
+	// that they signed in just now.
+	ErasureAssuranceKnown ErasureAssurance = "known"
+
+	// ErasureAssuranceStrong: the person's own sign-in, made moments ago.
+	ErasureAssuranceStrong ErasureAssurance = "strong"
 )
 
 // The states HostedErasureStatus reports.
@@ -39,10 +59,6 @@ const (
 	ErasureCodeInternal = "internal"
 )
 
-// how long after its grace period a request whose creation was interrupted is
-// picked up by the job
-const erasureInterruptedMargin = 10 * time.Minute
-
 // HostedErasureInput is a proved request for the erasure of one's own account.
 type HostedErasureInput struct {
 	Subject *Record
@@ -52,9 +68,9 @@ type HostedErasureInput struct {
 	Proof    string
 	Provider string
 
-	// Strong is true when a real sign-in took place moments ago. Only then can
-	// the collection's skipEmail setting apply.
-	Strong bool
+	// Assurance is what the proof is worth. With the collection's settings it
+	// decides what happens next (HostedErasurePlan).
+	Assurance ErasureAssurance
 
 	// Client is the OAuth client that started the deletion, if any.
 	Client string
@@ -67,12 +83,6 @@ type HostedErasureInput struct {
 
 	IP  string
 	Ctx context.Context
-}
-
-// ErasureSkipsEmail reports whether a proved request of an account of the
-// collection starts without the emailed confirmation.
-func ErasureSkipsEmail(app App, col *Collection, strong bool) bool {
-	return strong && erasurePolicy(app, col).SkipEmail
 }
 
 // CheckErasure returns the refusal the person's erasure would meet now, if
@@ -132,8 +142,8 @@ func RequestHostedErasure(app App, in HostedErasureInput) (*Record, error) {
 		return nil, erasureErr(http.StatusForbidden, ErasureCodeForbidden, "You can only ask for the erasure of your own account.")
 	}
 
-	skipEmail := ErasureSkipsEmail(app, in.Subject.Collection(), in.Strong)
-	if !skipEmail && !erasureUsableEmail(in.Subject) {
+	plan := HostedErasurePlan(app, in.Subject.Collection(), in.Assurance)
+	if plan.Email && !erasureUsableEmail(in.Subject) {
 		return nil, erasureErr(http.StatusConflict, ErasureCodeNoEmail,
 			"There is no usable email address to send the confirmation to.")
 	}
@@ -142,95 +152,107 @@ func RequestHostedErasure(app App, in HostedErasureInput) (*Record, error) {
 		return nil, err
 	}
 
-	return startHostedErasure(app, in, skipEmail)
+	return startHostedErasure(app, in, plan)
 }
 
-func startHostedErasure(app App, in HostedErasureInput, skipEmail bool) (*Record, error) {
-	ctx, days := in.Ctx, ErasureGraceDaysFor(app, in.Subject.Collection())
+func startHostedErasure(app App, in HostedErasureInput, plan ErasurePlan) (*Record, error) {
+	// the key service can be slow: never inside the transaction
+	id := GenerateDefaultRandomId()
+	sealed := sealErasureTokens(app, in.Ctx, id, in.Tokens)
+	token := security.RandomString(40) // of the link to confirm, or to cancel
 
-	req, emailToken, err := createHostedErasure(app, ctx, in, skipEmail, days)
+	req, err := createHostedErasure(app, in, plan, id, sealed, token)
 	if err != nil {
+		erasureMemoryTokens(app).set(id, nil)
+
 		return nil, err
 	}
 
-	if skipEmail {
-		err = startErasureGrace(app, ctx, req, in.Subject, in.Subject, in.IP, days)
+	if plan.Email {
+		if err := sendErasureConfirmation(app, in.Ctx, req, in.Subject, token, plan.Days); err != nil {
+			return nil, err
+		}
 	} else {
-		err = sendErasureConfirmation(app, ctx, req, in.Subject, emailToken, days)
-	}
-
-	if err != nil {
-		return nil, err
+		erasureGraceStarted(app, req, in.Subject, token, plan.Days)
 	}
 
 	return app.FindRecordById(CollectionNameDataRequests, req.Id)
 }
 
-func createHostedErasure(app App, ctx context.Context, in HostedErasureInput, skipEmail bool, days int) (*Record, string, error) {
+// createHostedErasure writes the request, and without an emailed link also
+// locks the account: all of it or nothing.
+func createHostedErasure(app App, in HostedErasureInput, plan ErasurePlan, id, sealed, token string) (*Record, error) {
 	col, err := app.FindCachedCollectionByNameOrId(CollectionNameDataRequests)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-
-	emailToken := security.RandomString(40)
 
 	var req *Record
 
 	err = app.RunInTransaction(func(txApp App) error {
-		open, err := openErasures(txApp, in.Subject)
-		if err != nil {
+		if err := replaceOpenErasures(txApp, in); err != nil {
 			return err
 		}
 
-		for _, r := range open {
-			if !replaceableErasure(r) {
-				return erasureErr(http.StatusConflict, ErasureCodeActive, "An erasure for this person is already in progress.")
-			}
+		req = newHostedErasure(col, in, id, plan.Days)
+		req.Set(erasureTokenField, sealed)
 
-			if err := CancelErasure(txApp, ctx, r, in.Subject, "replaced", in.IP); err != nil {
-				return err
-			}
-		}
-
-		req = newHostedErasure(col, in, days)
-
-		if skipEmail {
-			// startErasureGrace sets the real date. Should the process stop
-			// before it does, the job still picks the request up.
-			req.Set("state", DataRequestStateGrace)
-			req.Set("graceUntil", types.NowDateTime().Add(time.Duration(days)*24*time.Hour+erasureInterruptedMargin))
-		} else {
+		if plan.Email {
 			req.Set("state", DataRequestStateAwaitingConfirmation)
-			req.Set("tokenHash", erasureHash(emailToken))
+			req.Set("tokenHash", erasureHash(token))
 			req.Set("tokenExpires", types.NowDateTime().Add(erasureTokenLifetime))
+		} else {
+			req.Set("state", DataRequestStateGrace) // beginErasureGrace sets the real state
 		}
 
-		if err := sealErasureTokens(txApp, ctx, req, in.Tokens); err != nil {
+		if err := txApp.WithContext(in.Ctx).Save(req); err != nil {
 			return err
 		}
 
-		if err := txApp.WithContext(ctx).Save(req); err != nil {
-			return err
-		}
-
-		return writeErasureAudit(txApp, ctx, AuditActionErasureRequest, req, in.Subject, in.IP, map[string]any{
+		if err := writeErasureAudit(txApp, in.Ctx, AuditActionErasureRequest, req, in.Subject, in.IP, map[string]any{
 			"subjectCollection": in.Subject.Collection().Name,
 			"subjectId":         in.Subject.Id,
 			"mode":              ErasureModeSelf,
 			"dueAt":             req.GetString("dueAt"),
-			"confirmation":      !skipEmail,
+			"confirmation":      plan.Email,
 			"proof":             in.Proof,
+			"assurance":         string(in.Assurance),
 			"provider":          in.Provider,
 			"client":            in.Client,
-		})
+		}); err != nil || plan.Email {
+			return err
+		}
+
+		return beginErasureGrace(txApp, in.Ctx, req, in.Subject, in.Subject, in.IP, token, plan.Days)
 	})
 
-	return req, emailToken, err
+	return req, err
 }
 
-func newHostedErasure(col *Collection, in HostedErasureInput, days int) *Record {
+// replaceOpenErasures cancels the person's request that waits for its emailed
+// link. Any other open one stands in the way.
+func replaceOpenErasures(app App, in HostedErasureInput) error {
+	open, err := openErasures(app, in.Subject)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range open {
+		if !replaceableErasure(r) {
+			return erasureErr(http.StatusConflict, ErasureCodeActive, "An erasure for this person is already in progress.")
+		}
+
+		if err := CancelErasure(app, in.Ctx, r, in.Subject, "replaced", in.IP); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func newHostedErasure(col *Collection, in HostedErasureInput, id string, days int) *Record {
 	req := NewRecord(col)
-	req.Id = GenerateDefaultRandomId() // the sealed tokens are bound to it
+	req.Id = id // the sealed tokens are bound to it
 	req.Set("type", DataRequestTypeErase)
 	req.Set("collectionRef", in.Subject.Collection().Id)
 	req.Set("recordRef", in.Subject.Id)
@@ -243,7 +265,7 @@ func newHostedErasure(col *Collection, in HostedErasureInput, days int) *Record 
 		req.Set("statusHash", erasureHash(in.StatusToken))
 	}
 
-	meta := map[string]any{"mode": ErasureModeSelf, "graceDays": days, "proof": in.Proof}
+	meta := map[string]any{"mode": ErasureModeSelf, "graceDays": days, "proof": in.Proof, "assurance": string(in.Assurance)}
 	if in.Provider != "" {
 		meta["provider"] = in.Provider
 	}
@@ -326,6 +348,10 @@ func HostedErasureStateOf(app App, req *Record) *HostedErasureState {
 	case DataRequestStateExpired:
 		return &HostedErasureState{Status: ErasureStatusExpired}
 	case DataRequestStateFailed:
+		if erasureAccountGone(app, req) {
+			return &HostedErasureState{Status: ErasureStatusDeleted, At: req.GetDateTime("completedAt").Time()}
+		}
+
 		return &HostedErasureState{Status: ErasureStatusFailed, Code: erasureFailureCode(req)}
 	case DataRequestStateDone, DataRequestStatePartial:
 		if erasureKeptAccount(app, req) {
@@ -362,6 +388,42 @@ func erasureKeptAccount(app App, req *Record) bool {
 	return slices.ContainsFunc(res.Retained, func(k ErasureRetained) bool {
 		return k.Collection == name && k.Code == "legal_hold"
 	})
+}
+
+// erasureAccountGone: the account of a request that did not end is erased (or
+// its record was deleted another way). The job may still have work left.
+func erasureAccountGone(app App, req *Record) bool {
+	r, err := erasureSubjectOf(app, req)
+
+	return errors.Is(err, sql.ErrNoRows) || (err == nil && IsErasedAccount(r))
+}
+
+// settleFailure ends the parts of a run that gave up. When the account was
+// erased already it is deleted for the person: the rest is left to the
+// operator, and a pending revocation is still tried again.
+func (rc *erasureRun) settleFailure() {
+	res := rc.prog.Result
+
+	if !erasureAccountGone(rc.app, rc.req) || rc.subj == nil {
+		settleErasureProviders(res, nil, nil)
+		dropErasureTokens(rc.app, rc.req)
+
+		return
+	}
+
+	var left []string
+
+	for _, step := range []string{"ban", "audit"} {
+		if !rc.prog.isDone(step) {
+			left = append(left, step)
+		}
+	}
+
+	left = append(left, "finish")
+	res.Errors = append(res.Errors, "The account is erased, but the job gave up before these steps: "+strings.Join(left, ", ")+".")
+
+	rc.app.Logger().Error("An erasure stopped after the account was erased: finish it by hand",
+		"request", rc.req.Id, "steps", left)
 }
 
 // orderErasureRows puts the household rows last: other entries reach rows

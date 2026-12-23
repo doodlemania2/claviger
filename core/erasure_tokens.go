@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/tools/auth"
 	"github.com/doodlemania2/claviger/tools/hook"
 	"github.com/doodlemania2/claviger/tools/types"
@@ -108,22 +107,36 @@ func erasureTokenAAD(requestId string) []byte {
 	return []byte("claviger-erasure-tokens-v1\x00" + requestId)
 }
 
-// sealErasureTokens puts the tokens on the request (which must have its id).
-func sealErasureTokens(app App, ctx context.Context, req *Record, tokens []ErasureProviderToken) error {
+// sealErasureTokens returns the tokens in their stored form, for the request
+// with this id. When they cannot be sealed they stay in memory: a deletion does
+// not wait for a key service. Call it outside a transaction.
+func sealErasureTokens(app App, ctx context.Context, id string, tokens []ErasureProviderToken) string {
 	if len(tokens) == 0 {
-		return nil
+		return ""
 	}
 
+	s, err := sealErasureTokensWithKEK(app, ctx, id, tokens)
+	if err != nil {
+		app.Logger().Warn("The provider tokens of an erasure are kept in memory only", "request", id, "error", err.Error())
+		erasureMemoryTokens(app).set(id, tokens)
+
+		s = &erasureSealed{Memory: true}
+	}
+
+	raw, _ := json.Marshal(s)
+
+	return string(raw)
+}
+
+func sealErasureTokensWithKEK(app App, ctx context.Context, id string, tokens []ErasureProviderToken) (*erasureSealed, error) {
 	src, err := FieldKeySourceLoader(app)
 	if err != nil {
-		erasureMemoryTokens(app).set(req.Id, tokens)
-
-		return storeErasureSealed(req, &erasureSealed{Memory: true})
+		return nil, err
 	}
 
 	plain, err := json.Marshal(tokens)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	dek := make([]byte, 32)
@@ -131,31 +144,20 @@ func sealErasureTokens(app App, ctx context.Context, req *Record, tokens []Erasu
 
 	aead, err := erasureTokenCipher(dek)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	wrapped, err := src.Wrap(ctx, dek)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	nonce := make([]byte, aead.NonceSize())
 	_, _ = rand.Read(nonce)
 
-	return storeErasureSealed(req, &erasureSealed{
-		KekId: src.KeyID(), Wrapped: wrapped, Data: aead.Seal(nonce, nonce, plain, erasureTokenAAD(req.Id)),
-	})
-}
-
-func storeErasureSealed(req *Record, s *erasureSealed) error {
-	raw, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-
-	req.Set(erasureTokenField, string(raw))
-
-	return nil
+	return &erasureSealed{
+		KekId: src.KeyID(), Wrapped: wrapped, Data: aead.Seal(nonce, nonce, plain, erasureTokenAAD(id)),
+	}, nil
 }
 
 func erasureSealedOf(req *Record) *erasureSealed {
@@ -172,7 +174,10 @@ func erasureSealedOf(req *Record) *erasureSealed {
 	return s
 }
 
-var errErasureTokensUnreadable = errors.New("the stored provider tokens cannot be read")
+var (
+	errErasureTokensUnreadable = errors.New("the stored provider tokens cannot be read")
+	errErasureTokensLocked     = errors.New("the key of the stored provider tokens is not available")
+)
 
 // openErasureTokens returns the tokens of a request.
 func openErasureTokens(app App, ctx context.Context, req *Record) ([]ErasureProviderToken, error) {
@@ -191,12 +196,12 @@ func openErasureTokens(app App, ctx context.Context, req *Record) ([]ErasureProv
 
 	src, err := FieldKeySourceLoader(app)
 	if err != nil {
-		return nil, errErasureTokensUnreadable
+		return nil, errErasureTokensLocked
 	}
 
 	dek, err := src.Unwrap(ctx, s.KekId, s.Wrapped)
 	if err != nil {
-		return nil, errErasureTokensUnreadable
+		return nil, errErasureTokensLocked
 	}
 
 	aead, err := erasureTokenCipher(dek)
@@ -314,12 +319,18 @@ func (rc *erasureRun) stepProviders() error {
 		return nil
 	}
 
-	return scheduleErasureRevocation(rc.app, rc.ctx, rc.req, left, 1)
+	scheduleErasureRevocation(rc.req, 1)
+
+	return nil
 }
 
 func (rc *erasureRun) revokeLink(provider string, held bool, tokens []ErasureProviderToken, openErr error) (string, []ErasureProviderToken) {
 	if held {
 		return ErasureProviderKept, nil // the account stays, and so does its sign-in
+	}
+
+	if errors.Is(openErr, errErasureTokensLocked) {
+		return ErasureProviderPending, []ErasureProviderToken{{Provider: provider}}
 	}
 
 	if openErr != nil {
@@ -339,129 +350,6 @@ func (rc *erasureRun) revokeLink(provider string, held bool, tokens []ErasurePro
 	}
 
 	return ErasureProviderNotAvailable, nil
-}
-
-// scheduleErasureRevocation seals what is left for another try.
-func scheduleErasureRevocation(app App, ctx context.Context, req *Record, left []ErasureProviderToken, attempts int) error {
-	if err := sealErasureTokens(app, ctx, req, left); err != nil {
-		return err
-	}
-
-	s := erasureSealedOf(req)
-	s.Attempts = attempts
-	s.Next = time.Now().Add(min(erasureRevokeFirstWait<<(attempts-1), erasureRevokeMaxWait))
-
-	return storeErasureSealed(req, s)
-}
-
-// RetryErasureRevocations tries the revocations that did not work when their
-// erasure ran. It returns how many requests it looked at.
-func RetryErasureRevocations(app App, now time.Time) (int, error) {
-	if !ErasureAvailable(app) {
-		return 0, nil
-	}
-
-	var reqs []*Record
-
-	err := app.RecordQuery(CollectionNameDataRequests).
-		AndWhere(dbx.HashExp{"type": DataRequestTypeErase}).
-		AndWhere(dbx.In("state", DataRequestStateDone, DataRequestStatePartial)).
-		AndWhere(dbx.NewExp("[[" + erasureTokenField + "]] != ''")).
-		Limit(100).
-		All(&reqs)
-	if err != nil {
-		return 0, err
-	}
-
-	n := 0
-
-	for _, req := range reqs {
-		if s := erasureSealedOf(req); s != nil && s.Next.After(now) {
-			continue
-		}
-
-		n++
-
-		if err := retryErasureRevocation(app, req); err != nil {
-			app.Logger().Warn("Failed to save a provider revocation", "request", req.Id, "error", err.Error())
-		}
-	}
-
-	return n, nil
-}
-
-func retryErasureRevocation(app App, req *Record) error {
-	ctx := context.Background()
-
-	attempts := 1
-	if s := erasureSealedOf(req); s != nil {
-		attempts = s.Attempts + 1
-	}
-
-	col, colErr := app.FindCachedCollectionByNameOrId(req.GetString("collectionRef"))
-	tokens, err := openErasureTokens(app, ctx, req)
-	usable := err == nil && colErr == nil
-
-	var left []ErasureProviderToken
-
-	done := map[string]string{}
-
-	if !usable {
-		tokens = nil // they cannot be read any more: given up
-	}
-
-	for _, t := range tokens {
-		if revokeErasureToken(app, ctx, col, req.Id, t) {
-			done[t.Provider] = ErasureProviderRevoked
-		} else if attempts < erasureRevokeAttempts {
-			left = append(left, t)
-		}
-	}
-
-	res := &ErasureResult{}
-	_ = req.UnmarshalJSONField("result", res)
-	settleErasureProviders(res, done, left)
-	req.Set("result", res)
-
-	if len(left) == 0 {
-		dropErasureTokens(app, req)
-	} else if err := scheduleErasureRevocation(app, ctx, req, left, attempts); err != nil {
-		return err
-	}
-
-	warnFailedRevocations(app, req, res)
-
-	return app.UnsafeWithoutHooks().SaveNoValidate(req)
-}
-
-func warnFailedRevocations(app App, req *Record, res *ErasureResult) {
-	for _, p := range res.Providers {
-		if p.Status == ErasureProviderFailed {
-			app.Logger().Warn("Gave up revoking a provider token of an erasure", "request", req.Id, "provider", p.Provider)
-		}
-	}
-}
-
-// settleErasureProviders moves the pending entries on: revoked, still pending,
-// or failed for good.
-func settleErasureProviders(res *ErasureResult, done map[string]string, left []ErasureProviderToken) {
-	waiting := map[string]bool{}
-	for _, t := range left {
-		waiting[t.Provider] = true
-	}
-
-	for i := range res.Providers {
-		p := &res.Providers[i]
-
-		if p.Status != ErasureProviderPending || waiting[p.Provider] {
-			continue
-		}
-
-		p.Status = ErasureProviderFailed
-		if s := done[p.Provider]; s != "" {
-			p.Status = s
-		}
-	}
 }
 
 // expireErasureRequest ends a request nobody confirmed. The caller saves it.

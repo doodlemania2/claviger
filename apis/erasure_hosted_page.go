@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/doodlemania2/claviger/core"
@@ -244,9 +245,25 @@ func hostedErasureNames(e *core.RequestEvent, list []core.OAuth2ProviderConfig) 
 	return out
 }
 
+// hostedErasureMask is enough of an address to recognize one's own. The page
+// belongs to whoever opened it first, which can be someone else.
+func hostedErasureMask(email string) string {
+	name, domain, ok := strings.Cut(email, "@")
+	if !ok || name == "" || domain == "" {
+		return ""
+	}
+
+	out := string([]rune(name)[:1]) + "***@" + string([]rune(domain)[:1]) + "***"
+	if i := strings.LastIndex(domain, "."); i > 0 {
+		out += domain[i:]
+	}
+
+	return out
+}
+
 // hostedErasureState answers with the step the person is at.
 func hostedErasureState(c *hostedErasureCtx) error {
-	out := map[string]any{"account": c.rec.Email()}
+	out := map[string]any{"account": hostedErasureMask(c.rec.Email())}
 
 	if !c.attempt.proof.fresh() {
 		out["step"] = "prove"
@@ -254,18 +271,19 @@ func hostedErasureState(c *hostedErasureCtx) error {
 		out["password"] = c.methods.password
 		out["providers"] = []any{}
 
-		if !c.methods.passkey {
+		if !c.methods.only {
 			out["providers"] = hostedErasureNames(c.RequestEvent, c.methods.providers)
 		}
 
 		return c.JSON(http.StatusOK, out)
 	}
 
-	days := core.ErasureGraceDaysFor(c.App, c.rec.Collection())
+	plan := core.HostedErasurePlan(c.App, c.rec.Collection(), c.attempt.proof.assurance)
 
+	out["account"] = c.rec.Email()
 	out["step"] = "confirm"
-	out["email"] = !core.ErasureSkipsEmail(c.App, c.rec.Collection(), c.attempt.proof.strong)
-	out["days"] = days
+	out["email"] = plan.Email
+	out["days"] = plan.Days
 	out["disconnect"] = hostedErasureNames(c.RequestEvent, c.methods.revocable(c.attempt.tokens))
 
 	return c.JSON(http.StatusOK, out)
@@ -320,12 +338,14 @@ func hostedErasurePasskeyBegin(c *hostedErasureCtx) error {
 }
 
 func hostedErasurePasskeyFinish(c *hostedErasureCtx) error {
-	err := finishOwnPasskeyAssertion(c.App, c.rec, hostedErasurePurpose(c.attempt.ref), c.form.SessionToken, c.body)
+	id, err := finishOwnPasskeyAssertion(c.App, c.rec, hostedErasurePurpose(c.attempt.ref), c.form.SessionToken, c.body)
 	if err != nil {
 		return &hostedErasureFailure{http.StatusBadRequest, "passkey"}
 	}
 
-	return c.proved(&hostedErasureProof{method: core.ErasureProofPasskey, strong: true, at: time.Now()}, nil)
+	return c.proved(&hostedErasureProof{
+		method: core.ErasureProofPasskey, at: time.Now(), assurance: hostedErasurePasskeyWorth(c.App, c.rec, id),
+	}, nil)
 }
 
 func hostedErasurePasswordProof(c *hostedErasureCtx) error {
@@ -337,14 +357,16 @@ func hostedErasurePasswordProof(c *hostedErasureCtx) error {
 		return f
 	}
 
-	return c.proved(&hostedErasureProof{method: core.ErasureProofPassword, at: time.Now()}, nil)
+	return c.proved(&hostedErasureProof{
+		method: core.ErasureProofPassword, at: time.Now(), assurance: core.ErasureAssuranceKnown,
+	}, nil)
 }
 
-// hostedErasureMaySignIn: a provider is a proof only for an account without a
-// passkey. Once there is a proof, a sign-in can still fetch a token to revoke.
+// hostedErasureMaySignIn: a provider is no proof for an account that has had a
+// passkey for a while. Once there is a proof, a sign-in can still fetch a token to revoke.
 func hostedErasureMaySignIn(c *hostedErasureCtx, name string) *core.OAuth2ProviderConfig {
 	cfg := c.methods.provider(name)
-	if cfg == nil || (!c.attempt.proof.fresh() && c.methods.passkey) {
+	if cfg == nil || (!c.attempt.proof.fresh() && c.methods.only) {
 		return nil
 	}
 
@@ -429,7 +451,7 @@ func hostedErasureConfirm(c *hostedErasureCtx) error {
 	ctx := core.WithAuditContext(context.WithoutCancel(c.Request.Context()), core.NewAuditActorFromRecord(c.rec), c.RealIP())
 
 	req, err := core.RequestHostedErasure(c.App, core.HostedErasureInput{
-		Subject: c.rec, Proof: a.proof.method, Provider: a.proof.provider, Strong: a.proof.strong,
+		Subject: c.rec, Proof: a.proof.method, Provider: a.proof.provider, Assurance: a.proof.assurance,
 		Client: a.client, StatusToken: a.statusToken, Tokens: a.tokens, IP: c.RealIP(), Ctx: ctx,
 	})
 	if err != nil {

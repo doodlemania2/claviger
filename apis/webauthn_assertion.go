@@ -1,6 +1,7 @@
 package apis
 
 import (
+	"encoding/base64"
 	"errors"
 
 	"github.com/doodlemania2/claviger/core"
@@ -41,53 +42,53 @@ func beginOwnPasskeyAssertion(app core.App, record *core.Record, purpose string)
 
 // finishOwnPasskeyAssertion verifies the browser's answer with the checks of a
 // sign-in: single-use session, purpose, owner, signature, origin and clone
-// detection. It issues no token.
-func finishOwnPasskeyAssertion(app core.App, record *core.Record, purpose, sessionToken string, body []byte) error {
+// detection. It returns the id of the passkey and issues no token.
+func finishOwnPasskeyAssertion(app core.App, record *core.Record, purpose, sessionToken string, body []byte) (string, error) {
 	entry, err := retrieveWebAuthnSession(app, sessionToken)
 	if err != nil {
-		return errPasskeyAssertion
+		return "", errPasskeyAssertion
 	}
 	defer deleteWebAuthnSession(app, sessionToken)
 
 	if entry.Decoy || entry.Purpose != purpose || !constantTimeIdentityCompare(entry.RecordId, record.Id) {
-		return errPasskeyAssertion
+		return "", errPasskeyAssertion
 	}
 
 	return checkOwnPasskeyAssertion(app, record, entry.Session, body)
 }
 
 // checkOwnPasskeyAssertion validates the answer of the authenticator.
-func checkOwnPasskeyAssertion(app core.App, record *core.Record, session *webauthn.SessionData, body []byte) error {
+func checkOwnPasskeyAssertion(app core.App, record *core.Record, session *webauthn.SessionData, body []byte) (string, error) {
 	collection := record.Collection()
 
 	wa, err := initWebAuthnFor(app, collection)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	creds, _, err := loadUserCredentialsFor(app, collection, record)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(body)
 	if err != nil {
-		return errPasskeyAssertion
+		return "", errPasskeyAssertion
 	}
 
 	cred, err := wa.ValidateLogin(&webauthnUserAdapter{record: record, credentials: creds}, *session, parsed)
 	if err != nil || cred == nil {
-		return errPasskeyAssertion
+		return "", errPasskeyAssertion
 	}
 
 	if cred.Authenticator.CloneWarning {
 		app.Logger().Warn("webauthn_clone_warning", "recordId", record.Id, "collectionId", collection.Id,
 			"reportedSignCount", cred.Authenticator.SignCount, "context", "erasure")
 
-		return errPasskeyAssertion
+		return "", errPasskeyAssertion
 	}
 
 	recordWebAuthnCredentialUse(app, collection, record, cred)
 
-	return nil
+	return base64.RawURLEncoding.EncodeToString(cred.ID), nil
 }

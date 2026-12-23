@@ -30,21 +30,29 @@ type ErasureConfig struct {
 
 // ErasurePolicy is how the accounts of one auth collection are erased.
 type ErasurePolicy struct {
-	// GraceDays replaces the instance's grace period: 0 to 30, unset (null)
-	// keeps it.
+	// GraceDays replaces the instance's grace period for a deletion made on the
+	// hosted page: 0 to 30, unset (null) keeps it.
 	GraceDays *int `form:"graceDays" json:"graceDays"`
 
 	// SkipEmail starts a deletion made on the hosted page /account/delete
-	// without the emailed confirmation, when the person proved it with a
-	// passkey or a fresh provider sign-in. It never applies to a password, or
-	// to a request made another way.
+	// without the emailed confirmation, when the proof is strong: a passkey, or
+	// a sign-in the provider says was made just now. With GraceDays 0 such a
+	// deletion is immediate.
 	SkipEmail bool `form:"skipEmail" json:"skipEmail"`
+
+	// WaitDays lets a waiting period take the place of the emailed confirmation
+	// when the proof is not strong: 1 to 30 days in which the account is locked
+	// and the person can cancel. The email is then only a notice. 0 (unset)
+	// turns it off, so the emailed link is needed. It never applies to a sign-in
+	// that was connected to the account recently.
+	WaitDays int `form:"waitDays" json:"waitDays"`
 }
 
 // Validate makes ErasurePolicy validatable by implementing [validation.Validatable] interface.
 func (p ErasurePolicy) Validate() error {
 	return validation.ValidateStruct(&p,
 		validation.Field(&p.GraceDays, validation.Min(0), validation.Max(ErasureMaxGraceDays)),
+		validation.Field(&p.WaitDays, validation.Min(0), validation.Max(ErasureMaxGraceDays)),
 	)
 }
 
@@ -62,13 +70,36 @@ func erasurePolicy(app App, col *Collection) ErasurePolicy {
 	return app.Settings().Erasure.Collections[col.Name]
 }
 
-// ErasureGraceDaysFor returns the grace period of the accounts of a collection.
-func ErasureGraceDaysFor(app App, col *Collection) int {
-	if d := erasurePolicy(app, col).GraceDays; d != nil {
-		return min(max(*d, 0), ErasureMaxGraceDays)
+// ErasurePlan is what follows when a person confirms a deletion on the page.
+type ErasurePlan struct {
+	// Email is true when nothing happens until the emailed link is opened.
+	Email bool
+
+	// Days is the grace period after that, in which the person can cancel.
+	Days int
+}
+
+// HostedErasurePlan decides what a proof is enough for. Without a strong proof
+// a deletion always waits for the emailed link or for at least a day, whatever
+// the settings say.
+func HostedErasurePlan(app App, col *Collection, a ErasureAssurance) ErasurePlan {
+	p := erasurePolicy(app, col)
+
+	days := ErasureGraceDays(app)
+	if p.GraceDays != nil {
+		days = min(max(*p.GraceDays, 0), ErasureMaxGraceDays)
 	}
 
-	return ErasureGraceDays(app)
+	switch {
+	case a == ErasureAssuranceStrong && p.SkipEmail:
+		return ErasurePlan{Days: days}
+	case a != ErasureAssuranceStrong && a != ErasureAssuranceKnown:
+		return ErasurePlan{Email: true, Days: max(days, ErasureGraceDays(app), 1)}
+	case p.WaitDays > 0:
+		return ErasurePlan{Days: min(p.WaitDays, ErasureMaxGraceDays)}
+	}
+
+	return ErasurePlan{Email: true, Days: days}
 }
 
 // ErasureGraceDays returns the effective grace period in days.

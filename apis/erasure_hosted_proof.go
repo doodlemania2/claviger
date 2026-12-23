@@ -11,6 +11,7 @@ import (
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/auth"
 	"github.com/doodlemania2/claviger/tools/security"
+	"github.com/doodlemania2/claviger/tools/types"
 	"golang.org/x/oauth2"
 )
 
@@ -19,6 +20,7 @@ import (
 // hostedErasureMethods is what the account can prove itself with.
 type hostedErasureMethods struct {
 	passkey   bool
+	only      bool // the passkey is the only proof
 	password  bool
 	providers []core.OAuth2ProviderConfig // linked to the account and set up
 }
@@ -27,16 +29,11 @@ func hostedErasureMethodsOf(app core.App, rec *core.Record) (*hostedErasureMetho
 	col := rec.Collection()
 	m := &hostedErasureMethods{}
 
-	if col.WebAuthn.Enabled {
-		n, err := countUsablePasskeys(app, col, rec)
-		if err != nil {
-			return nil, err
-		}
-
-		m.passkey = n > 0
+	if err := m.loadPasskeys(app, rec); err != nil {
+		return nil, err
 	}
 
-	m.password = !m.passkey && col.PasswordAuth.Enabled
+	m.password = !m.only && col.PasswordAuth.Enabled
 
 	if !col.OAuth2.Enabled {
 		return m, nil
@@ -54,6 +51,26 @@ func hostedErasureMethodsOf(app core.App, rec *core.Record) (*hostedErasureMetho
 	}
 
 	return m, nil
+}
+
+func (m *hostedErasureMethods) loadPasskeys(app core.App, rec *core.Record) error {
+	if !rec.Collection().WebAuthn.Enabled {
+		return nil
+	}
+
+	rows, scope, err := loadWebAuthnCredentialRows(app, rec.Collection(), rec)
+	if err != nil {
+		return err
+	}
+
+	for _, r := range rows {
+		if scope.usable(r) {
+			m.passkey = true
+			m.only = m.only || hostedErasureSettled(rec, r.GetDateTime("created"))
+		}
+	}
+
+	return nil
 }
 
 func (m *hostedErasureMethods) provider(name string) *core.OAuth2ProviderConfig {
@@ -81,16 +98,67 @@ func (m *hostedErasureMethods) revocable(have []core.ErasureProviderToken) []cor
 	return out
 }
 
-// hostedErasureStrong: an account with a second factor is only proved for
-// certain by a passkey.
-func hostedErasureStrong(app core.App, rec *core.Record, strong bool) bool {
-	if !strong || rec.Collection().MFA.Enabled {
+// a sign-in connected to an account more recently than this may be a thief's
+const hostedErasureSettledAge = 30 * 24 * time.Hour
+
+// hostedErasureSettled reports whether a sign-in method that was added at this
+// time is the person's own beyond doubt: it has been there for a while, or it
+// came with the account. Whoever holds a stolen session can connect their own
+// provider account to it, and would then prove the deletion with that.
+func hostedErasureSettled(rec *core.Record, added types.DateTime) bool {
+	if added.IsZero() {
 		return false
 	}
 
-	totp, err := core.HasActiveTOTP(app, rec)
+	if time.Since(added.Time()) >= hostedErasureSettledAge {
+		return true
+	}
 
-	return err == nil && !totp
+	// only the date Claviger sets itself: nobody can write it
+	if _, ok := rec.Collection().Fields.GetByName("created").(*core.AutodateField); !ok {
+		return false
+	}
+
+	made := rec.GetDateTime("created")
+
+	return !made.IsZero() && added.Time().Sub(made.Time()).Abs() < time.Minute
+}
+
+// hostedErasureSignInWorth: an account with a second factor is only proved for
+// certain by a passkey.
+func hostedErasureSignInWorth(app core.App, rec *core.Record, linked types.DateTime, fresh bool) core.ErasureAssurance {
+	if !hostedErasureSettled(rec, linked) {
+		return core.ErasureAssuranceRecent
+	}
+
+	if !fresh || rec.Collection().MFA.Enabled {
+		return core.ErasureAssuranceKnown
+	}
+
+	if totp, err := core.HasActiveTOTP(app, rec); err != nil || totp {
+		return core.ErasureAssuranceKnown
+	}
+
+	return core.ErasureAssuranceStrong
+}
+
+// hostedErasurePasskeyWorth: a new passkey is worth no more than a new link.
+// The first one only takes a recent sign-in (requirePasskeyEnrolmentProof), and
+// a link someone else just made gives them that. For the same reason a new
+// passkey does not shut out the sign-ins the account had before it.
+func hostedErasurePasskeyWorth(app core.App, rec *core.Record, credentialId string) core.ErasureAssurance {
+	rows, _, err := loadWebAuthnCredentialRows(app, rec.Collection(), rec)
+	if err != nil {
+		return core.ErasureAssuranceRecent
+	}
+
+	for _, r := range rows {
+		if r.GetString("credentialId") == credentialId && hostedErasureSettled(rec, r.GetDateTime("created")) {
+			return core.ErasureAssuranceStrong
+		}
+	}
+
+	return core.ErasureAssuranceRecent
 }
 
 // ---- a sign-in at the provider ------------------------------------------------
@@ -208,27 +276,28 @@ func hostedErasureReturn(e *core.RequestEvent, a *hostedErasure, rec *core.Recor
 		"collectionRef": rec.Collection().Id, "provider": cfg.Name, "providerId": user.Id,
 	})
 	if err != nil || link.RecordRef() != rec.Id {
+		e.App.Logger().Warn("An account deletion was tried with a sign-in that is not connected to the account",
+			"collection", rec.Collection().Name, "record", rec.Id, "provider", cfg.Name, "userIP", e.RealIP())
+
 		return nil, nil, errHostedErasureWrongAccount
 	}
 
-	strong, err := hostedErasureFreshLogin(cfg.Name, token, a.nonce, a.leftAt)
+	fresh, err := hostedErasureFreshLogin(cfg.Name, token, a.nonce, a.leftAt)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	return &hostedErasureProof{
 		method: core.ErasureProofProvider, provider: cfg.Name, at: time.Now(),
-		strong: hostedErasureStrong(e.App, rec, strong),
+		assurance: hostedErasureSignInWorth(e.App, rec, link.Created(), fresh),
 	}, hostedErasureToken(provider, cfg.Name, token), nil
 }
 
-// hostedErasureFreshLogin reports whether the sign-in counts as a strong proof.
+// hostedErasureFreshLogin reports whether the provider says that the person
+// signed in just now. No provider is believed without saying so.
 //
-// Apple is the exception in both directions. It neither documents a way to
-// force a sign-in nor promises an auth_time, so a missing or old one proves
-// nothing. What it does is ask the person on its own sheet each time. That is
-// accepted as strong when the token does not say the sign-in is old; skipEmail
-// is off by default, and the spec tells an operator what they accept.
+// An old sign-in is refused, so that the person tries again, only where a new
+// one was asked for. Apple has no way to ask, so there it just does not count.
 func hostedErasureFreshLogin(name string, token *oauth2.Token, nonce string, leftAt time.Time) (bool, error) {
 	fresh, err := oauth2FreshLogin(name, token, nonce, leftAt)
 
@@ -241,7 +310,7 @@ func hostedErasureFreshLogin(name string, token *oauth2.Token, nonce string, lef
 		return false, errHostedErasureProvider
 	}
 
-	return fresh || name == auth.NameApple, nil
+	return fresh, nil
 }
 
 func hostedErasureToken(provider auth.Provider, name string, token *oauth2.Token) *core.ErasureProviderToken {

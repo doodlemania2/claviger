@@ -90,6 +90,7 @@ func (env *hostedErasureEnv) policy(t *testing.T, p core.ErasurePolicy) {
 func (env *hostedErasureEnv) immediate(t *testing.T) {
 	zero := 0
 	env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true})
+	env.apple.fresh = true
 }
 
 func (env *hostedErasureEnv) begin(t *testing.T, u *core.Record) (ref, statusToken string) {
@@ -250,7 +251,7 @@ func TestHostedErasureWithAppleDeletesAndRevokes(t *testing.T) {
 	}
 
 	st, _ := env.call(t, c, "account-deletion/state", ref, nil)
-	if st["step"] != "prove" || st["passkey"] != false || len(st["providers"].([]any)) != 1 || st["account"] != "apple-person@example.com" {
+	if st["step"] != "prove" || st["passkey"] != false || len(st["providers"].([]any)) != 1 || st["account"] != "a***@e***.com" {
 		t.Fatalf("state %v", st)
 	}
 
@@ -517,11 +518,9 @@ func TestHostedErasureWithThePasswordAlwaysSendsTheEmail(t *testing.T) {
 	}
 }
 
-func TestHostedErasureOfAnAccountWithAPasskey(t *testing.T) {
-	t.Parallel()
-
-	env := newHostedErasureEnv(t)
-	env.immediate(t)
+// passkey adds a passkey to the account.
+func (env *hostedErasureEnv) passkey(t *testing.T) *softAuthenticator {
+	t.Helper()
 
 	auth := newSoftAuthenticator(t, "localhost")
 	wc := core.NewWebAuthnCredential(env.app)
@@ -534,6 +533,17 @@ func TestHostedErasureOfAnAccountWithAPasskey(t *testing.T) {
 	if err := env.app.Save(wc); err != nil {
 		t.Fatal(err)
 	}
+
+	return auth
+}
+
+func TestHostedErasureOfAnAccountWithAPasskey(t *testing.T) {
+	t.Parallel()
+
+	env := newHostedErasureEnv(t)
+	env.immediate(t)
+
+	auth := env.passkey(t)
 
 	c := newBrowser(t)
 	ref, _ := env.begin(t, env.user)

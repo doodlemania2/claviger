@@ -84,7 +84,7 @@ func (w *erWorld) linkApple(t *testing.T, u *core.Record) {
 
 func hostedInput(w *erWorld, u *core.Record) core.HostedErasureInput {
 	return core.HostedErasureInput{
-		Subject: u, Proof: core.ErasureProofProvider, Provider: "apple", Strong: true, Client: "client-1",
+		Subject: u, Proof: core.ErasureProofProvider, Provider: "apple", Assurance: core.ErasureAssuranceStrong, Client: "client-1",
 		StatusToken: hostedStatusToken, Ctx: w.ctx,
 		Tokens: []core.ErasureProviderToken{{Provider: "apple", Token: hostedAppleToken, Hint: "refresh_token"}},
 	}
@@ -195,7 +195,7 @@ func TestHostedErasureSkipsTheEmailOnlyForAStrongProofAndASettingOfTheCollection
 	hostedPolicy(t, w, core.ErasurePolicy{GraceDays: zero(), SkipEmail: true})
 
 	weak := hostedInput(w, w.fresh(t, w.users["mix"]))
-	weak.Strong = false
+	weak.Assurance = core.ErasureAssuranceKnown
 
 	req := w.hosted(t, weak)
 	if req.GetString("state") != core.DataRequestStateAwaitingConfirmation {
@@ -239,9 +239,9 @@ func TestHostedErasureSettingDoesNotTouchTheOrdinaryRequest(t *testing.T) {
 		t.Fatalf("state %s", req.GetString("state"))
 	}
 
-	if other := core.NewAuthCollection("others"); core.ErasureGraceDaysFor(w.app(), other) != core.ErasureDefaultGraceDays ||
-		core.ErasureSkipsEmail(w.app(), other, true) {
-		t.Fatal("the setting of one collection leaks into another")
+	want := core.ErasurePlan{Email: true, Days: core.ErasureDefaultGraceDays}
+	if got := core.HostedErasurePlan(w.app(), core.NewAuthCollection("others"), core.ErasureAssuranceStrong); got != want {
+		t.Fatalf("the setting of one collection leaks into another: %+v", got)
 	}
 }
 
@@ -455,5 +455,115 @@ func TestErasurePolicyIsValidated(t *testing.T) {
 	w.app().Settings().Erasure.Collections = map[string]core.ErasurePolicy{"users": {GraceDays: &days}}
 	if err := w.app().Save(w.app().Settings()); err == nil {
 		t.Fatal("31 days of grace were accepted")
+	}
+
+	for _, n := range []int{-1, 31} {
+		w.app().Settings().Erasure.Collections = map[string]core.ErasurePolicy{"users": {WaitDays: n}}
+		if err := w.app().Save(w.app().Settings()); err == nil {
+			t.Fatalf("a waiting period of %d days was accepted", n)
+		}
+	}
+}
+
+func TestHostedErasurePlan(t *testing.T) {
+	w := newErWorld(t)
+	users := w.users["mix"].Collection()
+	strong, known, recent := core.ErasureAssuranceStrong, core.ErasureAssuranceKnown, core.ErasureAssuranceRecent
+	link := core.ErasurePlan{Email: true, Days: 14}
+
+	for name, c := range map[string]struct {
+		policy core.ErasurePolicy
+		want   map[core.ErasureAssurance]core.ErasurePlan
+	}{
+		"defaults":  {want: map[core.ErasureAssurance]core.ErasurePlan{strong: link, known: link, recent: link, "": link}},
+		"skipEmail": {core.ErasurePolicy{SkipEmail: true}, map[core.ErasureAssurance]core.ErasurePlan{strong: {Days: 14}, known: link, recent: link}},
+		"at once": {
+			core.ErasurePolicy{GraceDays: zero(), SkipEmail: true},
+			map[core.ErasureAssurance]core.ErasurePlan{strong: {}, known: {Email: true}, recent: link, "": link},
+		},
+		"waitDays": {
+			core.ErasurePolicy{WaitDays: 7},
+			map[core.ErasureAssurance]core.ErasurePlan{strong: {Days: 7}, known: {Days: 7}, recent: link, "": link},
+		},
+		"both": {
+			core.ErasurePolicy{GraceDays: zero(), SkipEmail: true, WaitDays: 7},
+			map[core.ErasureAssurance]core.ErasurePlan{strong: {}, known: {Days: 7}, recent: link},
+		},
+	} {
+		w.app().Settings().Erasure.Collections = map[string]core.ErasurePolicy{"users": c.policy}
+
+		for a, want := range c.want {
+			if got := core.HostedErasurePlan(w.app(), users, a); got != want {
+				t.Errorf("%s, %q: %+v, want %+v", name, a, got, want)
+			}
+		}
+	}
+}
+
+// whatever an operator writes, without a strong proof there is a link to open
+// or a day to change one's mind
+func TestHostedErasureIsNeverImmediateWithoutAStrongProof(t *testing.T) {
+	w := newErWorld(t)
+	users := w.users["mix"].Collection()
+	w.app().Settings().Erasure.GraceDays = zero()
+
+	for _, wait := range []int{-5, 0, 1, 99} {
+		for _, skip := range []bool{true, false} {
+			w.app().Settings().Erasure.Collections = map[string]core.ErasurePolicy{"users": {GraceDays: zero(), SkipEmail: skip, WaitDays: wait}}
+
+			for _, a := range []core.ErasureAssurance{core.ErasureAssuranceKnown, core.ErasureAssuranceRecent, "", "made up"} {
+				if p := core.HostedErasurePlan(w.app(), users, a); !p.Email && p.Days < 1 {
+					t.Errorf("waitDays %d, skipEmail %v, %q: %+v", wait, skip, a, p)
+				}
+			}
+
+			if p := core.HostedErasurePlan(w.app(), users, core.ErasureAssuranceRecent); !p.Email || p.Days < 1 {
+				t.Errorf("a recent link: %+v", p)
+			}
+		}
+	}
+}
+
+func TestHostedErasureWaitingPeriodNeedsNoAddress(t *testing.T) {
+	w := newErWorld(t)
+	apple := newFakeAppleRevoke(t, w)
+	hostedKEK(t, w, true)
+	hostedPolicy(t, w, core.ErasurePolicy{WaitDays: 7})
+
+	u := w.fresh(t, w.users["mix"])
+	u.SetEmail("")
+
+	if err := w.app().SaveNoValidate(u); err != nil {
+		t.Fatal(err)
+	}
+
+	w.linkApple(t, u)
+
+	in := hostedInput(w, u)
+	in.Assurance = core.ErasureAssuranceKnown
+	req := w.hosted(t, in)
+
+	left := time.Until(req.GetDateTime("graceUntil").Time())
+	if req.GetString("state") != core.DataRequestStateGrace || left < 6*24*time.Hour || left > 7*24*time.Hour || !core.IsBanned(w.app(), u) {
+		t.Fatalf("state %s, %s left", req.GetString("state"), left)
+	}
+
+	// nothing runs before its time
+	core.ProcessErasures(w.app())
+
+	if hostedStatus(t, w) != core.ErasureStatusScheduled || apple.calls.Load() != 0 {
+		t.Fatalf("status %q", hostedStatus(t, w))
+	}
+
+	req.Set("graceUntil", time.Now().Add(-time.Minute))
+
+	if err := w.app().SaveNoValidate(req); err != nil {
+		t.Fatal(err)
+	}
+
+	w.finish(t, req.Id)
+
+	if hostedStatus(t, w) != core.ErasureStatusDeleted || appleOutcome(t, w, req.Id) != core.ErasureProviderRevoked {
+		t.Fatalf("status %q", hostedStatus(t, w))
 	}
 }

@@ -267,9 +267,8 @@ func (rc *erasureRun) fail(err error) {
 	rc.req.Set("state", DataRequestStateFailed)
 	rc.req.Set("error", truncateString(err.Error(), 2000))
 	rc.req.Set("completedAt", types.NowDateTime())
-	settleErasureProviders(rc.prog.Result, nil, nil)
+	rc.settleFailure()
 	rc.req.Set("result", rc.prog.Result)
-	dropErasureTokens(rc.app, rc.req)
 
 	if saveErr := rc.app.UnsafeWithoutHooks().SaveNoValidate(rc.req); saveErr != nil {
 		rc.app.Logger().Error("Failed to save the failure of an erasure", "request", rc.req.Id, "error", saveErr)

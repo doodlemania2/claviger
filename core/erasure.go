@@ -558,7 +558,7 @@ func RequestErasure(app App, in ErasureRequestInput) (*Record, error) {
 		return nil, err
 	}
 
-	grace := ErasureGraceDaysFor(app, subject.Collection())
+	grace := ErasureGraceDays(app)
 	if in.GraceDays != nil {
 		grace = *in.GraceDays
 	}
@@ -769,6 +769,21 @@ func findErasureByToken(app App, field, token, state string) (*Record, error) {
 // and waits; with 0 it queues the job.
 func startErasureGrace(app App, ctx context.Context, req, subject, actor *Record, ip string, days int) error {
 	cancelToken := security.RandomString(40)
+
+	err := app.RunInTransaction(func(txApp App) error {
+		return beginErasureGrace(txApp, ctx, req, subject, actor, ip, cancelToken, days)
+	})
+	if err != nil {
+		return err
+	}
+
+	erasureGraceStarted(app, req, subject, cancelToken, days)
+
+	return nil
+}
+
+// beginErasureGrace writes the confirmation. app is a transaction.
+func beginErasureGrace(app App, ctx context.Context, req, subject, actor *Record, ip, cancelToken string, days int) error {
 	now := types.NowDateTime()
 
 	req.Set("confirmedAt", now)
@@ -786,53 +801,50 @@ func startErasureGrace(app App, ctx context.Context, req, subject, actor *Record
 		req.Set("state", DataRequestStateQueued)
 	}
 
-	err := app.RunInTransaction(func(txApp App) error {
-		if days > 0 && subject.Collection().IsAuth() {
-			created, err := applyErasureBan(txApp, ctx, req, subject)
-			if err != nil {
-				return err
-			}
-
-			meta["banCreated"] = created
-		}
-
-		req.Set("meta", meta)
-
-		if err := txApp.WithContext(ctx).Save(req); err != nil {
+	if days > 0 && subject.Collection().IsAuth() {
+		created, err := applyErasureBan(app, ctx, req, subject)
+		if err != nil {
 			return err
 		}
 
-		return writeErasureAudit(txApp, ctx, AuditActionErasureConfirm, req, actor, ip, map[string]any{
-			"subjectCollection": subject.Collection().Name,
-			"subjectId":         subject.Id,
-			"graceUntil":        req.GetString("graceUntil"),
-			"graceDays":         days,
-		})
-	})
-	if err != nil {
+		meta["banCreated"] = created
+	}
+
+	req.Set("meta", meta)
+
+	if err := app.WithContext(ctx).Save(req); err != nil {
 		return err
 	}
 
+	return writeErasureAudit(app, ctx, AuditActionErasureConfirm, req, actor, ip, map[string]any{
+		"subjectCollection": subject.Collection().Name,
+		"subjectId":         subject.Id,
+		"graceUntil":        req.GetString("graceUntil"),
+		"graceDays":         days,
+	})
+}
+
+// erasureGraceStarted starts the job, or tells the person when it happens and
+// how to stop it. A failed email only leaves them without the notice.
+func erasureGraceStarted(app App, req, subject *Record, cancelToken string, days int) {
 	if days == 0 {
 		StartErasures(app)
 
-		return nil
+		return
 	}
 
-	// tell them when it happens and how to stop it
-	if ErasureNotifier != nil {
-		if rec, onBehalf := erasureRecipient(app, req, subject); rec != nil && erasureUsableEmail(rec) {
-			err := ErasureNotifier(app, &ErasureNotice{
-				Kind: "grace", Recipient: rec, Subject: subject, OnBehalf: onBehalf, Token: cancelToken,
-				GraceUntil: req.GetDateTime("graceUntil").Time(), GraceDays: days,
-			})
-			if err != nil {
-				app.Logger().Warn("Failed to send the erasure grace notice", "request", req.Id, "error", err.Error())
-			}
-		}
+	rec, onBehalf := erasureRecipient(app, req, subject)
+	if ErasureNotifier == nil || rec == nil || !erasureUsableEmail(rec) {
+		return
 	}
 
-	return nil
+	err := ErasureNotifier(app, &ErasureNotice{
+		Kind: "grace", Recipient: rec, Subject: subject, OnBehalf: onBehalf, Token: cancelToken,
+		GraceUntil: req.GetDateTime("graceUntil").Time(), GraceDays: days,
+	})
+	if err != nil {
+		app.Logger().Warn("Failed to send the erasure grace notice", "request", req.Id, "error", err.Error())
+	}
 }
 
 // applyErasureBan locks the account for the grace period. An existing active
@@ -971,38 +983,6 @@ func CancelErasureByToken(app App, ctx context.Context, token, ip string) (*Reco
 	}
 
 	return app.FindRecordById(CollectionNameDataRequests, req.Id)
-}
-
-// CancelPendingErasureForAccount cancels the erasure that locks the account,
-// after the person proved who they are with a passkey (the sign-in of a locked
-// account). It reports whether one was cancelled.
-func CancelPendingErasureForAccount(app App, ctx context.Context, account *Record, ip string) bool {
-	if account == nil || !ErasureAvailable(app) {
-		return false
-	}
-
-	var reqs []*Record
-
-	err := app.RecordQuery(CollectionNameDataRequests).
-		AndWhere(dbx.HashExp{
-			"type": DataRequestTypeErase, "state": DataRequestStateGrace,
-			"collectionRef": account.Collection().Id, "recordRef": account.Id,
-		}).
-		Limit(1).
-		All(&reqs)
-	if err != nil || len(reqs) == 0 {
-		return false
-	}
-
-	req := reqs[0]
-
-	if err := CancelErasure(app, ctx, req, account, "passkey", ip); err != nil {
-		app.Logger().Warn("Failed to cancel the erasure on a passkey sign-in", "request", req.Id, "error", err.Error())
-
-		return false
-	}
-
-	return true
 }
 
 // ---- job loop ------------------------------------------------------------------
