@@ -22,6 +22,7 @@ const (
 	ErasureProofPasskey  = "passkey"
 	ErasureProofPassword = "password"
 	ErasureProofProvider = "provider"
+	ErasureProofCode     = "code" // sent by email
 )
 
 // ErasureAssurance is how much a proof shows.
@@ -32,6 +33,11 @@ const (
 	// recently, possibly by someone else who got into it. The empty value counts
 	// as this one.
 	ErasureAssuranceRecent ErasureAssurance = "recent"
+
+	// ErasureAssuranceNewPasskey: a passkey added in the last 30 days. Whoever
+	// got into the account could have added it, but it may also be all that a
+	// new person has.
+	ErasureAssuranceNewPasskey ErasureAssurance = "new_passkey"
 
 	// ErasureAssuranceKnown: it is the person's own sign-in, but nothing shows
 	// that they signed in just now.
@@ -63,8 +69,8 @@ const (
 type HostedErasureInput struct {
 	Subject *Record
 
-	// Proof is ErasureProofPasskey, ErasureProofPassword or
-	// ErasureProofProvider; Provider names the provider of the last one.
+	// Proof is one of the ErasureProof... values; Provider names the provider of
+	// ErasureProofProvider.
 	Proof    string
 	Provider string
 
@@ -142,7 +148,12 @@ func RequestHostedErasure(app App, in HostedErasureInput) (*Record, error) {
 		return nil, erasureErr(http.StatusForbidden, ErasureCodeForbidden, "You can only ask for the erasure of your own account.")
 	}
 
-	plan := HostedErasurePlan(app, in.Subject.Collection(), in.Assurance)
+	plan := HostedErasurePlanFor(app, in.Subject, in.Proof, in.Provider, in.Assurance)
+	if plan.CoolDown && !erasureUsableEmail(in.Subject) {
+		return nil, erasureErr(http.StatusConflict, ErasureCodeKeptRecently,
+			"A deletion of this account was stopped less than a day ago. Try again tomorrow.")
+	}
+
 	if plan.Email && !erasureUsableEmail(in.Subject) {
 		return nil, erasureErr(http.StatusConflict, ErasureCodeNoEmail,
 			"There is no usable email address to send the confirmation to.")

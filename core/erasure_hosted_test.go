@@ -469,13 +469,14 @@ func TestHostedErasurePlan(t *testing.T) {
 	w := newErWorld(t)
 	users := w.users["mix"].Collection()
 	strong, known, recent := core.ErasureAssuranceStrong, core.ErasureAssuranceKnown, core.ErasureAssuranceRecent
+	newKey := core.ErasureAssuranceNewPasskey
 	link := core.ErasurePlan{Email: true, Days: 14}
 
 	for name, c := range map[string]struct {
 		policy core.ErasurePolicy
 		want   map[core.ErasureAssurance]core.ErasurePlan
 	}{
-		"defaults":  {want: map[core.ErasureAssurance]core.ErasurePlan{strong: link, known: link, recent: link, "": link}},
+		"defaults":  {want: map[core.ErasureAssurance]core.ErasurePlan{strong: link, known: link, newKey: link, recent: link, "": link}},
 		"skipEmail": {core.ErasurePolicy{SkipEmail: true}, map[core.ErasureAssurance]core.ErasurePlan{strong: {Days: 14}, known: link, recent: link}},
 		"at once": {
 			core.ErasurePolicy{GraceDays: zero(), SkipEmail: true},
@@ -487,7 +488,7 @@ func TestHostedErasurePlan(t *testing.T) {
 		},
 		"both": {
 			core.ErasurePolicy{GraceDays: zero(), SkipEmail: true, WaitDays: 7},
-			map[core.ErasureAssurance]core.ErasurePlan{strong: {}, known: {Days: 7}, recent: link},
+			map[core.ErasureAssurance]core.ErasurePlan{strong: {}, known: {Days: 7}, newKey: {Days: 30}, recent: link},
 		},
 	} {
 		w.app().Settings().Erasure.Collections = map[string]core.ErasurePolicy{"users": c.policy}
@@ -511,7 +512,7 @@ func TestHostedErasureIsNeverImmediateWithoutAStrongProof(t *testing.T) {
 		for _, skip := range []bool{true, false} {
 			w.app().Settings().Erasure.Collections = map[string]core.ErasurePolicy{"users": {GraceDays: zero(), SkipEmail: skip, WaitDays: wait}}
 
-			for _, a := range []core.ErasureAssurance{core.ErasureAssuranceKnown, core.ErasureAssuranceRecent, "", "made up"} {
+			for _, a := range []core.ErasureAssurance{core.ErasureAssuranceKnown, core.ErasureAssuranceNewPasskey, core.ErasureAssuranceRecent, "", "made up"} {
 				if p := core.HostedErasurePlan(w.app(), users, a); !p.Email && p.Days < 1 {
 					t.Errorf("waitDays %d, skipEmail %v, %q: %+v", wait, skip, a, p)
 				}

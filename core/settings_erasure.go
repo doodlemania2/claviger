@@ -44,7 +44,7 @@ type ErasurePolicy struct {
 	// when the proof is not strong: 1 to 30 days in which the account is locked
 	// and the person can cancel. The email is then only a notice. 0 (unset)
 	// turns it off, so the emailed link is needed. It never applies to a sign-in
-	// that was connected to the account recently.
+	// that was connected to the account recently. A new passkey waits 30 days.
 	WaitDays int `form:"waitDays" json:"waitDays"`
 }
 
@@ -68,38 +68,6 @@ func (c ErasureConfig) Validate() error {
 // has none).
 func erasurePolicy(app App, col *Collection) ErasurePolicy {
 	return app.Settings().Erasure.Collections[col.Name]
-}
-
-// ErasurePlan is what follows when a person confirms a deletion on the page.
-type ErasurePlan struct {
-	// Email is true when nothing happens until the emailed link is opened.
-	Email bool
-
-	// Days is the grace period after that, in which the person can cancel.
-	Days int
-}
-
-// HostedErasurePlan decides what a proof is enough for. Without a strong proof
-// a deletion always waits for the emailed link or for at least a day, whatever
-// the settings say.
-func HostedErasurePlan(app App, col *Collection, a ErasureAssurance) ErasurePlan {
-	p := erasurePolicy(app, col)
-
-	days := ErasureGraceDays(app)
-	if p.GraceDays != nil {
-		days = min(max(*p.GraceDays, 0), ErasureMaxGraceDays)
-	}
-
-	switch {
-	case a == ErasureAssuranceStrong && p.SkipEmail:
-		return ErasurePlan{Days: days}
-	case a != ErasureAssuranceStrong && a != ErasureAssuranceKnown:
-		return ErasurePlan{Email: true, Days: max(days, ErasureGraceDays(app), 1)}
-	case p.WaitDays > 0:
-		return ErasurePlan{Days: min(p.WaitDays, ErasureMaxGraceDays)}
-	}
-
-	return ErasurePlan{Email: true, Days: days}
 }
 
 // ErasureGraceDays returns the effective grace period in days.

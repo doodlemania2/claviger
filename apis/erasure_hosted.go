@@ -74,6 +74,7 @@ type hostedErasure struct {
 	nonce    string // of the provider attempt under way
 	leftAt   time.Time
 	proof    *hostedErasureProof
+	mailed   *hostedErasureCode
 	tokens   []core.ErasureProviderToken
 
 	status string // hostedErasureWaiting, ...Confirming, or a final core.ErasureStatus...
@@ -107,7 +108,7 @@ func (s *hostedErasureStore) put(a *hostedErasure) bool {
 		if time.Since(old.expires) > hostedErasureMemory {
 			s.remove(ref)
 		} else if !old.live() && old.status != hostedErasureConfirming {
-			old.tokens, old.proof = nil, nil // nothing outlives its use
+			old.tokens, old.proof, old.mailed = nil, nil, nil // nothing outlives its use
 
 			if ended == nil || old.expires.Before(ended.expires) {
 				ended = old
@@ -168,7 +169,7 @@ func (s *hostedErasureStore) end(ref, status, code string) {
 
 	if a := s.attempts[ref]; a != nil {
 		a.status, a.code = status, code
-		a.tokens, a.proof = nil, nil
+		a.tokens, a.proof, a.mailed = nil, nil, nil
 	}
 }
 

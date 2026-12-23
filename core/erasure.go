@@ -87,6 +87,7 @@ const (
 	ErasureCodeSubject        = "erasure_subject"
 	ErasureCodeLastGuardian   = "last_guardian"
 	ErasureCodeLastOwner      = "last_owner"
+	ErasureCodeKeptRecently   = "kept_recently"
 	ErasureCodeNoEmail        = "no_email"
 	ErasureCodeForbidden      = "forbidden"
 	ErasureCodeIdentityCheck  = "identity_check_required"
@@ -403,7 +404,7 @@ func erasurePreflight(app App, subject *Record) error {
 
 	if len(households) > 0 {
 		return erasureErr(http.StatusConflict, ErasureCodeLastGuardian,
-			"This person is the only active guardian of a household with a child. Add another adult guardian to the household first, or move the child.",
+			"This person is the only active guardian of a household with a child. Ask the office of the organization to add another adult guardian to the household, or to move the child. Then start again.",
 			households...)
 	}
 
@@ -424,7 +425,7 @@ func erasurePreflight(app App, subject *Record) error {
 
 		if len(orgs) > 0 {
 			return erasureErr(http.StatusConflict, ErasureCodeLastOwner,
-				"This person is the only owner of an organization. Make someone else an owner first, or archive the organization.",
+				"This person is the only owner of an organization. Make someone else an owner on the page of the organization, or have the organization archived. Then start again.",
 				orgs...)
 		}
 	}
@@ -1143,6 +1144,7 @@ func ExpireErasureConfirmations(app App) (int, error) {
 
 func (app *BaseApp) registerErasureHooks() {
 	app.hideErasureFields()
+	app.registerExternalAuthOriginHooks()
 
 	// The records API never creates, changes or deletes an erasure request, or a
 	// row of the erasure log: a superuser could otherwise skip the grace period

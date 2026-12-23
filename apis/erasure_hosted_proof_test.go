@@ -16,11 +16,22 @@ import (
 // Fork-local: how much a proof on the page /account/delete is worth
 // (docs/specs/erasure-provider-proof.md, "Strong or not").
 
-func (env *hostedErasureEnv) backdate(t *testing.T, table string, where dbx.HashExp, age time.Duration) {
+// age makes the account's row in a system collection older.
+func (env *hostedErasureEnv) age(t *testing.T, table string, by time.Duration) {
+	t.Helper()
+	env.set(t, table, dbx.Params{"created": types.NowDateTime().Add(-by).String()})
+}
+
+// origin changes what the account's link says about where it came from.
+func (env *hostedErasureEnv) origin(t *testing.T, origin string) {
+	t.Helper()
+	env.set(t, core.CollectionNameExternalAuths, dbx.Params{"origin": origin})
+}
+
+func (env *hostedErasureEnv) set(t *testing.T, table string, vals dbx.Params) {
 	t.Helper()
 
-	res, err := env.app.NonconcurrentDB().Update(table,
-		dbx.Params{"created": types.NowDateTime().Add(-age).String()}, where).Execute()
+	res, err := env.app.NonconcurrentDB().Update(table, vals, dbx.HashExp{"recordRef": env.user.Id}).Execute()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,50 +80,44 @@ func (env *hostedErasureEnv) proveWith(t *testing.T, c *http.Client, ref, provid
 	return env.call(t, c, "oauth2-same-window/erasure", ref, map[string]any{"state": state})
 }
 
-func TestHostedErasureLinkAge(t *testing.T) {
+func TestHostedErasureLinkOrigin(t *testing.T) {
 	t.Parallel()
 
 	const day = 24 * time.Hour
 
+	zero := 0
+	atOnce := [2]any{false, float64(0)}
+	wait := [2]any{false, float64(7)}
+	link := [2]any{true, float64(core.ErasureDefaultGraceDays)}
+
 	for name, c := range map[string]struct {
-		account, link time.Duration
-		strong        bool
+		origin string
+		age    time.Duration
+		want   [2]any
 	}{
-		"added to an old account just now": {account: 400 * day, link: 0},
-		"added 29 days ago":                {account: 400 * day, link: 29 * day},
-		"added 31 days ago":                {account: 400 * day, link: 31 * day, strong: true},
-		"added a day after the sign-up":    {account: 2 * day, link: day},
-		"made by the sign-up, just now":    {strong: true},
-		"made by the sign-up, a week ago":  {account: 7 * day, link: 7*day - time.Second, strong: true},
+		"made the account just now":                {origin: "signup", want: atOnce},
+		"made the account a week ago":              {origin: "signup", age: 7 * day, want: atOnce},
+		"connected just now":                       {want: link},
+		"connected 29 days ago":                    {age: 29 * day, want: link},
+		"connected 31 days ago":                    {age: 31 * day, want: atOnce},
+		"there at the upgrade, two days old":       {origin: "existing", age: 2 * day, want: wait},
+		"there at the upgrade, two months old now": {origin: "existing", age: 60 * day, want: atOnce},
+		"a mark nobody knows is no mark":           {origin: "true", want: link},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newHostedErasureEnv(t)
-			env.immediate(t)
-			env.backdate(t, "users", dbx.HashExp{"id": env.user.Id}, c.account)
-			env.backdate(t, core.CollectionNameExternalAuths, dbx.HashExp{"recordRef": env.user.Id}, c.link)
+			env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true, WaitDays: 7})
+			env.apple.fresh = true
+			env.origin(t, c.origin)
+			env.age(t, core.CollectionNameExternalAuths, c.age)
 
 			b := newBrowser(t)
-			ref, token := env.begin(t, env.user)
+			ref, _ := env.begin(t, env.user)
 			env.open(t, b, ref)
 
 			st, code := env.prove(t, b, ref)
-			if code != "" || st["email"] != !c.strong {
-				t.Fatalf("%q %v", code, st)
-			}
-
-			if c.strong {
-				return
-			}
-
-			// the emailed link, and then never less than the usual grace period
-			if st["days"] != float64(core.ErasureDefaultGraceDays) {
-				t.Fatalf("state %v", st)
-			}
-
-			env.call(t, b, "account-deletion/confirm", ref, nil)
-
-			if s := env.status(t, token); s != "confirm_email" || env.erased(t, env.user) {
-				t.Fatalf("status %q", s)
+			if code != "" || st["email"] != c.want[0] || st["days"] != c.want[1] {
+				t.Fatalf("%q %v, want %v", code, st, c.want)
 			}
 		})
 	}
@@ -270,19 +275,15 @@ func TestHostedErasureWithANewPasskey(t *testing.T) {
 	zero := 0
 	env := newHostedErasureEnv(t)
 	env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true, WaitDays: 7})
-	env.backdate(t, "users", dbx.HashExp{"id": env.user.Id}, 400*24*time.Hour)
-	env.backdate(t, core.CollectionNameExternalAuths, dbx.HashExp{"recordRef": env.user.Id}, 400*24*time.Hour)
 	auth := env.passkey(t)
 
 	c := newBrowser(t)
 	ref, _ := env.begin(t, env.user)
 	env.open(t, c, ref)
 
-	begin, _ := env.call(t, c, "account-deletion/passkey/begin", ref, nil)
-	answer := auth.assertion(t, challengeFrom(t, begin), env.srv.URL, env.user.Id)
-	answer["sessionToken"] = begin["sessionToken"]
-
-	if st, code := env.call(t, c, "account-deletion/passkey/finish", ref, answer); code != "" || st["email"] != true || st["days"] != float64(14) {
+	// a new passkey waits as long as it would take to count as an old one: that
+	// needs no email, and gives a thief nothing that waiting would not
+	if st, code := env.provePasskey(t, c, ref, auth); code != "" || st["email"] != false || st["days"] != float64(30) {
 		t.Fatalf("the new passkey: %q %v", code, st)
 	}
 
@@ -294,16 +295,25 @@ func TestHostedErasureWithANewPasskey(t *testing.T) {
 		t.Fatalf("the sign-in the account always had: %q %v", code, st)
 	}
 
-	// an old passkey is the only proof again
-	env.backdate(t, core.CollectionNameWebAuthnCredentials, dbx.HashExp{"recordRef": env.user.Id}, 60*24*time.Hour)
+	env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true})
 
 	c = newBrowser(t)
 	ref, _ = env.begin(t, env.user)
 	env.open(t, c, ref)
 
-	if st, _ := env.call(t, c, "account-deletion/state", ref, nil); st["passkey"] != true || st["password"] != false || len(st["providers"].([]any)) != 0 {
-		t.Fatalf("%v", st)
+	if st, code := env.provePasskey(t, c, ref, auth); code != "" || st["email"] != true || st["days"] != float64(14) {
+		t.Fatalf("the new passkey without waitDays: %q %v", code, st)
 	}
+}
+
+func (env *hostedErasureEnv) provePasskey(t *testing.T, c *http.Client, ref string, auth *softAuthenticator) (map[string]any, string) {
+	t.Helper()
+
+	begin, _ := env.call(t, c, "account-deletion/passkey/begin", ref, nil)
+	answer := auth.assertion(t, challengeFrom(t, begin), env.srv.URL, env.user.Id)
+	answer["sessionToken"] = begin["sessionToken"]
+
+	return env.call(t, c, "account-deletion/passkey/finish", ref, answer)
 }
 
 func TestHostedErasureTakesNoForms(t *testing.T) {
@@ -433,7 +443,7 @@ func TestHostedErasureRecentLinkDoesNotGetTheWaitingPeriod(t *testing.T) {
 
 	env := newHostedErasureEnv(t)
 	env.policy(t, core.ErasurePolicy{WaitDays: 1})
-	env.backdate(t, "users", dbx.HashExp{"id": env.user.Id}, 400*24*time.Hour)
+	env.origin(t, "")
 
 	c := newBrowser(t)
 	ref, _ := env.begin(t, env.user)
@@ -441,5 +451,49 @@ func TestHostedErasureRecentLinkDoesNotGetTheWaitingPeriod(t *testing.T) {
 
 	if st, code := env.prove(t, c, ref); code != "" || st["email"] != true || st["days"] != float64(14) {
 		t.Fatalf("%q %v", code, st)
+	}
+}
+
+// Losing the passkey must not end in a dead end: with waitDays the older
+// sign-ins may start the wait, and only the wait.
+func TestHostedErasureWithALostPasskey(t *testing.T) {
+	t.Parallel()
+
+	zero := 0
+
+	for name, prove := range map[string]func(env *hostedErasureEnv, c *http.Client, ref string) (map[string]any, string){
+		"Apple": func(env *hostedErasureEnv, c *http.Client, ref string) (map[string]any, string) {
+			return env.prove(t, c, ref)
+		},
+		"password": func(env *hostedErasureEnv, c *http.Client, ref string) (map[string]any, string) {
+			return env.call(t, c, "account-deletion/password", ref, map[string]any{"password": keepPassword})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newHostedErasureEnv(t)
+			env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true, WaitDays: 7})
+			env.apple.fresh = true
+			env.passkey(t)
+			env.age(t, core.CollectionNameWebAuthnCredentials, 60*24*time.Hour)
+
+			c := newBrowser(t)
+			ref, token := env.begin(t, env.user)
+			env.open(t, c, ref)
+
+			st, _ := env.call(t, c, "account-deletion/state", ref, nil)
+			if st["passkey"] != true || st["password"] != true || len(st["providers"].([]any)) != 1 {
+				t.Fatalf("%v", st)
+			}
+
+			if st, code := prove(env, c, ref); code != "" || st["email"] != false || st["days"] != float64(7) {
+				t.Fatalf("%q %v", code, st)
+			}
+
+			env.call(t, c, "account-deletion/confirm", ref, nil)
+
+			if s := env.status(t, token); s != "scheduled" {
+				t.Fatalf("status %q", s)
+			}
+		})
 	}
 }

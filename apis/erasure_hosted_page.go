@@ -1,7 +1,6 @@
 package apis
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -22,6 +21,8 @@ import (
 //	POST /api/account-deletion/passkey/begin    a passkey, for this deletion only
 //	POST /api/account-deletion/passkey/finish
 //	POST /api/account-deletion/password
+//	POST /api/account-deletion/code/send        a code by email (erasure_hosted_code.go)
+//	POST /api/account-deletion/code
 //	POST /api/account-deletion/provider         where to send the browser for a sign-in
 //	POST /api/oauth2-same-window/erasure        the way back (the attempt's cookies have this path without https)
 //	POST /api/account-deletion/confirm          the button: the only call that writes
@@ -37,6 +38,8 @@ func bindHostedErasure(app core.App, rg *router.RouterGroup[*core.RequestEvent])
 	g.POST("/state", hostedErasureCall(hostedErasureState))
 	g.POST("/passkey/begin", hostedErasureCall(hostedErasurePasskeyBegin))
 	g.POST("/passkey/finish", hostedErasureCall(hostedErasurePasskeyFinish))
+	g.POST("/code/send", hostedErasureCall(hostedErasureCodeSend))
+	g.POST("/code", hostedErasureCall(hostedErasureCodeProof))
 	g.POST("/password", hostedErasureCall(hostedErasurePasswordProof))
 	g.POST("/provider", hostedErasureCall(hostedErasureProviderLeave))
 	g.POST("/confirm", hostedErasureCall(hostedErasureConfirm))
@@ -67,6 +70,11 @@ var hostedErasureTemplates = template.Must(template.Must(orgsPageTemplates.Clone
 <div id="providers"></div>
 <form id="pw" hidden>
 <label>{{.Text.T "orgs.erasure.hosted.password"}}<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit" class="secondary">{{.Text.T "orgs.erasure.hosted.continue"}}</button>
+</form>
+<button id="codeSend" type="button" class="secondary" hidden>{{.Text.T "orgs.erasure.hosted.codeSend"}}</button>
+<form id="code" hidden>
+<label>{{.Text.T "orgs.erasure.hosted.code"}}<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
 <button type="submit" class="secondary">{{.Text.T "orgs.erasure.hosted.continue"}}</button>
 </form>
 </section>
@@ -146,6 +154,7 @@ type hostedErasureForm struct {
 	Provider     string `json:"provider"`
 	State        string `json:"state"`
 	Password     string `json:"password"`
+	Code         string `json:"code"`
 	SessionToken string `json:"sessionToken"`
 }
 
@@ -270,21 +279,28 @@ func hostedErasureState(c *hostedErasureCtx) error {
 		out["step"] = "prove"
 		out["passkey"] = c.methods.passkey
 		out["password"] = c.methods.password
+		out["code"] = c.methods.code
 		out["providers"] = []any{}
 
-		if !c.methods.only {
+		if c.methods.others() {
 			out["providers"] = hostedErasureNames(c.RequestEvent, c.methods.providers)
 		}
 
 		return c.JSON(http.StatusOK, out)
 	}
 
-	plan := core.HostedErasurePlan(c.App, c.rec.Collection(), c.attempt.proof.assurance)
+	proof := c.attempt.proof
+	plan := core.HostedErasurePlanFor(c.App, c.rec, proof.method, proof.provider, proof.assurance)
 
 	out["account"] = c.rec.Email()
 	out["step"] = "confirm"
 	out["email"] = plan.Email
 	out["days"] = plan.Days
+
+	if plan.CoolDown {
+		out["coolDown"] = true
+	}
+
 	out["disconnect"] = hostedErasureNames(c.RequestEvent, c.methods.revocable(c.attempt.tokens))
 
 	return c.JSON(http.StatusOK, out)
@@ -292,6 +308,8 @@ func hostedErasureState(c *hostedErasureCtx) error {
 
 // proved stores a proof and answers with the next step.
 func (c *hostedErasureCtx) proved(p *hostedErasureProof, token *core.ErasureProviderToken) error {
+	p.assurance = c.methods.worth(p.method, p.assurance)
+
 	ok := c.update(func(a *hostedErasure) {
 		// a sign-in made only to disconnect a provider does not replace a proof
 		if !a.proof.fresh() {
@@ -363,11 +381,11 @@ func hostedErasurePasswordProof(c *hostedErasureCtx) error {
 	}, nil)
 }
 
-// hostedErasureMaySignIn: a provider is no proof for an account that has had a
-// passkey for a while. Once there is a proof, a sign-in can still fetch a token to revoke.
+// hostedErasureMaySignIn: a provider can be no proof for an account that has had
+// a passkey for a while. Once there is a proof, a sign-in can still fetch a token to revoke.
 func hostedErasureMaySignIn(c *hostedErasureCtx, name string) *core.OAuth2ProviderConfig {
 	cfg := c.methods.provider(name)
-	if cfg == nil || (!c.attempt.proof.fresh() && c.methods.only) {
+	if cfg == nil || (!c.attempt.proof.fresh() && !c.methods.others()) {
 		return nil
 	}
 
@@ -418,82 +436,4 @@ func hostedErasureProviderError(c *hostedErasureCtx, err error) error {
 	c.App.Logger().Warn("The provider sign-in of an account deletion failed", "userIP", c.RealIP())
 
 	return &hostedErasureFailure{http.StatusBadRequest, "provider"}
-}
-
-// ---- the end ------------------------------------------------------------------------
-
-func hostedErasureCancel(c *hostedErasureCtx) error {
-	if !c.update(func(a *hostedErasure) { a.status = core.ErasureStatusCancelled }) {
-		return &hostedErasureFailure{http.StatusGone, "gone"}
-	}
-
-	hostedErasures(c.App).end(c.attempt.ref, core.ErasureStatusCancelled, "")
-
-	return c.JSON(http.StatusOK, map[string]any{
-		"result": core.ErasureStatusCancelled, "url": c.attempt.returnTo(core.ErasureStatusCancelled),
-	})
-}
-
-// hostedErasureConfirm spends the proof: one confirmation, whatever comes of it.
-func hostedErasureConfirm(c *hostedErasureCtx) error {
-	if !c.attempt.proof.fresh() {
-		c.update(func(a *hostedErasure) { a.proof, a.tokens = nil, nil })
-
-		return &hostedErasureFailure{http.StatusForbidden, "proof_expired"}
-	}
-
-	if !c.update(func(a *hostedErasure) { a.status = hostedErasureConfirming }) {
-		return &hostedErasureFailure{http.StatusGone, "gone"}
-	}
-
-	a := &c.attempt
-
-	// the browser going away must not stop it half way
-	ctx := core.WithAuditContext(context.WithoutCancel(c.Request.Context()), core.NewAuditActorFromRecord(c.rec), c.RealIP())
-
-	req, err := core.RequestHostedErasure(c.App, core.HostedErasureInput{
-		Subject: c.rec, Proof: a.proof.method, Provider: a.proof.provider, Assurance: a.proof.assurance,
-		Client: a.client, StatusToken: a.statusToken, Tokens: a.tokens, IP: c.RealIP(), Ctx: ctx,
-	})
-	if err != nil {
-		code := core.ErasureCodeInternal
-
-		var ee *core.ErasureError
-		if errors.As(err, &ee) {
-			code = ee.Code
-		} else {
-			c.App.Logger().Error("A confirmed account deletion failed", "error", err)
-		}
-
-		hostedErasures(c.App).end(a.ref, core.ErasureStatusFailed, code)
-
-		return c.JSON(http.StatusOK, map[string]any{
-			"result": core.ErasureStatusFailed, "code": code, "url": a.returnTo(core.ErasureStatusFailed),
-		})
-	}
-
-	st := hostedErasureAwait(c, req)
-	hostedErasures(c.App).end(a.ref, st.Status, st.Code)
-
-	return c.JSON(http.StatusOK, map[string]any{
-		"result": hostedErasureResult(st.Status), "state": st.Status, "code": st.Code, "url": a.returnTo(st.Status),
-	})
-}
-
-// hostedErasureAwait gives a job that starts at once a few seconds to end.
-func hostedErasureAwait(c *hostedErasureCtx, req *core.Record) *core.HostedErasureState {
-	deadline := time.Now().Add(hostedErasureWait)
-
-	for {
-		st := core.HostedErasureStateOf(c.App, req)
-		if st.Status != core.ErasureStatusProcessing || time.Now().After(deadline) {
-			return st
-		}
-
-		time.Sleep(100 * time.Millisecond)
-
-		if fresh, err := c.App.FindRecordById(core.CollectionNameDataRequests, req.Id); err == nil {
-			req = fresh
-		}
-	}
 }

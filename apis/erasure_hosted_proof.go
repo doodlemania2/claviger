@@ -20,20 +20,23 @@ import (
 // hostedErasureMethods is what the account can prove itself with.
 type hostedErasureMethods struct {
 	passkey   bool
-	only      bool // the passkey is the only proof
+	settled   bool // it has had one for a while
+	waits     bool // a waiting period can take the place of the emailed link
 	password  bool
+	code      bool                        // sent by email
 	providers []core.OAuth2ProviderConfig // linked to the account and set up
 }
 
 func hostedErasureMethodsOf(app core.App, rec *core.Record) (*hostedErasureMethods, error) {
 	col := rec.Collection()
-	m := &hostedErasureMethods{}
+	m := &hostedErasureMethods{waits: core.HostedErasureWaits(app, col)}
 
 	if err := m.loadPasskeys(app, rec); err != nil {
 		return nil, err
 	}
 
-	m.password = !m.only && col.PasswordAuth.Enabled
+	m.password = m.others() && col.PasswordAuth.Enabled
+	m.code = m.others() && col.OTP.Enabled && core.ErasureUsableEmail(rec)
 
 	if !col.OAuth2.Enabled {
 		return m, nil
@@ -53,6 +56,22 @@ func hostedErasureMethodsOf(app core.App, rec *core.Record) (*hostedErasureMetho
 	return m, nil
 }
 
+// others reports whether something else than the passkey may prove a deletion.
+// An account that has had a passkey for a while is proved by that. People lose
+// passkeys, so where the waiting period is on, the older ways may start one.
+func (m *hostedErasureMethods) others() bool {
+	return !m.settled || m.waits
+}
+
+// worth caps what those other ways can do then: they never delete at once.
+func (m *hostedErasureMethods) worth(method string, a core.ErasureAssurance) core.ErasureAssurance {
+	if m.settled && method != core.ErasureProofPasskey && a == core.ErasureAssuranceStrong {
+		return core.ErasureAssuranceKnown
+	}
+
+	return a
+}
+
 func (m *hostedErasureMethods) loadPasskeys(app core.App, rec *core.Record) error {
 	if !rec.Collection().WebAuthn.Enabled {
 		return nil
@@ -66,7 +85,7 @@ func (m *hostedErasureMethods) loadPasskeys(app core.App, rec *core.Record) erro
 	for _, r := range rows {
 		if scope.usable(r) {
 			m.passkey = true
-			m.only = m.only || hostedErasureSettled(rec, r.GetDateTime("created"))
+			m.settled = m.settled || hostedErasureSettled(r.GetDateTime("created"))
 		}
 	}
 
@@ -101,33 +120,23 @@ func (m *hostedErasureMethods) revocable(have []core.ErasureProviderToken) []cor
 // a sign-in connected to an account more recently than this may be a thief's
 const hostedErasureSettledAge = 30 * 24 * time.Hour
 
-// hostedErasureSettled reports whether a sign-in method that was added at this
-// time is the person's own beyond doubt: it has been there for a while, or it
-// came with the account. Whoever holds a stolen session can connect their own
-// provider account to it, and would then prove the deletion with that.
-func hostedErasureSettled(rec *core.Record, added types.DateTime) bool {
-	if added.IsZero() {
-		return false
-	}
-
-	if time.Since(added.Time()) >= hostedErasureSettledAge {
-		return true
-	}
-
-	// only the date Claviger sets itself: nobody can write it
-	if _, ok := rec.Collection().Fields.GetByName("created").(*core.AutodateField); !ok {
-		return false
-	}
-
-	made := rec.GetDateTime("created")
-
-	return !made.IsZero() && added.Time().Sub(made.Time()).Abs() < time.Minute
+// hostedErasureSettled reports whether a sign-in method has been there for a
+// while. Whoever holds a stolen session can connect their own provider account,
+// or add a passkey, and would then prove the deletion with that.
+//
+// Never compare with the age of the account: most collections do not have it.
+func hostedErasureSettled(added types.DateTime) bool {
+	return !added.IsZero() && time.Since(added.Time()) >= hostedErasureSettledAge
 }
 
 // hostedErasureSignInWorth: an account with a second factor is only proved for
 // certain by a passkey.
-func hostedErasureSignInWorth(app core.App, rec *core.Record, linked types.DateTime, fresh bool) core.ErasureAssurance {
-	if !hostedErasureSettled(rec, linked) {
+func hostedErasureSignInWorth(app core.App, rec *core.Record, link *core.ExternalAuth, fresh bool) core.ErasureAssurance {
+	switch {
+	case hostedErasureSettled(link.Created()), link.Origin() == core.ExternalAuthOriginSignUp:
+	case link.Origin() == core.ExternalAuthOriginExisting:
+		return core.ErasureAssuranceKnown // probably the first one, but nobody saw it
+	default:
 		return core.ErasureAssuranceRecent
 	}
 
@@ -142,10 +151,10 @@ func hostedErasureSignInWorth(app core.App, rec *core.Record, linked types.DateT
 	return core.ErasureAssuranceStrong
 }
 
-// hostedErasurePasskeyWorth: a new passkey is worth no more than a new link.
-// The first one only takes a recent sign-in (requirePasskeyEnrolmentProof), and
-// a link someone else just made gives them that. For the same reason a new
-// passkey does not shut out the sign-ins the account had before it.
+// hostedErasurePasskeyWorth: the first passkey only takes a recent sign-in
+// (requirePasskeyEnrolmentProof), and a link someone else just made gives them
+// that. For the same reason a new passkey does not shut out the sign-ins the
+// account had before it.
 func hostedErasurePasskeyWorth(app core.App, rec *core.Record, credentialId string) core.ErasureAssurance {
 	rows, _, err := loadWebAuthnCredentialRows(app, rec.Collection(), rec)
 	if err != nil {
@@ -153,12 +162,12 @@ func hostedErasurePasskeyWorth(app core.App, rec *core.Record, credentialId stri
 	}
 
 	for _, r := range rows {
-		if r.GetString("credentialId") == credentialId && hostedErasureSettled(rec, r.GetDateTime("created")) {
+		if r.GetString("credentialId") == credentialId && hostedErasureSettled(r.GetDateTime("created")) {
 			return core.ErasureAssuranceStrong
 		}
 	}
 
-	return core.ErasureAssuranceRecent
+	return core.ErasureAssuranceNewPasskey
 }
 
 // ---- a sign-in at the provider ------------------------------------------------
@@ -289,7 +298,7 @@ func hostedErasureReturn(e *core.RequestEvent, a *hostedErasure, rec *core.Recor
 
 	return &hostedErasureProof{
 		method: core.ErasureProofProvider, provider: cfg.Name, at: time.Now(),
-		assurance: hostedErasureSignInWorth(e.App, rec, link.Created(), fresh),
+		assurance: hostedErasureSignInWorth(e.App, rec, link, fresh),
 	}, hostedErasureToken(provider, cfg.Name, token), nil
 }
 

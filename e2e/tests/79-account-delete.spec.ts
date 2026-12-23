@@ -1,5 +1,6 @@
 import { test, expect, state, api, watch } from "../fixtures";
 import { authorizeUrl, pkce } from "../oidc";
+import { startSmtp } from "../smtp";
 import { createServer } from "node:http";
 
 // The hosted page that deletes an account: the person proves it is theirs, then
@@ -127,5 +128,51 @@ test("Account deletion: a waiting period, then keep the account at the sign-in p
         await api("PATCH", "/api/settings", { erasure: { ...before, collections: null } });
         await api("DELETE", "/api/oidc/clients/" + client.id).catch(() => {});
         await new Promise((ok) => rp.close(ok));
+    }
+});
+
+test("Account deletion: a code by email starts the waiting period", async ({ browser, problems }) => {
+    const { base } = state();
+    const smtp = await startSmtp(12531);
+    const before = (await api("GET", "/api/settings")).erasure;
+    const otp = (await api("GET", "/api/collections/users")).otp;
+    await api("PATCH", "/api/settings", {
+        smtp: { enabled: true, host: "127.0.0.1", port: 12531, tls: false },
+        erasure: { collections: { users: { waitDays: 7 } } },
+    });
+    await api("PATCH", "/api/collections/users", { otp: { ...otp, enabled: true } });
+
+    try {
+        const s = await start();
+        const page = await (await browser.newContext({ baseURL: base })).newPage();
+        watch(page, problems);
+        problems.ignore(/status of 400.*\/account-deletion\/code/); // the wrong code below
+
+        const url = new URL(s.url);
+        await page.goto(url.pathname + url.search);
+        await expect(page.getByLabel("Code from the email")).toBeHidden();
+        await page.getByRole("button", { name: "Email me a code" }).click();
+        await expect(page.getByRole("status")).toContainText("We emailed you a code");
+
+        const mail = await smtp.waitFor((m) => m.to.some((t) => t.includes(s.email)) && /<strong>\d{8}<\/strong>/.test(m.text));
+        const code = /<strong>(\d{8})<\/strong>/.exec(mail.text)![1];
+
+        const enter = async (value: string) => {
+            await page.getByLabel("Code from the email").fill(value);
+            await page.locator("form#code").getByRole("button", { name: "Continue" }).click();
+        };
+        await enter(code === "00000000" ? "11111111" : "00000000");
+        await expect(page.getByRole("alert")).toContainText("The code is not right");
+        await enter(code);
+        await expect(page.locator("#plan")).toContainText("deleted after 7 days");
+        await page.getByRole("button", { name: "Delete my account" }).click();
+        await expect(page.getByRole("status")).toContainText("choose to keep it");
+        expect(await status(s.statusToken)).toBe("scheduled");
+        expect(await page.evaluate(() => (window as any).__cspViolations)).toEqual([]);
+        await page.context().close();
+    } finally {
+        await api("PATCH", "/api/collections/users", { otp });
+        await api("PATCH", "/api/settings", { smtp: { enabled: false }, erasure: { ...before, collections: null } });
+        await smtp.close();
     }
 });

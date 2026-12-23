@@ -23,6 +23,9 @@ const KNOWN = {
   provider: t("js.erase.provider"),
   passkey: t("js.erase.passkey"),
   password: t("js.erase.password"),
+  code: t("js.erase.code"),
+  code_mail: t("js.erase.codeMail"),
+  kept_recently: t("js.erase.keptRecently"),
   proof_expired: t("js.erase.proofExpired"),
   rate_limited: t("js.erase.rateLimited"),
   last_guardian: t("js.erase.lastGuardian"),
@@ -88,13 +91,15 @@ function show(v) {
     $("prove").hidden = false;
     $("passkey").hidden = !v.passkey;
     $("pw").hidden = !v.password;
+    $("codeSend").hidden = !v.code;
+    $("code").hidden = true;
     providerButtons($("providers"), v.providers);
-    if (!v.passkey && !v.password && !v.providers.length) say(t("js.erase.noProof"));
+    if (!v.passkey && !v.password && !v.code && !v.providers.length) say(t("js.erase.noProof"));
     return;
   }
 
   $("confirm").hidden = false;
-  $("plan").textContent = v.email ? t("js.erase.planEmail")
+  $("plan").textContent = v.coolDown ? t("js.erase.planCoolDown") : v.email ? t("js.erase.planEmail")
     : v.days > 0 ? t("js.erase.planGrace", { days: v.days }) : t("js.erase.planNow");
   $("disconnect").hidden = !v.disconnect.length;
   providerButtons($("disconnectButtons"), v.disconnect);
@@ -164,6 +169,25 @@ $("pw").addEventListener("submit", (e) => {
   const password = input.value;
   input.value = "";
   run(() => step("/api/account-deletion/password", { password }));
+});
+
+$("codeSend").addEventListener("click", () => run(async () => {
+  const v = await call("/api/account-deletion/code/send");
+  if (v.failed) return fail(v.failed);
+  $("code").hidden = false;
+  say(t("js.erase.codeSent"), "ok");
+  $("code").elements.code.focus();
+}));
+$("code").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("code").elements.code;
+  const code = input.value.trim();
+  input.value = "";
+  run(async () => {
+    const v = await call("/api/account-deletion/code", { code });
+    if (v.failed) return fail(v.failed);
+    show(v);
+  });
 });
 
 // back from the provider with "#oauth2=<state>"

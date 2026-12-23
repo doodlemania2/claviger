@@ -36,6 +36,7 @@ func newHostedErasureEnv(t *testing.T) *hostedErasureEnv {
 	env.policy(t, core.ErasurePolicy{})
 
 	col, _ := env.app.FindCollectionByNameOrId("users")
+	productionFields(col)
 	col.WebAuthn.Enabled = true
 	col.OAuth2.Providers = []core.OAuth2ProviderConfig{{
 		Name: "apple", ClientId: "app.example", ClientSecret: "s", TokenURL: env.apple.srv.URL + "/auth/token",
@@ -49,6 +50,14 @@ func newHostedErasureEnv(t *testing.T) *hostedErasureEnv {
 	env.apple.sub = "sub-1"
 
 	return env
+}
+
+// productionFields leaves the fields the app collections have in production:
+// nothing there says when an account was created.
+func productionFields(col *core.Collection) {
+	col.RemoveIndex("__pb_users_auth__created_idx")
+	col.Fields.RemoveByName("created")
+	col.Fields.RemoveByName("updated")
 }
 
 // person is someone who only ever signed in with Apple.
@@ -70,6 +79,7 @@ func (env *hostedErasureEnv) person(t *testing.T, email, sub string) *core.Recor
 	l.SetRecordRef(u.Id)
 	l.SetProvider("apple")
 	l.SetProviderId(sub)
+	l.SetRaw("origin", "signup")
 
 	if err := env.app.Save(l); err != nil {
 		t.Fatal(err)
@@ -544,6 +554,7 @@ func TestHostedErasureOfAnAccountWithAPasskey(t *testing.T) {
 	env.immediate(t)
 
 	auth := env.passkey(t)
+	env.age(t, core.CollectionNameWebAuthnCredentials, 60*24*time.Hour)
 
 	c := newBrowser(t)
 	ref, _ := env.begin(t, env.user)

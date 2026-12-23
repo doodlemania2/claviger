@@ -56,6 +56,7 @@ type fakeApple struct {
 
 	mu       sync.Mutex
 	sub      string // who signs in next
+	email    string // "" leaves the claim out
 	authTime int64  // 0 leaves the claim out
 	fresh    bool   // says that the person signed in just now (unless authTime is set)
 	nonce    string // "" repeats the nonce of the request
@@ -135,6 +136,9 @@ func (f *fakeApple) signIn(t *testing.T, authURL string) (state, code string) {
 	claims := jwt.MapClaims{
 		"iss": "https://appleid.apple.com", "aud": u.Query().Get("client_id"), "sub": f.sub, "nonce": nonce,
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+	}
+	if f.email != "" {
+		claims["email"], claims["email_verified"] = f.email, true
 	}
 	if f.fresh {
 		claims["auth_time"] = time.Now().Unix()

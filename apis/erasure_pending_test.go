@@ -97,6 +97,7 @@ func TestPendingErasureSignInAsksFirst(t *testing.T) {
 			}
 
 			// good for that deletion only
+			env.coolDownOver(t)
 			env.due(t)
 
 			if status, _, _ := env.postJSON(t, newBrowser(t), "/api/account-deletion/keep", keep); status != http.StatusGone {
