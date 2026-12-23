@@ -1,6 +1,10 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+)
 
 // Fork-local (Claviger #80, 80-2): rule snippets for households.
 //
@@ -165,6 +169,17 @@ func HouseholdRules() (households, members string) { return householdRules() }
 // _householdMembers (not "-").
 func BindHouseholdCopy(app App, collection string, opts HouseholdRuleOpts) {
 	app.OnRecordValidate(collection).BindFunc(func(e *RecordEvent) error {
+		// a record stays about the person it was made for: an update rule sees the
+		// stored member only, so a guardian could move it to another family's child
+		changed, err := householdPersonChanged(e.App, e.Record, opts.member())
+		if err != nil {
+			return err
+		}
+
+		if changed {
+			return validation.Errors{opts.member(): validation.NewError("validation_immutable", "The person of a record cannot change.")}
+		}
+
 		if id := e.Record.GetString(opts.member()); id != "" {
 			if m, err := e.App.FindRecordById(CollectionNameHouseholdMembers, id); err == nil {
 				e.Record.Set(opts.household(), m.GetString("household"))
@@ -173,4 +188,22 @@ func BindHouseholdCopy(app App, collection string, opts HouseholdRuleOpts) {
 
 		return e.Next()
 	})
+}
+
+// householdPersonChanged reports whether record, already saved with a person,
+// now names another one. It reads the stored row: Original() of a record that
+// was created and saved again in the same process does not have it.
+func householdPersonChanged(app App, record *Record, field string) (bool, error) {
+	if record.IsNew() {
+		return false, nil
+	}
+
+	stored, err := app.FindRecordById(record.Collection(), record.Id)
+	if err != nil {
+		return false, err
+	}
+
+	before := stored.GetString(field)
+
+	return before != "" && before != record.GetString(field), nil
 }

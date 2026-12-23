@@ -195,7 +195,7 @@ core.BindHouseholdCopy(app, "child_notes", core.HouseholdRuleOpts{})
 
 Back relations are multi-valued, so the rules use `?=`. `BindHouseholdCopy` sets `household` from `member` on every save, so a guardian cannot name their own household with another household's child.
 
-Collections made with `HouseholdRuleSet` before 2026-12-23 have an update rule without the "cannot name another person" part: a guardian could change `member` to a child of another household. Set the update rule again from `HouseholdRuleSet(opts).Update`.
+`BindHouseholdCopy` also refuses a change of `member` on a saved record (`validation_immutable`), whoever makes it, so a guardian cannot move a record to another family's child. This covers collections made before 2026-12-23, whose update rule does not check it. To correct a wrong person, delete the record and create it again.
 
 Access follows the data live: remove a guardian and they lose access on the next request. Graduation closes guardian write access the same way. No session is revoked and no job runs for it.
 
