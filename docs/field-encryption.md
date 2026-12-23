@@ -152,7 +152,7 @@ claviger keys strict  --collection X --field Y [--off]
 claviger keys prune   [--collection X] [--field Y]
 ```
 
-Because the CLI opens the data directory, it **refuses to run** when it finds a live server: the single-writer lock `.pb_singlewriter.lock` is held (the whole process tree of a replica holds it) or `.pb_handover` exists (a handover is in progress). The message says what it found. Pass `--offline-ok` if you are certain no server is running; it also overrides a false positive. A server started without `entrypoint.sh` takes no lock and cannot be detected, so `--offline-ok` is then simply your statement. While a CLI command runs it holds the lock, so a replica that starts meanwhile waits for it. `docker exec` into the running replica and running the CLI there is refused for this reason; use the dashboard or the API instead.
+Because the CLI opens the data directory, it **refuses to run** when it finds a live server: the single-writer lock `.pb_singlewriter.lock` is held (the whole process tree of a replica holds it) or `.pb_handover` names a waiting replica (a handover is in progress; an empty file means there is none). The message says what it found. Pass `--offline-ok` if you are certain no server is running; it also overrides a false positive. A server started without `entrypoint.sh` takes no lock and cannot be detected, so `--offline-ok` is then simply your statement. While a CLI command runs it holds the lock, so a replica that starts meanwhile waits for it. `docker exec` into the running replica and running the CLI there is refused for this reason; use the dashboard or the API instead.
 
 ### Rotating a data key
 

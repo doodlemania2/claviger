@@ -48,6 +48,10 @@ A fresh volume (no lock file) and a replica restarting as the recorded owner do 
 
 A previous owner that was killed outright leaves no proof. The incoming replica then waits the full timeout and starts with the `never acknowledged` WARN, on purpose. `stopped:` is only written by a replica that was itself confirmed as the single writer, after its databases closed, and a replica that starts without the lock (kill switch, no `flock`, multi-replica) empties a foreign `.pb_owner`, so an old clean stop cannot vouch for a volume that is in use again.
 
+That protection needs the replica in between to touch `.pb_owner`. Two kinds do not: a server started past the entrypoint's handover (`serve` as a passthrough command, or the binary run directly without `--handover`), and a replica from before #64 with `PB_HANDOVER_TIMEOUT=0`. If one of them runs while `.pb_owner` still says `stopped:<id>`, the next replica finds the lock free and the marker in place, and starts at once, next to it. Before #64 it waited out the timeout first and then started next to it as well, with a WARN. Do not run a writer that way on a shared volume.
+
+When several replicas wait at the same time, the last request wins. The waiter without the lock asks again as soon as `.pb_handover` is empty, and the new owner hands over to it. It never overwrites another request, and its wait stays bounded: a waiter from an older azd revision is ignored as stale and fails open.
+
 ## Reading the files over NFS (#64)
 
 A Linux NFS client that looked for a file and found none remembers that until its cached attributes of the directory expire: `acdirmin` to `acdirmax`, 30 to 60 seconds by default. Up to #64 the request and the ack were files that appeared and disappeared, so each side polled for a file it had just seen missing:
@@ -62,7 +66,7 @@ Opening a file that **exists** always asks the server (close-to-open consistency
 - read with an open that has `O_CREAT` (`cat <> file`, `freshRead`): it reaches the server even when the client believes the file is missing;
 - write in place and clear by truncating; never delete or rename them.
 
-An empty `.pb_handover` therefore means "no handover in progress"; `claviger keys ...` and `migrate-db` look at its content. The files stay compatible with replicas from before #64 in both directions.
+An empty `.pb_handover` therefore means "no handover in progress"; `claviger keys ...` and `migrate-db` look at its content. Replicas from before #64 hand over to and from this version in both directions. The one thing that is not compatible: `claviger keys ...` and `migrate-db` from **before** #64 only check that `.pb_handover` exists, so after a rollback they refuse to run on the empty file until it is deleted (no server running) or `--offline-ok` is given.
 
 ## The timeout and the platform's probes
 
@@ -70,13 +74,13 @@ With both sides on this version a handover takes a poll interval plus the time t
 
     field key check (up to 30 s) + PB_HANDOVER_TIMEOUT + server start and migrations
 
-A container that the startup probe kills during the wait never reaches the fail-open path. It starts over, waits again, and the rollout is stuck, which is the deadlock the design avoids. The templates in `deploy/` allow 180 s. A deployment repo should check:
+A container that the startup probe kills during the wait never reaches the fail-open path. It starts over, waits again, and the rollout is stuck, which is the deadlock the design avoids. The templates in `deploy/` allow 180 s (36 checks, 5 s apart). A deployment repo has its own number, and it can be lower. A deployment repo should check:
 
 - the startup probe budget (`initialDelaySeconds + periodSeconds * failureThreshold`) against the sum above, before it raises the timeout;
 - that `terminationGracePeriodSeconds` lets the server stop on SIGTERM, or the clean stop is not recorded;
 - that the share is not mounted with `nocto`, which turns close-to-open consistency off.
 
-**The first rollout to this version** still has an old outgoing replica, which can take 60 s to notice the request plus its shutdown time. It can end in either WARN once more. For that one deploy a wait of 90 s covers it, if the startup probe budget allows it.
+**The first rollout to this version** still has an old outgoing replica, which can take 60 s to notice the request plus its shutdown time. It can end in either WARN once more. For that one deploy a wait of 90 s covers it. With the key check that needs a startup probe budget of 120 s plus the server's start: comfortable at the templates' 180 s, about 20 s to spare at 140 s. Set it back afterwards.
 
 ## Configuration
 
@@ -95,6 +99,6 @@ Every event is appended to `.pb_handover.log`, written to stderr, and logged thr
 
 ## Tests
 
-`go test ./tools/handover/ -race` ports every scenario of `scripts/test_entrypoint_handover.sh` (new to new handover, the restarted-after-park replica, slow release, owner restart, kill switch, missing lock support, uncreatable lock file, fail-open timeout, own-id request, multi-replica on PostgreSQL, single replica on PostgreSQL) with two in-process replicas on one temp dir and an overlap ledger, plus two real apps handing a database over through the hooks. `nfs_test.go` and T15 to T21 of the script cover #64: a simulated client that remembers missing files, an owner that released for a dead replica, a clean stop, a killed owner, and a stale clean stop. The shell script has T13 and T14 for the entrypoint switch.
+`go test ./tools/handover/ -race` ports every scenario of `scripts/test_entrypoint_handover.sh` (new to new handover, the restarted-after-park replica, slow release, owner restart, kill switch, missing lock support, uncreatable lock file, fail-open timeout, own-id request, multi-replica on PostgreSQL, single replica on PostgreSQL) with two in-process replicas on one temp dir and an overlap ledger, plus two real apps handing a database over through the hooks. `nfs_test.go` and T15 to T23 of the script cover #64: a simulated client that remembers missing files, an owner that released for a dead replica, a clean stop, a killed owner, and a stale clean stop. `shell_test.go` runs the real `entrypoint.sh` against the package, in both directions. The shell script has T13 and T14 for the entrypoint switch.
 
 Not ported: the pre-#54 transition against an old entrypoint file (T3's script form, which needs an old `entrypoint.sh` as input). Its behaviour (no ack, then ignore the retired replica) is covered by `TestNoAckFromOldReplicaFailsOpenThenIgnoresStaleRequest`.
