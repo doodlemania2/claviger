@@ -635,7 +635,7 @@ func recordWebAuthnLoginBegin(e *core.RequestEvent) error {
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextWebAuthn)
-
+	beginSignInPrompt(e, collection)
 	wa, err := initWebAuthnFor(e.App, collection)
 	if err != nil {
 		return e.InternalServerError("Failed to initialize WebAuthn.", err)

@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -51,6 +53,16 @@ func sameHash(a, b string) bool {
 	return a != "" && b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// missing is the answer to a failed lookup: gone when there is no such row, and
+// a server fault when the database could not be asked.
+func missing(err error, gone *Error) *Error {
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
+		return gone
+	}
+
+	return newErr(http.StatusInternalServerError, "unavailable", "The sign-in could not continue.")
+}
+
 // StartInput describes a sign-in to begin.
 type StartInput struct {
 	ConnectionId string
@@ -75,7 +87,7 @@ type StartResult struct {
 func Start(app core.App, ctx context.Context, in StartInput) (*StartResult, error) {
 	rec, err := app.FindRecordById(core.CollectionNameSSOConnections, in.ConnectionId)
 	if err != nil || !rec.GetBool("enabled") {
-		return nil, newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available.")
+		return nil, missing(err, newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available."))
 	}
 
 	c, err := LoadConnection(app, rec)
@@ -197,7 +209,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 
 	row, err := app.FindFirstRecordByData(core.CollectionNameSSOFlows, "stateHash", hash(state))
 	if err != nil || row.GetString("phase") != phasePending {
-		return &CallbackResult{Err: newErr(http.StatusBadRequest, "invalid_state", "The sign-in is no longer valid.")}
+		return &CallbackResult{Err: missing(err, newErr(http.StatusBadRequest, "invalid_state", "The sign-in is no longer valid."))}
 	}
 
 	// a state is used once, whatever follows
@@ -231,7 +243,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 
 	c, err := FindConnection(app, row.GetString("connection"))
 	if err != nil || !c.Enabled {
-		return fail(newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available."), nil)
+		return fail(missing(err, newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available.")), nil)
 	}
 
 	p, ok := ProviderFor(c.Type)
@@ -306,12 +318,12 @@ func Exchange(app core.App, code, bindValue string) (*core.Record, error) {
 
 	row, err := app.FindFirstRecordByData(core.CollectionNameSSOFlows, "codeHash", hash(code))
 	if err != nil || row.GetString("phase") != phaseDone {
-		return nil, bad
+		return nil, missing(err, bad)
 	}
 
 	// used once, even when the checks below fail
 	if err := app.UnsafeWithoutHooks().Delete(row); err != nil {
-		return nil, bad
+		return nil, missing(err, bad)
 	}
 
 	if row.GetDateTime("expires").Time().Before(time.Now()) || !sameHash(row.GetString("bindHash"), hash(bindValue)) {
@@ -320,12 +332,12 @@ func Exchange(app core.App, code, bindValue string) (*core.Record, error) {
 
 	col, err := app.FindCachedCollectionByNameOrId(row.GetString("collectionRef"))
 	if err != nil {
-		return nil, bad
+		return nil, missing(err, bad)
 	}
 
 	user, err := app.FindRecordById(col, row.GetString("recordRef"))
 	if err != nil {
-		return nil, bad
+		return nil, missing(err, bad)
 	}
 
 	return user, nil

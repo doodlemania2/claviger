@@ -450,6 +450,7 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 	}
 
 	if f.errMsg != "" || f.code == "" {
+		failOAuth2SameWindow(e, f)
 		return oauth2SameWindowError(e, "provider", "The provider did not complete the sign-in.")
 	}
 

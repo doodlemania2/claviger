@@ -120,7 +120,7 @@ func TestSignInMeasuresServerFaultAndLockout(t *testing.T) {
 	if s, _ := totpPasswordSignIn(env, "users", ceremonyIdentity); s != 500 {
 		t.Fatalf("expected 500, got %d", s)
 	}
-	m.signIns("a server fault is not the person's error", "")
+	m.signIns("a server fault", "other/error:1")
 
 	fail = false
 	env.app.Settings().AccountLockout.MaxFailures = 1
@@ -130,7 +130,7 @@ func TestSignInMeasuresServerFaultAndLockout(t *testing.T) {
 	if s, _ := env.do(http.MethodPost, totpURL("users", "auth-with-password"), wrong, ""); s != 429 {
 		t.Fatalf("expected 429, got %d", s)
 	}
-	m.signIns("a refused try (429) was never judged", "other/error:1")
+	m.signIns("a refused try (429) was never judged", "other/error:2")
 }
 
 func TestSignInMeasuresSecondFactorCountsOnce(t *testing.T) {

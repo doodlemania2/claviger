@@ -195,7 +195,7 @@ func (s *Store) requestByID(requestID string) (*authRequest, error) {
 		"SELECT " + requestColumns + " FROM {{" + core.CollectionNameOAuthRequests + "}} WHERE [[requestId]] = {:id} AND [[expires]] > {:now} LIMIT 1",
 	).Bind(dbx.Params{"id": requestID, "now": nowString()}).One(&row)
 	if err != nil {
-		return nil, errNotFound
+		return nil, notFound(err, errNotFound)
 	}
 
 	return s.scanRequest(row)

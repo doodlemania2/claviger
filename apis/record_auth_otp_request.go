@@ -32,6 +32,8 @@ func recordRequestOTP(e *core.RequestEvent) error {
 		return firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
 	}
 
+	beginCodeSend(e)
+
 	record, err := e.App.FindAuthRecordByEmail(collection, form.Email)
 
 	// ignore not found errors to allow custom record find implementations
@@ -94,8 +96,9 @@ func recordRequestOTP(e *core.RequestEvent) error {
 			otp.SetPassword(e.Password)
 			err = e.App.Save(otp)
 			if err != nil {
-				return err
+				return codeNotStored(e.RequestEvent, err)
 			}
+			codeQueued(e.RequestEvent)
 
 			// send OTP email
 			// (in the background as a very basic timing attacks and emails enumeration protection)

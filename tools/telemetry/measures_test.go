@@ -80,7 +80,7 @@ func TestMeasuresExistAtZeroFromStart(t *testing.T) {
 	tel.PrometheusHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	n := 0
 	for _, line := range strings.Split(rec.Body.String(), "\n") {
-		if (strings.HasPrefix(line, "claviger_signins_total{") || strings.HasPrefix(line, "claviger_codes_sent_total{")) &&
+		if (strings.HasPrefix(line, "claviger_signins_total{") || strings.HasPrefix(line, "claviger_codes_sent_total{")) && //nolint:misspell // the name of the metric
 			strings.HasSuffix(line, " 0") {
 			n++
 		}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/telemetry"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -93,6 +94,7 @@ func TestHostedSignInIsCountedOnceForItsClient(t *testing.T) {
 	wantMeasures(t, "wrong password", got(), map[string]int64{"web/error": 1})
 
 	_, token := b.pageSignIn(reqID, testPass)
+	wantMeasures(t, "the page has yet to finish it", got(), map[string]int64{"web/error": 1})
 	if status, out := b.finish(reqID, token); status != 200 {
 		t.Fatalf("finish: %d %v", status, out)
 	}
@@ -110,7 +112,9 @@ func TestHostedSignInIsCountedOnceForItsClient(t *testing.T) {
 	// a client that is not on the list is "other", not its collection's app
 	c := e.browser()
 	reqID, _ = c.startAuthorize(other, authOpts{})
-	c.pageSignIn(reqID, testPass)
+	c.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
+	_, token = c.pageSignIn(reqID, testPass)
+	c.finish(reqID, token)
 	wantMeasures(t, "unlisted client", got(), map[string]int64{"web/error": 1, "web/ok": 1, "other/ok": 1})
 
 	// no reference, or a made-up one: a direct sign-in of the collection
@@ -128,8 +132,109 @@ func TestDeviceSignInIsCountedForItsClient(t *testing.T) {
 	d := e.mustDeviceStart(clientID, secret, "openid")
 	b := e.browser()
 	ref, _ := b.enterCode(d.userCode)
-	b.pageSignIn(ref, testPass)
-	wantMeasures(t, "device", got(), map[string]int64{"tv/ok": 1})
+	_, token := b.pageSignIn(ref, testPass)
+	finish := func() int {
+		status, _ := b.json("POST", "/oidc/device/finish", map[string]any{"ref": ref}, map[string]string{"Authorization": token})
+		return status
+	}
+	allow := refuseUpdates(t, e, core.CollectionNameOAuthDeviceCodes)
+	if status := finish(); status != 500 {
+		t.Fatalf("finish with the database refusing writes: %d", status)
+	}
+	wantMeasures(t, "device finish fails", got(), map[string]int64{"tv/error": 1})
+	allow()
+	if status := finish(); status != 200 {
+		t.Fatalf("finish: %d", status)
+	}
+	wantMeasures(t, "device", got(), map[string]int64{"tv/error": 1, "tv/ok": 1})
+}
+
+// refuseUpdates makes every update of a table fail, as a full disk does.
+func refuseUpdates(t *testing.T, e *env, table string) (allow func()) {
+	t.Helper()
+	run := func(q string) {
+		if _, err := e.app.NonconcurrentDB().NewQuery(q).Execute(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("CREATE TRIGGER refuse_updates BEFORE UPDATE ON {{" + table + "}} BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+	return func() { run("DROP TRIGGER refuse_updates") }
+}
+
+func TestHostedFinishFaultIsTheErrorOfItsSignIn(t *testing.T) {
+	e := newEnv(t)
+	web, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+	got := signInMeasures(t, "client:"+web+"=web")
+
+	b := e.browser()
+	reqID, _ := b.startAuthorize(web, authOpts{})
+	b.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
+	_, token := b.pageSignIn(reqID, testPass)
+
+	allow := refuseUpdates(t, e, core.CollectionNameOAuthRequests)
+	if status, _ := b.finish(reqID, token); status != 500 {
+		t.Fatalf("finish: %d", status)
+	}
+	wantMeasures(t, "our fault at the finish: one error, no ok", got(), map[string]int64{"web/error": 1})
+	allow()
+
+	if status, _ := b.finish(reqID, token); status != 200 {
+		t.Fatal("finish")
+	}
+	counted := map[string]int64{"web/error": 1, "web/ok": 1}
+	wantMeasures(t, "the second try", got(), counted)
+
+	// stale: the request is done, or never was one
+	b.finish(reqID, token)
+	b.finish("made-up", token)
+	wantMeasures(t, "a replayed or stale page", got(), counted)
+
+	// what follows a counted sign-in is never counted again, faults included
+	refuseUpdates(t, e, core.CollectionNameOAuthRequests)
+	b.do("GET", "/oidc/authorize/callback?id="+url.QueryEscape(reqID), nil, nil)
+	wantMeasures(t, "the client's callback", got(), counted)
+
+	// with the requests unreadable the page's app is unknown, the fault is not
+	if _, err := e.app.NonconcurrentDB().NewQuery("ALTER TABLE {{" + core.CollectionNameOAuthRequests + "}} RENAME TO hidden_table").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := b.finish(reqID, token); status != 500 {
+		t.Fatalf("finish with the requests unreadable: %d", status)
+	}
+	wantMeasures(t, "unreadable", got(), map[string]int64{"web/error": 1, "web/ok": 1, "other/error": 1})
+}
+
+func TestHostedSignInOfANonMemberIsNotAFault(t *testing.T) {
+	e := newEnv(t)
+	web, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+	got := signInMeasures(t, "client:"+web+"=web")
+
+	b := e.browser()
+	reqID, _ := b.startAuthorize(web, authOpts{})
+	b.do("GET", "/oidc/login?authRequestID="+url.QueryEscape(reqID), nil, nil)
+	_, token := b.pageSignIn(reqID, testPass)
+	if _, err := e.app.NonconcurrentDB().NewQuery("UPDATE {{" + core.CollectionNameOAuthClients + "}} SET [[org]] = 'someoneelses000'").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := b.finish(reqID, token); status != 403 {
+		t.Fatalf("finish: %d", status)
+	}
+	wantMeasures(t, "signed in, but not a member", got(), map[string]int64{"web/ok": 1})
+}
+
+// A client may send any header: it can only pick among the configured apps.
+func TestSignInHeaderCannotNameAnApp(t *testing.T) {
+	e := newEnv(t)
+	web, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+	got := signInMeasures(t, "client:"+web+"=web")
+
+	b := e.browser()
+	for _, ref := range []string{"web", web, "client:" + web, "evil", "' OR 1=1 --", "\u00e9", strings.Repeat("web,", 40)} {
+		if status, token := b.pageSignIn(ref, testPass); status != 200 || token == "" {
+			t.Fatalf("the header %q changed the sign-in: %d", ref, status)
+		}
+	}
+	wantMeasures(t, "forged headers", got(), map[string]int64{"other/ok": 7})
 }
 
 // Every sign-in call of the page has to carry the reference.

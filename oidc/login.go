@@ -153,7 +153,7 @@ func (m *module) errorPage(e *core.RequestEvent, status int, message string) err
 
 func (m *module) bindPages(se *core.ServeEvent) {
 	se.Router.GET(mountPath+"/login", m.loginPage)
-	se.Router.POST(mountPath+"/login/finish", m.loginFinish)
+	se.Router.POST(mountPath+"/login/finish", countedFinish(m.loginFinish))
 	se.Router.GET(mountPath+"/consent", m.consentPage)
 	se.Router.POST(mountPath+"/consent", m.consentDecision)
 
@@ -351,7 +351,7 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	req, err := m.store.requestByID(body.AuthRequestID)
 	if err != nil || (req.row.Status != statusPending && req.row.Status != statusAuthenticated) {
-		return jsonError(e, http.StatusBadRequest, "oidc.err.signInExpired")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.signInExpired")
 	}
 
 	if !m.checkBinding(e, req) {
@@ -360,7 +360,7 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	client, err := m.store.findClient(req.row.ClientId)
 	if err != nil {
-		return jsonError(e, http.StatusBadRequest, "oidc.err.appUnavailable")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.appUnavailable")
 	}
 
 	col, err := client.collection()
@@ -419,8 +419,8 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 		return grantAuth{}, http.StatusForbidden, "oidc.err.cannotSignIn"
 	}
 
-	if err := m.store.orgBoundOK(client, e.Auth); err != nil {
-		return grantAuth{}, http.StatusForbidden, "oidc.err.notOrgMember"
+	if err := m.orgAllows(e, client); err != nil {
+		return grantAuth{}, faultStatus(err, http.StatusForbidden), "oidc.err.notOrgMember"
 	}
 
 	var sess struct {
@@ -430,7 +430,7 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 	if err := m.app.ConcurrentDB().NewQuery(
 		"SELECT [[created]], [[authMethod]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
 	).Bind(dbx.Params{"sid": sid}).One(&sess); err != nil {
-		return grantAuth{}, http.StatusUnauthorized, "oidc.err.freshRequired"
+		return grantAuth{}, faultStatus(notFound(err, err), http.StatusUnauthorized), "oidc.err.freshRequired"
 	}
 
 	authTime := sess.Created.Time()

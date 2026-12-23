@@ -618,7 +618,7 @@ func ssoStart(e *core.RequestEvent) error {
 	if returnTo == "" {
 		return e.BadRequestError("A returnTo on this server is required.", nil)
 	}
-
+	beginSSOStart(e, returnTo)
 	hint := q.Get("login_hint")
 	connection := q.Get("connection")
 
@@ -636,7 +636,7 @@ func ssoStart(e *core.RequestEvent) error {
 	if err != nil {
 		e.App.Logger().Warn("SSO start failed", "error", err.Error())
 
-		return ssoErr(e, err)
+		return ssoSignInErr(e, err)
 	}
 
 	crossSite := false
@@ -666,7 +666,7 @@ func ssoCallback(e *core.RequestEvent) error {
 	if res.Err != nil {
 		ssoSetBind(e, "", -1, e.Request.Method == http.MethodPost)
 	}
-	recordSSORefusal(e, res)
+	recordSSOFailure(e, res)
 	if res.ReturnTo == "" {
 		if res.Err != nil {
 			return e.Error(res.Err.Status, res.Err.Message, validation.Errors{"sso": validation.NewError(res.Err.Code, res.Err.Message)})
@@ -719,7 +719,7 @@ func ssoExchange(e *core.RequestEvent) error {
 	beginSSOSignIn(e)
 	user, err := sso.Exchange(e.App, body.Code, ssoBindValue(e))
 	if err != nil {
-		return ssoErr(e, err)
+		return ssoSignInErr(e, err)
 	}
 
 	ssoSetBind(e, "", -1, false)

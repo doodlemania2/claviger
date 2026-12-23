@@ -59,6 +59,8 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 		return firstApiError(err, e.BadRequestError("An error occurred while loading the submitted data.", err))
 	}
 
+	beginOAuth2SignIn(e, collection, fallbackAuthRecord)
+
 	// exchange token for OAuth2 user info and locate existing ExternalAuth rel
 	// ---------------------------------------------------------------
 
@@ -88,6 +90,7 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	// fetch token
 	token, err := provider.FetchToken(form.Code, opts...)
 	if err != nil {
+		dropStaleOAuth2Code(e, err)
 		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 token.", err))
 	}
 
@@ -96,8 +99,6 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	if err != nil {
 		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 user.", err))
 	}
-
-	beginOAuth2SignIn(e, collection, fallbackAuthRecord)
 
 	// Apple currently returns the user's name only as part of the first redirect data response
 	// so we try to assign the [apis.oauth2SubscriptionRedirect] forwarded name.

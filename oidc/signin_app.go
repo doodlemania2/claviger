@@ -1,5 +1,45 @@
 package oidc
 
+import (
+	"cmp"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/doodlemania2/claviger/apis"
+	"github.com/doodlemania2/claviger/core"
+)
+
+// Fork-local: what the claviger.signins counter needs from the hosted pages
+// (docs/telemetry.md).
+
+// errStorage marks a lookup that failed because the database could not answer,
+// as opposed to one that found nothing.
+var errStorage = errors.New("the database could not be read")
+
+// notFound returns none for a lookup without a result, and an [errStorage] for
+// any other failure. A nil err stays nil.
+func notFound(err, none error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, sql.ErrNoRows):
+		return none
+	}
+
+	return fmt.Errorf("%w: %w", errStorage, err)
+}
+
+// faultStatus is the status of a refusal: 500 when its cause is our own fault.
+func faultStatus(err error, status int) int {
+	if errors.Is(err, errStorage) {
+		return http.StatusInternalServerError
+	}
+
+	return status
+}
+
 // signInClient returns the client id behind the reference a hosted sign-in
 // page works for (its data-request: an authorize request or a device
 // authorization), for the claviger.signins counter. "" when there is none.
@@ -13,4 +53,31 @@ func (m *module) signInClient(ref string) string {
 	}
 
 	return ""
+}
+
+// countedFinish wraps the finish step of the hosted sign-in page, where its
+// sign-in is counted.
+func countedFinish(next func(e *core.RequestEvent) error) func(e *core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		var body struct {
+			AuthRequestID string `json:"authRequestID"`
+			Ref           string `json:"ref"`
+		}
+		if err := e.BindBody(&body); err == nil {
+			apis.BeginSignInFinish(e, cmp.Or(body.AuthRequestID, body.Ref))
+		}
+
+		return next(e)
+	}
+}
+
+// orgAllows is orgBoundOK for the signed-in account. Someone who is not a
+// member did sign in, so that refusal is no failed sign-in.
+func (m *module) orgAllows(e *core.RequestEvent, client *Client) error {
+	err := m.store.orgBoundOK(client, e.Auth)
+	if errors.Is(err, errNotOrgMember) {
+		apis.SignInAccepted(e)
+	}
+
+	return err
 }

@@ -36,6 +36,9 @@ func (s *Store) orgBoundOK(c *Client, account *core.Record) error {
 	}
 
 	org, err := s.app.FindRecordById(core.CollectionNameOrgs, c.OrgID)
+	if err = notFound(err, errNotOrgMember); errors.Is(err, errStorage) {
+		return err
+	}
 	if err != nil || core.ActiveOrgMember(s.app, org, account.Id) == nil {
 		return errNotOrgMember
 	}
