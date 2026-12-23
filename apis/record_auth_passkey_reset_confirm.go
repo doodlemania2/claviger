@@ -6,8 +6,6 @@ import (
 
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
-	"github.com/doodlemania2/claviger/tools/security"
-	"github.com/spf13/cast"
 )
 
 // recordConfirmPasskeyResetBegin validates the emailed reset token and starts a
@@ -48,7 +46,8 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 	// enrolled TOTP keeps its second factor through the reset (M2): the code is
 	// checked (and consumed) here, and only a session created after this check
 	// carries the passkey-reset purpose that finish demands.
-	if err := requireResetSecondFactor(e, record, form.TOTPCode); err != nil {
+	purpose, err := passkeyResetPurpose(e, record, form)
+	if err != nil {
 		return err
 	}
 
@@ -67,7 +66,7 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to begin WebAuthn registration.", err)
 	}
 
-	token := storeWebAuthnSessionFor(e.App, session, record.Id, false, webauthnPurposePasskeyReset)
+	token := storeWebAuthnSessionFor(e.App, session, record.Id, false, purpose)
 
 	return e.JSON(http.StatusOK, map[string]any{
 		"options":      options,
@@ -107,7 +106,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	}
 	defer deleteWebAuthnSession(e.App, form.SessionToken)
 
-	if passkeyResetSessionMismatch(entry, record) {
+	if passkeyResetSessionMismatch(entry, record, passkeyResetProvesAddress(record, form.Token)) {
 		return e.BadRequestError("Session does not match the token owner.", nil)
 	}
 
@@ -175,14 +174,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 // pre-registerer set goes. It changes record in memory only (once, not per
 // transaction attempt) and reports whether this is a takeover.
 func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token string) (bool, error) {
-	claims, _ := security.ParseUnverifiedJWT(token) // verified by FindAuthRecordByToken
-
-	// a link that staff handed over in person proves nothing about the mailbox
-	if cast.ToBool(claims[core.TokenClaimStaffIssued]) {
-		return false, nil
-	}
-
-	if record.Verified() || record.Email() == "" || cast.ToString(claims[core.TokenClaimEmail]) != record.Email() {
+	if !passkeyResetProvesAddress(record, token) {
 		return false, nil
 	}
 
