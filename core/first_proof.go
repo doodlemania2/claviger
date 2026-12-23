@@ -1,6 +1,10 @@
 package core
 
-import "errors"
+import (
+	"errors"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+)
 
 // Fork-local (security audit 2, A2-12): the one rule for the FIRST proof of an
 // email address or a phone number by somebody who is not signed in to the
@@ -88,4 +92,47 @@ func emptyClaimedField(app App, record *Record, field string) (bool, error) {
 	})
 
 	return err == nil, err
+}
+
+// HasProvedEmail reports whether record has a verified email address whose owner
+// can get in with it. Where a text message is the only way in, a verified address
+// (an import, for example) owns nothing: taking the number off the account would
+// make it unreachable for everybody.
+func HasProvedEmail(app App, record *Record) (bool, error) {
+	if record.Email() == "" || !record.Verified() {
+		return false, nil
+	}
+
+	// a password and a passkey count because an emailed link sets a new one
+	col := record.Collection()
+	if col.PasswordAuth.Enabled || col.OTP.Enabled || col.WebAuthn.Enabled || (col.OAuth2.Enabled && len(col.OAuth2.Providers) > 0) {
+		return true, nil
+	}
+
+	return hasSSOForEmail(app, record)
+}
+
+// hasSSOForEmail reports whether an enabled single sign-on connection covers the
+// domain of the address of record.
+func hasSSOForEmail(app App, record *Record) (bool, error) {
+	users, err := OrgUserCollection(app)
+	if err != nil || users.Id != record.Collection().Id {
+		return false, nil //nolint:nilerr // no organizations, so no single sign-on
+	}
+
+	domains, err := app.FindAllRecords(CollectionNameSSODomains, dbx.HashExp{
+		"domain": SSOEmailDomain(record.Email()),
+		"status": SSODomainVerified,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	for _, d := range domains {
+		if conn, err := app.FindRecordById(CollectionNameSSOConnections, d.GetString("connection")); err == nil && conn.GetBool("enabled") {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }

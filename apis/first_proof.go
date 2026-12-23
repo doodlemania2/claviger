@@ -66,7 +66,11 @@ func smsFirstProof(e *core.RequestEvent, record *core.Record, provedBefore bool)
 		})
 	}
 
-	if record.Email() == "" || !record.Verified() {
+	owned, err := core.HasProvedEmail(e.App, record)
+	if err != nil {
+		return false, e.InternalServerError("Failed to check the account.", err)
+	}
+	if !owned {
 		return true, nil
 	}
 
