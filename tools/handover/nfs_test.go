@@ -3,6 +3,7 @@
 package handover
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -205,5 +206,57 @@ func TestTerminateRecordsCleanStop(t *testing.T) {
 	terminate(false, func() { stillOwner(); _ = app.ClearBootstrap() })
 	if got := readFile(dir, OwnerFile); got != stoppedPrefix+idA {
 		t.Fatalf("owner = %q, want the clean stop", got)
+	}
+}
+
+// A request that arrives while the app shuts down is not answered: the shutdown
+// closes the databases, and an ack halfway through would be a second writer.
+func TestNoReleaseWhileTerminating(t *testing.T) {
+	dir := t.TempDir()
+	app := newApp(t, dir)
+	Attach(app, testConfig(dir, idA), Options{Park: func() { t.Error("parked") }})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	serve := &core.ServeEvent{App: app, Server: &http.Server{}}
+	if err := app.OnServe().Trigger(serve, func(*core.ServeEvent) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	terminate := func(restart bool) {
+		t.Helper()
+		err := app.OnTerminate().Trigger(&core.TerminateEvent{App: app, IsRestart: restart}, func(*core.TerminateEvent) error {
+			_ = writeState(filepath.Join(dir, RequestFile), idB) // B asks while the databases close
+			time.Sleep(400 * time.Millisecond)                   // many polls
+			if readFile(dir, AckFile) != "" || !app.IsBootstrapped() {
+				t.Error("released during the shutdown")
+			}
+			if !restart {
+				return app.ClearBootstrap()
+			}
+			clearState(filepath.Join(dir, RequestFile))
+			return nil // execve failed
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	terminate(true)
+	terminate(false)
+	if got := readFile(dir, OwnerFile); got != stoppedPrefix+idA {
+		t.Fatalf("owner = %q, want the clean stop", got)
+	}
+}
+
+// After a restart in place that failed, the replica serves on and answers.
+func TestReleaseAfterAFailedRestart(t *testing.T) {
+	h := New(testConfig(t.TempDir(), idA))
+	h.setTerminating(true)
+	if h.claimRelease() {
+		t.Fatal("released while terminating")
+	}
+	h.setTerminating(false)
+	if !h.claimRelease() || !h.Released() {
+		t.Fatal("no release after the failed restart")
 	}
 }

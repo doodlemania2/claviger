@@ -162,8 +162,10 @@ type Handover struct {
 	released bool
 	// confirmed: Acquire proved this replica to be the only writer
 	confirmed bool
-	buffered  []event
-	sink      func(level, msg string)
+	// terminating: the app is shutting down and closes its databases itself
+	terminating bool
+	buffered    []event
+	sink        func(level, msg string)
 }
 
 type event struct{ level, msg string }
@@ -272,8 +274,8 @@ func (h *Handover) isStaleRequester(id string) bool {
 
 // Watch is the outgoing side: it polls for a request from another, non-stale
 // replica and calls onRequest once with the requester's id, then returns. The
-// callback must stop serving and then call Release. Watch returns when ctx is
-// done. It does nothing in multi-replica mode.
+// callback must stop serving and then call Release. While the app terminates no
+// request is answered. Watch returns when ctx is done. It does nothing in multi-replica mode.
 func (h *Handover) Watch(ctx context.Context, onRequest func(requester string)) {
 	if h.cfg.MultiReplica {
 		return
@@ -290,7 +292,7 @@ func (h *Handover) Watch(ctx context.Context, onRequest func(requester string)) 
 					h.event("WARN", fmt.Sprintf("ignoring a handover request from '%s', a replica that is being retired. This replica keeps /pb_data.", requester))
 					ignored = requester
 				}
-			} else {
+			} else if h.claimRelease() {
 				h.event("INFO", fmt.Sprintf("handover requested by '%s' — releasing /pb_data.", requester))
 				onRequest(requester)
 				return
@@ -302,6 +304,27 @@ func (h *Handover) Watch(ctx context.Context, onRequest func(requester string)) 
 		case <-time.After(h.cfg.Poll):
 		}
 	}
+}
+
+// claimRelease makes the release path the one that closes the databases, unless
+// a shutdown already does. Without it the watcher could find the app "not
+// bootstrapped" halfway through that shutdown and ack while a pool is open.
+func (h *Handover) claimRelease() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.terminating {
+		return false
+	}
+	h.released = true
+	return true
+}
+
+// setTerminating keeps the watcher from releasing while the app shuts down. It
+// changes nothing for a release that has begun: see Released.
+func (h *Handover) setTerminating(on bool) {
+	h.mu.Lock()
+	h.terminating = on
+	h.mu.Unlock()
 }
 
 // MarkReleasing is called first by the release path, before the server stops,
