@@ -72,6 +72,11 @@ func (types mysqlColumnTypes) isText(col string) bool {
 	return false
 }
 
+// isJSON reports whether the column is a JSON one, which only an expression can index.
+func (types mysqlColumnTypes) isJSON(col string) bool {
+	return types[strings.ToLower(col)] == "json"
+}
+
 // textOfJSON makes a WHERE compare the text of the JSON columns, like SQLite
 // does: MySQL compares a JSON column with a string as a JSON value (an array
 // is never equal to '[]').
@@ -107,7 +112,7 @@ func (d mysqlDialect) BuildIndexOn(db dbx.Builder, idx dbutils.Index) (string, e
 
 		// WHERE email = ... cannot use a hash: lead with the text itself (a prefix
 		// key). The rows are still told apart by the hash of the whole value.
-		if len(keys) == 0 && idx.Unique && types.isText(plain) {
+		if len(keys) == 0 && idx.Unique && types.isText(plain) && !types.isJSON(plain) {
 			keys = append(keys, d.QuoteIdent(plain)+"("+strconv.Itoa(mysqlMaxPrefix)+")")
 		}
 
@@ -152,7 +157,7 @@ func (d mysqlDialect) indexKey(types mysqlColumnTypes, unique bool, where string
 	if unique && (long || where != "") {
 		return "((" + mysqlUniqueValue(expr, where, long) + "))", plain
 	}
-	if plain == "" {
+	if plain == "" || types.isJSON(plain) {
 		// a functional key part cannot be a TEXT: cast it (a prefix key, like the plain columns)
 		return "((CAST(" + expr + " AS CHAR(" + strconv.Itoa(mysqlMaxPrefix) + "))))", plain
 	}

@@ -1,1 +1,12 @@
 # Regular suite tests that cannot run on MySQL: name, a tab, the reason (see scripts/test_postgres_suites.sh).
+
+TestMigrateDBFixture	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBVerificationCatchesDamage	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBDryRun	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBRefusesNonEmptyTarget	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBRefusesLiveSource	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBResume	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBRefusesOldSource	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBForkFeatures	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBSkipViews	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
+TestMigrateDBCommand	`migrate-db` copies into PostgreSQL only; MySQL is refused as a target (docs/datastores.md)
