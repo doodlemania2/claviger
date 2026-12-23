@@ -165,7 +165,7 @@ func checkEmailLink(tx core.App, c *Connection, id *Identity, u *core.Record) er
 
 	for _, l := range links {
 		connection, ok := strings.CutPrefix(l.Provider(), ExternalAuthProvider(""))
-		if ok && linkOrg(tx, u, connection) != c.OrgId {
+		if ok && !ownConnection(tx, c, u, connection) {
 			return newErr(http.StatusForbidden, "linked_elsewhere",
 				"An account with this address exists and is linked to the single sign-on of another organization.")
 		}
@@ -174,30 +174,22 @@ func checkEmailLink(tx core.App, c *Connection, id *Identity, u *core.Record) er
 	return nil
 }
 
-// linkOrg is the organization of a connection the account is linked to. For a
-// deleted connection the audit entry of the link answers; "" when nothing does.
-func linkOrg(tx core.App, u *core.Record, connection string) string {
+// ownConnection reports whether a connection that u is linked to belongs, or
+// belonged, to the organization of c.
+func ownConnection(tx core.App, c *Connection, u *core.Record, connection string) bool {
 	if rec, err := tx.FindRecordById(core.CollectionNameSSOConnections, connection); err == nil {
-		return rec.GetString("org")
+		return rec.GetString("org") == c.OrgId
 	}
 
-	rows, _ := tx.FindRecordsByFilter(core.CollectionNameAuditLog,
-		"targetId={:u} && (action={:link} || action={:jit})", "-created", 0, 0,
-		dbx.Params{"u": u.Id, "link": core.AuditActionSSOLink, "jit": core.AuditActionSSOJIT})
-
-	i := slices.IndexFunc(rows, func(r *core.Record) bool { return auditMeta(r)["connection"] == connection })
-	if i < 0 {
-		return ""
+	if org, err := tx.FindRecordById(core.CollectionNameOrgs, c.OrgId); err == nil &&
+		slices.Contains(core.RetiredSSOConnections(org), connection) {
+		return true
 	}
 
-	org, _ := auditMeta(rows[i])["orgId"].(string)
+	// Deleted by an earlier version, and the migration could not tell whose it
+	// was: a single sign-on membership shows that this organization's
+	// provider signed the person in before. No administrator can make one.
+	m, err := core.FindOrgMember(tx, c.OrgId, u.Id)
 
-	return org
-}
-
-func auditMeta(r *core.Record) map[string]any {
-	meta := map[string]any{}
-	_ = r.UnmarshalJSONField("meta", &meta)
-
-	return meta
+	return err == nil && m.GetString("source") == core.OrgSourceSSO
 }
