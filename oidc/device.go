@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,7 +160,7 @@ func (s *Store) StoreDeviceAuthorization(_ context.Context, clientID, deviceCode
 	granted := []string{oidc.ScopeOpenID}
 
 	for _, sc := range scopes {
-		if sc != oidc.ScopeOpenID && c.allows(sc) && !contains(granted, sc) {
+		if sc != oidc.ScopeOpenID && c.allows(sc) && !slices.Contains(granted, sc) {
 			granted = append(granted, sc)
 		}
 	}
@@ -572,9 +573,11 @@ func (m *module) deviceVerify(e *core.RequestEvent) error {
 		return m.deviceApprovePage(e, row, client)
 	}
 
-	entries := m.store.ssoEntries(ssoCookieValue(e.Request), client, nil)
+	entries := m.store.ssoEntries(ssoCookieValue(e.Request), client, client.maxAge(nil))
 
-	dec := decideSSO(entries, decideParams{alwaysChoose: true, forceLogin: e.Request.URL.Query().Get("account") == "new"})
+	dec := decideSSO(entries, decideParams{
+		alwaysChoose: true, forceLogin: client.RequireFresh || e.Request.URL.Query().Get("account") == "new",
+	})
 	if dec.action == actChoose {
 		return m.renderChooser(e, chooserView{
 			flow: flowDevice, ref: ref, client: client, entries: entries,
@@ -675,6 +678,10 @@ func (m *module) deviceFinish(e *core.RequestEvent) error {
 		return jsonError(e, status, msg)
 	}
 
+	if msg := freshEnough(e, deviceDemandOf(row, client), auth); msg != "" {
+		return jsonError(e, http.StatusUnauthorized, msg)
+	}
+
 	target, err := m.deviceAuthenticate(row, e.Auth, auth)
 	if err != nil {
 		return jsonError(e, http.StatusBadRequest, "oidc.device.expired")
@@ -746,16 +753,6 @@ func (s *Store) auditAs(ctx context.Context, action string, account *core.Record
 	if err != nil {
 		s.app.Logger().Warn("Failed to write the OIDC audit entry", "action", action, "error", err)
 	}
-}
-
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-
-	return false
 }
 
 const deviceJS = `// the strings of the page, in the language the server negotiated (the JSON data block in the head)

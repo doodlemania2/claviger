@@ -58,6 +58,9 @@ type Identity struct {
 	// Claims is the raw set of verified claims or attributes, for debugging and
 	// for mappings on other claims.
 	Claims map[string]any
+	// AuthTime is when the person signed in at the provider (OIDC "auth_time",
+	// SAML AuthnInstant); zero when it does not say.
+	AuthTime time.Time
 }
 
 // BeginInput is what a Provider gets to start a sign-in.
@@ -72,6 +75,8 @@ type BeginInput struct {
 	CodeVerifier string
 	// LoginHint is the email the person typed, when known.
 	LoginHint string
+	// FreshParams is set when a new sign-in is demanded (see fresh.go).
+	FreshParams func(issuer string) url.Values
 }
 
 // BeginOutput is where to send the browser.

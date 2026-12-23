@@ -39,7 +39,9 @@ window.app.oauth2.oidc = function(providerInfo, namePrefix, data) {
                     watch(() => local.useUserInfoUrl, (useURL, oldUseURL) => {
                         if (useURL) {
                             // note: null because {} will just result in JSON unmarshal merge with the existing data
-                            data.config.extra = null;
+                            // (fork: requireAuthTime does not depend on where the user info comes from)
+                            const strict = data.config.extra?.requireAuthTime;
+                            data.config.extra = typeof strict == "undefined" ? null : { requireAuthTime: strict };
                         } else {
                             data.config.userInfoURL = "";
                             // note: fallback to empty object to distinguish from the null state since all id_token fields are optional

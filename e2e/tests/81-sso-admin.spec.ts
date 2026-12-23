@@ -20,6 +20,7 @@ test("SSO admin: connection from the Okta preset, domain claim, enable and delet
     await admin.getByLabel("Issuer").fill("https://e2e.okta.example.com/oauth2/default");
     await admin.getByLabel("Client ID").fill("e2e-client");
     await admin.getByLabel("Client secret").fill("e2e-secret-value");
+    await admin.getByLabel("Refuse a sign-in that is not proven new").click({ force: true });
     await admin.getByRole("button", { name: "Create", exact: true }).click();
     await expect(admin.locator(".sso-modal")).toHaveCount(0);
 
@@ -34,6 +35,7 @@ test("SSO admin: connection from the Okta preset, domain claim, enable and delet
     // the secret is write-only
     const list = await api("GET", `/api/orgs/${org.id}/sso/connections`);
     expect(list.items[0].hasSecret).toBe(true);
+    expect(list.items[0].config.requireAuthTime).toBe(true);
     expect(JSON.stringify(list)).not.toContain("e2e-secret-value");
     await connRow.getByRole("button", { name: "Edit" }).click();
     await expect(admin.getByLabel("Client secret")).toHaveValue("");

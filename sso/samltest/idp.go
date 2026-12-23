@@ -108,6 +108,7 @@ type Request struct {
 	Issuer      string
 	Destination string
 	RelayState  string
+	ForceAuthn  bool
 }
 
 // ParseRedirect reads the AuthnRequest out of the redirect URL the service
@@ -143,6 +144,7 @@ func (i *IdP) ParseRedirect(location string) (*Request, error) {
 	r := &Request{
 		ID: root.SelectAttrValue("ID", ""), ACS: root.SelectAttrValue("AssertionConsumerServiceURL", ""),
 		Destination: root.SelectAttrValue("Destination", ""), RelayState: q.Get("RelayState"),
+		ForceAuthn: root.SelectAttrValue("ForceAuthn", "") == "true",
 	}
 
 	if is := root.SelectElement("Issuer"); is != nil {
@@ -197,6 +199,7 @@ type Options struct {
 	NotBefore    time.Time
 	NotOnOrAfter time.Time
 	IssueInstant time.Time
+	AuthnInstant time.Time // default: now
 
 	// EvilEmail is whom a wrapped assertion claims to be.
 	EvilEmail string
@@ -248,7 +251,7 @@ func (i *IdP) assertionXML(req *Request, o Options, email, id string) string {
 		esc(format), esc(nameID),
 		ts(firstTime(o.NotOnOrAfter, now.Add(5*time.Minute))), esc(firstNonEmpty(o.Recipient, req.ACS)), esc(firstNonEmpty(o.InResponseTo, req.ID)),
 		ts(firstTime(o.NotBefore, now.Add(-time.Minute))), ts(firstTime(o.NotOnOrAfter, now.Add(5*time.Minute))),
-		esc(firstNonEmpty(o.Audience, req.Issuer)), ts(now), attrs)
+		esc(firstNonEmpty(o.Audience, req.Issuer)), ts(firstTime(o.AuthnInstant, now)), attrs)
 }
 
 func firstNonEmpty(v ...string) string {

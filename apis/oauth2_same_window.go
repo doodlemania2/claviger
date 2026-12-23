@@ -95,6 +95,8 @@ type oauth2SameWindowFlow struct {
 	ticketHash string
 	code       string
 	errMsg     string
+
+	fresh *oauth2FreshAttempt // a new sign-in is demanded; see oauth2_fresh_demand.go
 }
 
 type oauth2SameWindowStore struct {
@@ -323,14 +325,7 @@ func oauth2SameWindowStart(e *core.RequestEvent) error {
 		return e.BadRequestError("Invalid request.", err)
 	}
 
-	found := false
-	for _, p := range col.OAuth2.Providers {
-		if p.Name == body.Provider {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if _, found := col.OAuth2.GetProviderConfig(body.Provider); !found {
 		return e.BadRequestError("Invalid request.", nil)
 	}
 
@@ -350,7 +345,7 @@ func oauth2SameWindowStart(e *core.RequestEvent) error {
 	state := oauth2SameWindowStatePrefix + security.RandomString(40)
 	bind := security.RandomString(40)
 
-	ok := oauth2SameWindowFlows(e.App).put(state, &oauth2SameWindowFlow{
+	authURL, ok := oauth2SameWindowLeave(e, col, state, &oauth2SameWindowFlow{
 		bindHash:     oauth2SameWindowHash(bind),
 		ip:           e.RealIP(),
 		collection:   col.Name,
@@ -367,7 +362,12 @@ func oauth2SameWindowStart(e *core.RequestEvent) error {
 
 	oauth2SameWindowSetCookie(e, "b", state, bind, int(oauth2SameWindowLifetime.Seconds()))
 
-	return e.JSON(http.StatusOK, map[string]any{"state": state})
+	res := struct {
+		State   string `json:"state"`
+		AuthURL string `json:"authURL,omitempty"`
+	}{state, authURL}
+
+	return e.JSON(http.StatusOK, res)
 }
 
 // oauth2SameWindowRedirect is the /api/oauth2-redirect branch for a state made
@@ -427,6 +427,8 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 	if f == nil {
 		return oauth2SameWindowError(e, failure, oauth2SameWindowMessages[failure])
 	}
+
+	expectOAuth2Fresh(e.App, f)
 
 	return e.JSON(http.StatusOK, map[string]any{
 		"collection":   f.collection,

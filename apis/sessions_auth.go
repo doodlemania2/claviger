@@ -144,7 +144,7 @@ func attachSession(e *core.RequestEvent, record *core.Record, token, authMethod 
 		method = core.SessionAuthMethodOther
 	}
 
-	sid, err := core.CreateSession(e.App, record, method, e.Request.UserAgent(), e.RealIP(), time.Unix(int64(exp), 0))
+	sid, err := core.CreateSession(e.App, record, method, e.Request.UserAgent(), e.RealIP(), time.Unix(int64(exp), 0), signInFactsOf(e))
 	if err != nil {
 		return "", e.InternalServerError("Failed to create the session.", err)
 	}

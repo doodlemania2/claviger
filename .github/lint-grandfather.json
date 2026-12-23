@@ -106,7 +106,7 @@
       "file": "apis/oauth2_same_window.go",
       "func": "oauth2SameWindowStart",
       "kind": "cyclo",
-      "value": 19
+      "value": 17
     },
     {
       "file": "apis/oauth2_same_window.go",
@@ -2014,7 +2014,7 @@
       "file": "oidc/device.go",
       "func": "",
       "kind": "filelen",
-      "value": 840
+      "value": 837
     },
     {
       "file": "oidc/device.go",
@@ -2056,13 +2056,7 @@
       "file": "oidc/login.go",
       "func": "",
       "kind": "filelen",
-      "value": 730
-    },
-    {
-      "file": "oidc/login.go",
-      "func": "authnContext",
-      "kind": "cyclo",
-      "value": 11
+      "value": 692
     },
     {
       "file": "oidc/login.go",
@@ -2074,7 +2068,7 @@
       "file": "oidc/login.go",
       "func": "module.loginFinish",
       "kind": "cyclo",
-      "value": 14
+      "value": 12
     },
     {
       "file": "oidc/login.go",
@@ -2104,7 +2098,7 @@
       "file": "oidc/store.go",
       "func": "",
       "kind": "filelen",
-      "value": 963
+      "value": 900
     },
     {
       "file": "oidc/store.go",
@@ -2146,7 +2140,7 @@
       "file": "sso/flow.go",
       "func": "Callback",
       "kind": "funlen",
-      "value": 105
+      "value": 103
     },
     {
       "file": "sso/flow.go",
