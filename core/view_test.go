@@ -63,12 +63,14 @@ func TestDeleteView(t *testing.T) {
 	}
 
 	for i, s := range scenarios {
-		err := app.DeleteView(s.viewName)
+		t.Run(s.viewName, func(t *testing.T) {
+			err := app.DeleteView(s.viewName)
 
-		hasErr := err != nil
-		if hasErr != s.expectError {
-			t.Errorf("[%d - %q] Expected hasErr %v, got %v (%v)", i, s.viewName, s.expectError, hasErr, err)
-		}
+			hasErr := err != nil
+			if hasErr != s.expectError {
+				t.Errorf("[%d - %q] Expected hasErr %v, got %v (%v)", i, s.viewName, s.expectError, hasErr, err)
+			}
+		})
 	}
 
 	ensureNoTempViews(app, t)

@@ -20,6 +20,10 @@ func ddlCommits(app App) bool {
 // engine where the DROP commits it: everything that can refuse the delete (the
 // views that read the collection, the hooks) runs before the drop, otherwise a
 // refused delete would have lost the table with its records.
+//
+// It does not make the delete atomic: a failed DROP can leave the row deleted, and
+// an error after the drop (a hook after its e.Next(), a later step of an import
+// with deleteMissing) does not bring the table back.
 func deleteCollectionDDLLast(e *CollectionEvent, engine dialect.DDLCommitter) error {
 	if !e.Collection.disableIntegrityChecks {
 		if err := refuseReadCollection(e.App, e.Collection, engine); err != nil {
