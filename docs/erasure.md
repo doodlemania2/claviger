@@ -32,7 +32,7 @@ A person has one open erasure at a time. Starting one with the data map or the h
 People who only sign in with Apple or Microsoft have no passkey and no password to prove a deletion with, and an app that signs people in through the OpenID Connect provider has no record token. Both use the hosted page `/account/delete` (design and threat model: `docs/specs/erasure-provider-proof.md`).
 
 1. The app starts with the person's access token: `POST /oidc/account-deletion/start` (`docs/oidc.md`, [Account deletion](oidc.md#account-deletion)). With a record token it is `POST /api/me/erasure/hosted`, which has no return address. Both answer with a page address and a **status token**. Nothing is changed yet.
-2. The person opens the page and proves who they are. An account with a passkey must use it. Otherwise a **new sign-in with a provider that is already linked** counts, or the password. A sign-in with any other identity is refused, and nothing is linked.
+2. The person opens the page and proves who they are. An account that has had a passkey for 30 days (or since it was created) must use it. Otherwise a **new sign-in with a provider that is already linked** counts, or the password. A sign-in with any other identity is refused, and nothing is linked.
 3. The person presses **Delete my account**. This is the only step that writes. From here it is an ordinary erasure request (mode `self`), with `meta.proof`, `meta.provider` and `meta.client`.
 4. The browser goes back to the app with `result` (`deleted`, `pending`, `cancelled` or `failed`). That is a hint. A server asks for the truth with the status token.
 
@@ -41,16 +41,35 @@ A page is good for 15 minutes and one browser, a proof for 5 minutes and one con
 ### Settings per collection
 
 ```json
-{"erasure": {"collections": {"users": {"graceDays": 0, "skipEmail": true}}}}
+{"erasure": {"collections": {"users": {"graceDays": null, "skipEmail": false, "waitDays": 7}}}}
 ```
 
-`graceDays` (0 to 30, or null for the instance's) is the grace period of every self-service and guardian request about an account of the collection. `skipEmail` starts a request from the page without the emailed link, and only when the proof is **strong**: a passkey, a sign-in with Apple (Apple shows its sheet each time, but gives no way to force or check a new password or Face ID entry; if that is not enough for you, leave `skipEmail` off), or Microsoft and OIDC when their id_token has a recent `auth_time` (for Microsoft, turn on the optional claim `auth_time` in the app registration). An account with an authenticator app, or in a collection with MFA, needs a passkey for a strong proof. The password, Google and plain OAuth2 providers always get the email. The default is no entry: nothing changes. A settings update adds or replaces entries; `"collections": null` removes them all. An app can never ask for either.
+These settings are only for deletions made on the page. Every other request (by the API, a guardian or a superuser) keeps the emailed link and the instance's `graceDays`. The default is no entry: the page does the same.
 
-With `graceDays` 0 and `skipEmail` a deletion is immediate and there is no way back. Apple's private relay delivers the confirmation email only when the sender's domain is registered with Apple; without that, people with a relay address can never confirm.
+| Setting | Meaning |
+|---|---|
+| `graceDays` | 0 to 30, or null for the instance's. The grace period after the emailed link, or after a strong proof |
+| `skipEmail` | A **strong** proof needs no emailed link. With `graceDays` 0 the deletion is then immediate and there is no way back |
+| `waitDays` | 1 to 30, 0 is off. A proof that is **not strong** needs no emailed link either: the account is locked and deleted after this many days, unless the person cancels. The email is only a notice |
+
+A proof is **strong** when it is a passkey, or a sign-in whose id_token has a fresh `auth_time`. OIDC providers send one; for Microsoft turn on the optional claim `auth_time` in the app registration; Apple does not promise one, so expect most people who only use Apple to need the emailed link or `waitDays`. The password, Google, plain OAuth2 providers, and any provider sign-in of an account with an authenticator app or MFA are not strong.
+
+A provider or a passkey that was **added in the last 30 days** always needs the emailed link and then at least the instance's grace period, whatever the settings say: someone who got into the account could have added their own. What the account was created with is not affected, and next to a new passkey the older sign-ins still count as before.
+
+If the emailed link is needed, Apple's private relay delivers it only when the sender's domain is registered with Apple. Without that, people with a relay address can never confirm: set `waitDays`. A settings update adds or replaces entries; `"collections": null` removes them all. An app can never ask for any of this.
+
+### Changing your mind
+
+During a grace period the account is locked. The person can cancel with the link in the email, or by signing in:
+
+- **With a passkey** the deletion is cancelled and they are signed in.
+- **With a provider or the password** on the hosted sign-in page they are told the date and asked. Only **Keep my account** cancels; then they sign in again.
+
+An app with its own sign-in screen gets a 400 with `data.erasure` = `{code: "pending_erasure", until, keepToken}`. Show the date, ask, and send `POST /api/account-deletion/keep {"token": "<keepToken>"}` (JSON, same origin). The token is good for 10 minutes and for that deletion only. It is not a session.
 
 ### Sign in with Apple
 
-Apple expects its token to be revoked when an account is deleted. Claviger does it in the job when it has a token, and it has one only when the person continued with Apple on the page: Apple tokens are **not** stored at sign-in. Until the job runs the token is sealed under the KEK (`docs/field-encryption.md`); without a KEK it stays in memory and a restart loses it. The provider needs a valid client secret, as for signing in.
+Apple expects its token to be revoked when an account is deleted. Claviger does it in the job when it has a token, and it has one only when the person continued with Apple on the page: Apple tokens are **not** stored at sign-in. Until the job runs the token is sealed under the KEK (`docs/field-encryption.md`); without a KEK, or while the key service does not answer, it stays in memory and a restart loses it. The provider needs a valid client secret, as for signing in.
 
 A failure never stops the erasure. The job tries again up to ten times over about three days. The result (`result.providers`) says for each linked provider:
 
@@ -103,7 +122,7 @@ Before it deletes or anonymizes any row the job calls `core.LegalHeldAmong`. A r
 
 ## The job
 
-One erasure runs at a time per server process, in the serving process (single writer). It works through steps, and each step is idempotent. After every step it stores its progress on the request row: the steps done, the ids of the person's household rows (the job clears their login itself), the rows touched and the partial result. A run that is cut short (a crash, a restart, an error) goes back to `queued` and **continues where it stopped**; a step is never done twice, and the person is never told twice. After 5 failed attempts the request is `failed` with the error. A failed attempt is retried at the next pass (the job runs every 10 minutes and at start).
+One erasure runs at a time per server process, in the serving process (single writer). It works through steps, and each step is idempotent. After every step it stores its progress on the request row: the steps done, the ids of the person's household rows (the job clears their login itself), the rows touched and the partial result. A run that is cut short (a crash, a restart, an error) goes back to `queued` and **continues where it stopped**; a step is never done twice, and the person is never told twice. After 5 failed attempts the request is `failed` with the error. If the account was erased by then, the person's status is `deleted`, `result.errors` names the steps that are left, and the log has an error: finish them by hand. A failed attempt is retried at the next pass (the job runs every 10 minutes and at start).
 
 The steps, in order: `init`, `log`, `lock`, `scim`, `providers` (Apple's revocation), one `map:<collection>` per data map entry (the household rows last), `pastoral`, `notice`, `subject`, `ban`, `audit`, then the final entry and the state.
 
