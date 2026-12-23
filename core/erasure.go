@@ -558,7 +558,7 @@ func RequestErasure(app App, in ErasureRequestInput) (*Record, error) {
 		return nil, err
 	}
 
-	grace := ErasureGraceDays(app)
+	grace := ErasureGraceDaysFor(app, subject.Collection())
 	if in.GraceDays != nil {
 		grace = *in.GraceDays
 	}
@@ -765,15 +765,6 @@ func findErasureByToken(app App, field, token, state string) (*Record, error) {
 	return reqs[0], nil
 }
 
-func stringsToAny(s ...string) []any {
-	out := make([]any, len(s))
-	for i, v := range s {
-		out[i] = v
-	}
-
-	return out
-}
-
 // startErasureGrace confirms the request. With days > 0 it locks the account
 // and waits; with 0 it queues the job.
 func startErasureGrace(app App, ctx context.Context, req, subject, actor *Record, ip string, days int) error {
@@ -926,7 +917,7 @@ func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string
 	err := app.RunInTransaction(func(txApp App) error {
 		// compare-and-swap: the job may claim it at this moment
 		res, err := txApp.NonconcurrentDB().Update(CollectionNameDataRequests,
-			dbx.Params{"state": DataRequestStateCancelled, "cancelledAt": types.NowDateTime().String(), "tokenHash": "", "cancelHash": ""},
+			dbx.Params{"state": DataRequestStateCancelled, "cancelledAt": types.NowDateTime().String(), "tokenHash": "", "cancelHash": "", erasureTokenField: ""},
 			dbx.And(dbx.HashExp{"id": req.Id, "type": DataRequestTypeErase},
 				dbx.In("state", DataRequestStateAwaitingConfirmation, DataRequestStateGrace, DataRequestStateQueued)),
 		).Execute()
@@ -937,6 +928,8 @@ func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string
 		if n, _ := res.RowsAffected(); n != 1 {
 			return erasureErr(http.StatusConflict, ErasureCodeState, "The erasure can no longer be cancelled.")
 		}
+
+		erasureMemoryTokens(app).set(req.Id, nil)
 
 		if subjectErr == nil && subject.Collection().IsAuth() && erasureMetaBool(req, "banCreated") {
 			if err := liftErasureBan(txApp, subject.Collection().Id, subject.Id); err != nil {
@@ -1156,9 +1149,7 @@ func ExpireErasureConfirmations(app App) (int, error) {
 	n := 0
 
 	for _, r := range recs {
-		r.Set("state", DataRequestStateExpired)
-		r.Set("tokenHash", "")
-		r.Set("cancelledAt", types.NowDateTime())
+		expireErasureRequest(app, r)
 
 		if err := app.SaveNoValidate(r); err == nil {
 			n++
@@ -1171,6 +1162,8 @@ func ExpireErasureConfirmations(app App) (int, error) {
 // ---- hooks -----------------------------------------------------------------------
 
 func (app *BaseApp) registerErasureHooks() {
+	app.hideErasureFields()
+
 	// The records API never creates, changes or deletes an erasure request, or a
 	// row of the erasure log: a superuser could otherwise skip the grace period
 	// by editing a state. The functions above write them.
@@ -1232,17 +1225,23 @@ func (app *BaseApp) registerErasureHooks() {
 		},
 	})
 
-	app.Cron().Add(erasureCronId, erasureCronExpr, func() {
-		if !ErasureAvailable(app) {
-			return
-		}
+	app.Cron().Add(erasureCronId, erasureCronExpr, app.erasureCron)
+}
 
-		if _, err := ExpireErasureConfirmations(app); err != nil {
-			app.Logger().Warn("Failed to expire erasure confirmations", "error", err)
-		}
+func (app *BaseApp) erasureCron() {
+	if !ErasureAvailable(app) {
+		return
+	}
 
-		ProcessErasures(app)
-	})
+	if _, err := ExpireErasureConfirmations(app); err != nil {
+		app.Logger().Warn("Failed to expire erasure confirmations", "error", err)
+	}
+
+	ProcessErasures(app)
+
+	if _, err := RetryErasureRevocations(app, time.Now()); err != nil {
+		app.Logger().Warn("Failed to retry the provider revocations", "error", err)
+	}
 }
 
 var errErasureSubjectGone = errors.New("the subject no longer exists")
