@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -42,6 +43,10 @@ const (
 	// a DNS server should not send mail
 	domainWarnAfter = 2
 
+	domainLookupTimeout = 10 * time.Second // both names together
+	domainWorkers       = 8
+	domainJobTime       = 30 * time.Minute
+
 	DomainRecheckCronID   = "__clavigerSSODomainRecheck__"
 	DomainRecheckCronExpr = "41 4 * * *"
 )
@@ -56,7 +61,7 @@ const (
 
 // lookupClaim asks for the claim's TXT record at both names.
 func lookupClaim(ctx context.Context, domain, token string) txtAnswer {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, domainLookupTimeout)
 	defer cancel()
 
 	answer := txtMissing
@@ -109,21 +114,68 @@ func DomainLapsesAt(rec *core.Record) time.Time {
 }
 
 // RecheckDomains looks every verified claim up again. It is the daily job.
+//
+// One DNS server that does not answer takes up to domainLookupTimeout for each
+// claim, so domainWorkers run side by side, and the organizations take turns:
+// one with many dead domains holds up only itself. After domainJobTime no new
+// claim is started; the ones that were left out are the first of the next day,
+// and a claim that was not looked up does not change.
 func RecheckDomains(app core.App, ctx context.Context, now time.Time) error {
-	recs, err := app.FindRecordsByFilter(core.CollectionNameSSODomains, "status='verified'", "created", 0, 0)
+	recs, err := app.FindRecordsByFilter(core.CollectionNameSSODomains, "status='verified'", "lastCheckedAt", 0, 0)
 	if err != nil {
 		return err
 	}
 
-	var errs []error
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		errs  []error
+		slots = make(chan struct{}, domainWorkers)
+		start = time.Now()
+	)
 
-	for _, rec := range recs {
-		if _, err := recheckDomain(app, ctx, rec.Id, now); err != nil {
-			errs = append(errs, err)
+	for _, rec := range inTurns(recs) {
+		slots <- struct{}{}
+
+		if time.Since(start) > domainJobTime {
+			mu.Lock()
+			errs = append(errs, errors.New("the daily check of the domains took too long; the rest is checked tomorrow"))
+			mu.Unlock()
+
+			break
 		}
+
+		wg.Go(func() {
+			defer func() { <-slots }()
+
+			if _, err := recheckDomain(app, ctx, rec.Id, now); err != nil {
+				mu.Lock()
+				defer mu.Unlock()
+
+				errs = append(errs, err)
+			}
+		})
 	}
 
+	wg.Wait()
+
 	return errors.Join(errs...)
+}
+
+// inTurns orders claims so that every organization has its first one before any
+// has its second.
+func inTurns(recs []*core.Record) []*core.Record {
+	seen := map[string]int{}
+	turn := map[string]int{}
+
+	for _, r := range recs {
+		turn[r.Id] = seen[r.GetString("org")]
+		seen[r.GetString("org")]++
+	}
+
+	slices.SortStableFunc(recs, func(a, b *core.Record) int { return turn[a.Id] - turn[b.Id] })
+
+	return recs
 }
 
 // recheckDomain looks one verified claim up and returns its new state.

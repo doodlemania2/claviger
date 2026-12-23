@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -213,4 +214,153 @@ func TestSSODomainNeverLapsesWithoutAnswersOrWarnings(t *testing.T) {
 			t.Fatal("warnings go out, the claim stays")
 		}
 	})
+}
+
+// txtFunc is a resolver made of a function.
+type txtFunc func(ctx context.Context, name string) ([]string, error)
+
+func (f txtFunc) LookupTXT(ctx context.Context, name string) ([]string, error) { return f(ctx, name) }
+
+func TestSSODomainMixedAnswers(t *testing.T) {
+	notFound := &net.DNSError{Err: "no such host", IsNotFound: true}
+	failed := &net.DNSError{Err: "server misbehaving", IsTemporary: true}
+
+	for _, tc := range []struct {
+		name        string
+		apex, label error // nil: an answer
+		apexTXT     bool  // the answer carries the record
+		labelTXT    bool
+		missing     bool
+	}{
+		{name: "other records at the apex, no such name below", label: notFound, missing: true},
+		{name: "other records at both", missing: true},
+		{name: "the apex fails, no such name below", apex: failed, label: notFound},
+		{name: "no such name at the apex, the lookup below fails", apex: notFound, label: failed},
+		{name: "the apex fails, the record is below", apex: failed, labelTXT: true},
+		{name: "a plain error is not an answer", apex: context.DeadlineExceeded, label: notFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newRecheckEnv(t)
+			value := sso.VerificationValue(e.claim().GetString("token"))
+
+			t.Cleanup(sso.SetResolver(txtFunc(func(_ context.Context, name string) ([]string, error) {
+				err, has := tc.apex, tc.apexTXT
+				if name != ssoDomain {
+					err, has = tc.label, tc.labelTXT
+				}
+
+				if err != nil {
+					return nil, err
+				}
+
+				if has {
+					return []string{"v=spf1 -all", value}, nil
+				}
+
+				return []string{"v=spf1 -all"}, nil
+			})))
+			e.days(1)
+
+			if got := !e.claim().GetDateTime("missingSince").IsZero(); got != tc.missing {
+				t.Fatalf("missing=%v, want %v", got, tc.missing)
+			}
+		})
+	}
+}
+
+// Each threshold alone holds a lapse back, with everything else fulfilled.
+func TestSSODomainLapseThresholds(t *testing.T) {
+	t.Run("five missing checks", func(t *testing.T) {
+		t.Setenv(sso.DomainGraceEnv, "7")
+
+		e := newRecheckEnv(t)
+		e.unpublish()
+		e.days(2)
+		e.now = e.now.Add(5 * 24 * time.Hour) // the server was down
+		e.days(2)
+
+		if rec := e.claim(); !e.routed() || rec.GetInt("missingChecks") != 4 || rec.GetInt("warnings") != 2 || e.now.Before(sso.DomainLapsesAt(rec)) {
+			t.Fatalf("four checks are not enough: %v", rec.FieldsData())
+		}
+
+		e.days(1)
+
+		if e.routed() {
+			t.Fatal("the fifth is")
+		}
+	})
+
+	t.Run("two warnings that were sent", func(t *testing.T) {
+		e := newRecheckEnv(t)
+		e.unpublish()
+		e.days(2)
+
+		broken := true
+		e.app.OnMailerSend().BindFunc(func(ev *core.MailerEvent) error {
+			if broken {
+				return http.ErrServerClosed
+			}
+
+			return ev.Next()
+		})
+		e.days(50)
+
+		if rec := e.claim(); !e.routed() || rec.GetInt("warnings") != 1 || rec.GetInt("missingChecks") < 50 {
+			t.Fatalf("one warning is not enough: %v", rec.FieldsData())
+		}
+
+		broken = false
+		e.days(1)
+
+		if !e.routed() {
+			t.Fatal("not on the day of the second warning")
+		}
+
+		e.days(1)
+
+		if e.routed() {
+			t.Fatal("the day after it is")
+		}
+	})
+}
+
+func TestSSOSlowDNSOfOneOrganizationDoesNotStallTheOthers(t *testing.T) {
+	e := newRecheckEnv(t) // the claim of P1
+
+	conn := e.must(e.as("carol", http.MethodPost, "/api/orgs/"+orgP2+"/sso/connections",
+		`{"name":"P2","issuer":"`+e.idp.srv.URL+`","clientId":"c","clientSecret":"s"}`), 200)
+	dom := e.must(e.as("carol", http.MethodPost, "/api/orgs/"+orgP2+"/sso/domains", `{"domain":"quick.example","connection":"`+conn["id"].(string)+`"}`), 200)
+	id, _ := dom["id"].(string)
+	e.publishTXT(id, "quick.example")
+	e.must(e.as("carol", http.MethodPost, "/api/orgs/"+orgP2+"/sso/domains/"+id+"/verify", ""), 200)
+
+	quick := make(chan struct{})
+
+	var once sync.Once
+
+	stalled := false
+
+	t.Cleanup(sso.SetResolver(txtFunc(func(ctx context.Context, name string) ([]string, error) {
+		if strings.HasSuffix(name, "quick.example") {
+			once.Do(func() { close(quick) })
+
+			return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+		}
+
+		select { // P1's server hangs until P2 was served
+		case <-quick:
+		case <-ctx.Done():
+			stalled = true
+		case <-time.After(3 * time.Second):
+			stalled = true
+		}
+
+		return nil, context.DeadlineExceeded
+	})))
+
+	e.days(1)
+
+	if stalled {
+		t.Fatal("P2 had to wait for P1's DNS server")
+	}
 }
