@@ -354,11 +354,11 @@ POST /oidc/account-deletion/status
 | `confirm_email` | Waits for the emailed link. Nothing has changed |
 | `scheduled` | The account is locked; `at` is when it will be deleted. The person can still cancel |
 | `processing` | The job is running |
-| `deleted` | The account is gone; `at` is when |
+| `deleted` | The account is gone; `at` is when. Also when an administrator deleted it, whatever the status was before; `at` can be missing then |
 | `cancelled`, `expired` | Over. The account is untouched, or unlocked again |
 | `failed` | Not deleted. `code` says why: a refusal above, `no_email`, `kept_recently` (kept less than a day ago, and no address for the link: try again after a day), `mail_failed`, `account_kept` (the sign-in still exists), `internal` |
 
-An unknown token answers 404 `unknown_status_token`; so does an unconfirmed attempt after a restart of the server. An app that holds data of its own deletes it only when the status is `deleted`.
+An unknown token answers 404 `unknown_status_token`; so does an unconfirmed attempt after a restart of the server. Once the person has confirmed on the page, the token is in the database: it survives restarts, and nothing removes it. An app that holds data of its own deletes it only when the status is `deleted`.
 
 An access token already issued stays a valid JWT until it expires (5 minutes). UserInfo, introspection and refresh refuse it as soon as the account is locked.
 

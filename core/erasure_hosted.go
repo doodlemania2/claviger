@@ -2,8 +2,6 @@ package core
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -341,7 +339,24 @@ func HostedErasureStatus(app App, statusToken string) (*HostedErasureState, erro
 
 // HostedErasureStateOf is the state of a request without a word about what was
 // kept or why.
+//
+// An account that was deleted another way, by an administrator for example, is
+// deleted for whoever asks, whatever became of the request: an app would keep
+// its own data for good otherwise. At is not always known then.
 func HostedErasureStateOf(app App, req *Record) *HostedErasureState {
+	switch req.GetString("state") {
+	case DataRequestStateAwaitingConfirmation, DataRequestStateGrace, DataRequestStateCancelled,
+		DataRequestStateExpired, DataRequestStateFailed:
+		if at, gone := erasureAccountGoneAt(app, req); gone {
+			return &HostedErasureState{Status: ErasureStatusDeleted, At: at}
+		}
+	}
+
+	return requestedErasureState(app, req)
+}
+
+// requestedErasureState is what the request itself says.
+func requestedErasureState(app App, req *Record) *HostedErasureState {
 	switch req.GetString("state") {
 	case DataRequestStateAwaitingConfirmation:
 		return &HostedErasureState{Status: ErasureStatusConfirmEmail}
@@ -352,10 +367,6 @@ func HostedErasureStateOf(app App, req *Record) *HostedErasureState {
 	case DataRequestStateExpired:
 		return &HostedErasureState{Status: ErasureStatusExpired}
 	case DataRequestStateFailed:
-		if erasureAccountGone(app, req) {
-			return &HostedErasureState{Status: ErasureStatusDeleted, At: req.GetDateTime("completedAt").Time()}
-		}
-
 		return &HostedErasureState{Status: ErasureStatusFailed, Code: erasureFailureCode(req)}
 	case DataRequestStateDone, DataRequestStatePartial:
 		if erasureKeptAccount(app, req) {
@@ -392,14 +403,6 @@ func erasureKeptAccount(app App, req *Record) bool {
 	return slices.ContainsFunc(res.Retained, func(k ErasureRetained) bool {
 		return k.Collection == name && k.Code == "legal_hold"
 	})
-}
-
-// erasureAccountGone: the account of a request that did not end is erased (or
-// its record was deleted another way). The job may still have work left.
-func erasureAccountGone(app App, req *Record) bool {
-	r, err := erasureSubjectOf(app, req)
-
-	return errors.Is(err, sql.ErrNoRows) || (err == nil && IsErasedAccount(r))
 }
 
 // settleFailure ends the parts of a run that gave up. When the account was
