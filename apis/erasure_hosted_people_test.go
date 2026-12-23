@@ -104,8 +104,8 @@ func (env *hostedErasureEnv) newcomer(t *testing.T, sub, email string) *core.Rec
 	return u
 }
 
-// due ends the waiting period and runs the job.
-func (env *hostedErasureEnv) runDue(t *testing.T, u *core.Record) {
+// runDue ends the waiting period and runs the job.
+func (env *hostedErasureEnv) runDue(t *testing.T, u *core.Record, token string) {
 	t.Helper()
 
 	if _, err := env.app.NonconcurrentDB().Update(core.CollectionNameDataRequests,
@@ -113,9 +113,9 @@ func (env *hostedErasureEnv) runDue(t *testing.T, u *core.Record) {
 		t.Fatal(err)
 	}
 
-	// env.runJobs does the rest
+	// env.runJobs does the rest; the account is blanked a moment before the job ends
 	for range 100 {
-		if env.erased(t, u) {
+		if s := env.status(t, token); s != "scheduled" && s != "processing" {
 			return
 		}
 
@@ -147,7 +147,7 @@ func TestHostedErasureOfANewPersonWithoutAnyEmail(t *testing.T) {
 		t.Fatalf("status %q", s)
 	}
 
-	env.runDue(t, u)
+	env.runDue(t, u, token)
 
 	if s := env.status(t, token); s != "deleted" || !env.erased(t, u) {
 		t.Fatalf("status %q", s)
