@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/hook"
 )
 
@@ -358,10 +359,8 @@ func reparentOrgClosure(app App, orgId, newParent string) (removed, added int, e
 		return 0, 0, err
 	}
 
-	res, err := app.NonconcurrentDB().NewQuery(
-		"DELETE FROM {{" + CollectionNameOrgClosure + "}} WHERE " +
-			"[[descendant]] IN (SELECT [[descendant]] FROM {{" + CollectionNameOrgClosure + "}} WHERE [[ancestor]]={:id}) AND " +
-			"[[ancestor]] NOT IN (SELECT [[descendant]] FROM {{" + CollectionNameOrgClosure + "}} WHERE [[ancestor]]={:id})").
+	subtree := dialect.SelfSubquery(dialectOf(app), "descendant", "SELECT [[descendant]] FROM {{"+CollectionNameOrgClosure+"}} WHERE [[ancestor]]={:id}")
+	res, err := app.NonconcurrentDB().NewQuery("DELETE FROM {{" + CollectionNameOrgClosure + "}} WHERE [[descendant]] IN " + subtree + " AND [[ancestor]] NOT IN " + subtree).
 		Bind(dbx.Params{"id": orgId}).Execute()
 	if err != nil {
 		return 0, 0, err

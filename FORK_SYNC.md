@@ -456,7 +456,7 @@ SQL Server is its own dialect (`tools/dialect/mssql.go`, plus `mssql_builder.go`
 
 | File | Change | Re-check when upstream touches |
 | --- | --- | --- |
-| `core/migrations_runner.go` | `initMigrationsTable` rewrites its `CREATE TABLE IF NOT EXISTS` with `AdaptDDL` (and quotes `file`, a T-SQL keyword) on SQL Server; the `lastAppliedMigrations` ordering expression comes from `appliedOrderExpr()` (`SUBSTRING(CAST(.. AS NVARCHAR) + ..)` there, the old `substr(applied\|\|..)` elsewhere). | `initMigrationsTable`, `lastAppliedMigrations`. |
+| `core/migrations_runner.go` | `initMigrationsTable` rewrites its `CREATE TABLE IF NOT EXISTS` with `AdaptDDL` (and quotes `file`, a T-SQL keyword) on SQL Server; the `lastAppliedMigrations` ordering expression comes from `appliedOrderExpr()` (`SUBSTRING(CAST(.. AS NVARCHAR) + ..)` there, `SUBSTR(.., 1, 16)` on MySQL, where position 0 gives an empty string, the old `substr(applied\|\|..)` elsewhere). | `initMigrationsTable`, `lastAppliedMigrations`. |
 | `core/record_field_resolver.go`, `core/record_field_resolver_runner.go`, `core/session.go` | `TRUE`/`FALSE` literals go through `boolSQL(app, v)` (SQL Server has none; the text is unchanged elsewhere). | New raw `= TRUE` in rules or queries. |
 | `core/record_field_resolver_replace_expr.go` | The condition that replaces the `:changed` placeholder is wrapped in `CASE WHEN .. THEN 1 ELSE 0 END` on SQL Server (a condition is not a value there). | `replaceWithExpression`. |
 | `core/validators/db.go` | `normalizeMSSQLUniqueError` after the MySQL one (`db_postgres.go`, `_stub.go`). | `NormalizeUniqueIndexError`. |
