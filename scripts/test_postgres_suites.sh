@@ -23,6 +23,8 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+scripts/test_retryable_failures.sh
+
 SKIP_FILES=tests/postgres_skip.txt
 if [ "${CLAVIGER_TEST_DB:-}" = libsql ]; then
   : "${CLAVIGER_TEST_LIBSQL_URL:?set it to a sqld started with --enable-namespaces}"
@@ -67,27 +69,26 @@ show_failures() {
 go test -count=1 -v -p 2 -timeout 90m -skip "$skip_regex" ${RUN:+-run "$RUN"} "$@" $PACKAGES 2>&1 | tee "$log" | grep -E '^(--- FAIL|FAIL|ok|panic:)' || true
 
 if grep -q -- '^--- FAIL\|^FAIL\|^panic:' "$log"; then
-  # A panic or timeout is never retried.
-  if grep -q -- '^panic:' "$log"; then
-    echo "::error::engine suites panicked"
+  # The fixture draws five digit usernames, so now and then two users of one test
+  # collide. Only that failure is retried, once; anything else fails the run.
+  if ! failed="$(scripts/retryable_failures.sh "$log")"; then
+    echo "::error::engine suites failed"
     show_failures "$log"
     exit 1
   fi
-
-  # Some upstream tests are timing-sensitive (async routines, realtime event
-  # counts) and Postgres is slower than SQLite. Rerun the failed top-level tests
-  # once: a test that passes on the retry is reported as flaky, not a failure.
-  failed="$(grep -E '^--- FAIL: ' "$log" | awk '{print $3}' | sort -u | paste -sd'|' -)"
-  echo "::warning::retrying failed tests once: $failed"
+  for name in $failed; do
+    echo "::warning::username collision, retrying once: $name"
+  done
   show_failures "$log"
+  retry_regex="$(printf '%s\n' "$failed" | paste -sd'|' -)"
   # shellcheck disable=SC2086
-  go test -count=1 -v -p 2 -timeout 30m -skip "$skip_regex" -run "^($failed)\$" "$@" $PACKAGES >"$retry_log" 2>&1 || true
-  if grep -q -- '^--- FAIL\|^panic:' "$retry_log" || ! grep -q -- '^--- PASS' "$retry_log"; then
+  go test -count=1 -v -p 2 -timeout 30m -skip "$skip_regex" -run "^($retry_regex)\$" "$@" $PACKAGES >"$retry_log" 2>&1 || true
+  if grep -q -- '^--- FAIL\|^FAIL\|^panic:' "$retry_log" || ! grep -q -- '^--- PASS' "$retry_log"; then
     echo "::error::engine suites failed (also on retry)"
     show_failures "$retry_log"
     exit 1
   fi
-  echo "::warning::flaky (failed once, passed on retry): $failed"
+  echo "::warning::passed on retry: $(printf '%s\n' "$failed" | paste -sd' ' -)"
 fi
 
 if grep -- '--- SKIP' "$log" | grep -q .; then
