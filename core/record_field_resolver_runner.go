@@ -456,7 +456,12 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 
 		// last prop
 		if i == totalProps-1 {
-			return r.finalizeActivePropsProcessing(collection, prop, i)
+			result, err := r.finalizeActivePropsProcessing(collection, prop, i)
+			if err != nil {
+				return nil, err
+			}
+
+			return r.maskRestricted(collection, prop, result), nil // fork-local (A2-7)
 		}
 
 		field := collection.Fields.GetByName(prop)
@@ -494,7 +499,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				result.MultiMatchSubQuery = r.multiMatch
 			}
 
-			return result, nil
+			return r.maskRestricted(collection, prop, result), nil // fork-local (A2-7)
 		}
 
 		if i >= maxNestedRels {
@@ -565,7 +570,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				err := r.resolver.registerJoin(
 					newCollectionName,
 					newTableAlias,
-					dbx.NewExp(fmt.Sprintf("[[%s.%s]] = [[%s.id]]", newTableAlias, cleanBackFieldName, r.activeTableAlias)),
+					dbx.NewExp(fmt.Sprintf("[[%s.%s]] = [[%s.id]]", newTableAlias, cleanBackFieldName, r.activeTableAlias)+r.restrictedJoin(backCollection, backRelField.Name, newTableAlias)),
 				)
 				if err != nil {
 					return nil, err
@@ -581,7 +586,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 						jeAlias,
 						r.resolver.Dialect().JSONEach(newTableAlias+"."+cleanBackFieldName, true),
 						jeAlias,
-					)),
+					)+r.restrictedJoin(backCollection, backRelField.Name, newTableAlias)),
 				)
 				if err != nil {
 					return nil, err
@@ -611,7 +616,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 					&search.Join{
 						TableName:  newCollectionName,
 						TableAlias: newTableAlias2,
-						On:         dbx.NewExp(fmt.Sprintf("[[%s.%s]] = [[%s.id]]", newTableAlias2, cleanBackFieldName, r.multiMatchActiveTableAlias)),
+						On:         dbx.NewExp(fmt.Sprintf("[[%s.%s]] = [[%s.id]]", newTableAlias2, cleanBackFieldName, r.multiMatchActiveTableAlias) + r.restrictedJoin(backCollection, backRelField.Name, newTableAlias2)),
 					},
 				)
 			} else {
@@ -627,7 +632,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 							jeAlias2,
 							r.resolver.Dialect().JSONEach(newTableAlias2+"."+cleanBackFieldName, true),
 							jeAlias2,
-						)),
+						) + r.restrictedJoin(backCollection, backRelField.Name, newTableAlias2)),
 					},
 				)
 			}
@@ -661,7 +666,12 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 		if !relField.IsMultiple() &&
 			// the penultimate prop is "id"
 			i == totalProps-2 && r.activeProps[i+1] == FieldNameId {
-			return r.finalizeActivePropsProcessing(collection, relField.Name, i)
+			result, err := r.finalizeActivePropsProcessing(collection, relField.Name, i)
+			if err != nil {
+				return nil, err
+			}
+
+			return r.maskRestricted(collection, relField.Name, result), nil // fork-local (A2-7)
 		}
 
 		cleanFieldName := inflector.Columnify(relField.Name)
@@ -673,7 +683,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 			err := r.resolver.registerJoin(
 				inflector.Columnify(newCollectionName),
 				newTableAlias,
-				dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s]]", newTableAlias, prefixedFieldName)),
+				dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s]]", newTableAlias, prefixedFieldName)+r.restrictedJoin(collection, relField.Name, r.activeTableAlias)),
 			)
 			if err != nil {
 				return nil, err
@@ -689,7 +699,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 			err = r.resolver.registerJoin(
 				inflector.Columnify(newCollectionName),
 				newTableAlias,
-				dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s.value]]", newTableAlias, jeAlias)),
+				dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s.value]]", newTableAlias, jeAlias)+r.restrictedJoin(collection, relField.Name, r.activeTableAlias)),
 			)
 			if err != nil {
 				return nil, err
@@ -715,7 +725,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				&search.Join{
 					TableName:  inflector.Columnify(newCollectionName),
 					TableAlias: newTableAlias2,
-					On:         dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s]]", newTableAlias2, prefixedFieldName2)),
+					On:         dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s]]", newTableAlias2, prefixedFieldName2) + r.restrictedJoin(collection, relField.Name, r.multiMatchActiveTableAlias)),
 				},
 			)
 		} else {
@@ -729,7 +739,7 @@ func (r *runner) processActiveProps() (*search.ResolverResult, error) {
 				&search.Join{
 					TableName:  inflector.Columnify(newCollectionName),
 					TableAlias: newTableAlias2,
-					On:         dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s.value]]", newTableAlias2, jeAlias2)),
+					On:         dbx.NewExp(fmt.Sprintf("[[%s.id]] = [[%s.value]]", newTableAlias2, jeAlias2) + r.restrictedJoin(collection, relField.Name, r.multiMatchActiveTableAlias)),
 				},
 			)
 		}
