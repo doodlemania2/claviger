@@ -2377,24 +2377,6 @@
       "value": 15
     },
     {
-      "file": "tools/handover/handover.go",
-      "func": "",
-      "kind": "filelen",
-      "value": 541
-    },
-    {
-      "file": "tools/handover/handover.go",
-      "func": "Handover.Acquire",
-      "kind": "cyclo",
-      "value": 27
-    },
-    {
-      "file": "tools/handover/handover.go",
-      "func": "Handover.Acquire",
-      "kind": "funlen",
-      "value": 120
-    },
-    {
       "file": "tools/i18n/i18n.go",
       "func": "Bundle.LoadJSON",
       "kind": "cyclo",

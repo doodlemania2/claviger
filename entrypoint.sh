@@ -66,13 +66,17 @@ REQUESTER_NOTE=/tmp/.pb_handover_requester
 # How long an incoming replica waits for the outgoing one to let go. The normal
 # wait is a poll interval plus a graceful drain, a few seconds; this only
 # bounds the pathological case. Set PB_HANDOVER_TIMEOUT=0 to disable the whole
-# mechanism.
+# mechanism. Before raising it, check the platform's startup probe budget: a
+# container that is killed while it still waits never gets to fail open. See
+# docs/handover.md.
 HANDOVER_TIMEOUT=${PB_HANDOVER_TIMEOUT:-60}
 HANDOVER_POLL=${PB_HANDOVER_POLL:-2}
 # Identifies this REPLICA to the other one. The container hostname is the pod
 # name, which is stable across a container restart inside the same replica —
 # that is deliberate, see start_handover_watcher and the zombie guard.
 INSTANCE_ID="${PB_INSTANCE_ID:-$(hostname 2>/dev/null || echo unknown)}"
+# 1 once acquire_single_writer proved this replica to be the only writer
+CONFIRMED=0
 
 # Several replicas on PostgreSQL (#106 M7). The handover exists because two
 # replicas must never write one SQLite file on the shared volume. With the data
@@ -100,12 +104,15 @@ multi_replica_on_postgres() {
 # Every handover event is now appended to $EVENT_LOG on the volume, and WARNs
 # are also exported to the OTLP collector, where they can be alerted on.
 
-# Rewrite a file keeping only its last N lines. Best-effort: the event log and
-# the released list must never be what stops a replica from starting.
+# Keep only the last N lines of a file, once it has more. In place, never by a
+# rename: the other replica reads these files over NFS (#64). Best-effort: the
+# event log and the released list must never be what stops a replica from
+# starting.
 trim_file() {
-    [ -f "$1" ] || return 0
-    # shellcheck disable=SC2015 # intentional: if the rewrite or the mv fails, drop the temp file
-    tail -n "$2" "$1" > "$1.tmp.$$" 2>/dev/null && mv -f "$1.tmp.$$" "$1" 2>/dev/null || rm -f "$1.tmp.$$" 2>/dev/null
+    lines=$({ wc -l < "$1"; } 2>/dev/null) || return 0
+    [ "${lines:-0}" -gt "$2" ] 2>/dev/null || return 0
+    kept=$(tail -n "$2" "$1" 2>/dev/null) && [ -n "$kept" ] || return 0
+    { printf '%s\n' "$kept" > "$1"; } 2>/dev/null || true
     return 0
 }
 
@@ -172,6 +179,65 @@ otlp_event() {
 }
 
 # ---------------------------------------------------------------------------
+# Handover state files on NFS (#64)
+# ---------------------------------------------------------------------------
+# A Linux NFS client answers a lookup of a file it has seen MISSING from its
+# cache until the directory's cached attributes expire (acdirmin/acdirmax, 30 to
+# 60 seconds by default), so polling for a file the other replica will create
+# can miss it for up to a minute. Opening a file that exists always asks the
+# server (close-to-open consistency). Hence: read with fresh_read, write in
+# place, clear by truncating, and never rm or mv these files. tools/handover
+# follows the same rules (state.go).
+
+# Print a state file as the server has it now. `<>` opens with O_CREAT, which
+# always reaches the server and leaves an (empty) file behind.
+fresh_read() {
+    { cat <> "$1"; } 2>/dev/null || true
+}
+
+write_state() {
+    { printf '%s\n' "$2" > "$1"; } 2>/dev/null
+}
+
+# Truncate. printf, not `:`, because a failed redirection on a special builtin
+# would exit the shell.
+clear_state() {
+    { printf '' > "$1"; } 2>/dev/null || true
+}
+
+# True when the recorded owner has provably stopped writing: it handed the
+# volume over (perhaps to a replica that died before serving, 2026-10-12), or it
+# was stopped cleanly. Both are recorded only after claviger has exited.
+owner_is_gone() {
+    recorded=$(fresh_read "$OWNER_FILE")
+    case "$recorded" in
+        '') return 1 ;;
+        stopped:*) return 0 ;;
+    esac
+    fresh_read "$RELEASED_FILE" | grep -qxF "$recorded" 2>/dev/null
+}
+
+# For a replica that will serve without taking the lock or recording itself:
+# what .pb_owner says about an earlier one proves nothing to the next replica.
+forget_owner() {
+    recorded=$(cat "$OWNER_FILE" 2>/dev/null || true)
+    if [ -n "$recorded" ] && [ "$recorded" != "$INSTANCE_ID" ]; then
+        clear_state "$OWNER_FILE"
+    fi
+}
+
+# Record a clean stop, once claviger and litestream have exited, so the next
+# replica needs only the lock and does not wait for an ack nobody is left to
+# write. Only for a confirmed single writer that is still the recorded owner:
+# after a fail-open start another writer could be running.
+mark_stopped() {
+    [ "$CONFIRMED" = "1" ] || return 0
+    if [ -n "$PB_PID" ] && kill -0 "$PB_PID" 2>/dev/null; then return 0; fi
+    [ "$(fresh_read "$OWNER_FILE")" = "$INSTANCE_ID" ] || return 0
+    write_state "$OWNER_FILE" "stopped:$INSTANCE_ID" || true
+}
+
+# ---------------------------------------------------------------------------
 # Graceful shutdown
 # ---------------------------------------------------------------------------
 # Drain PocketBase first so in-flight HTTP requests complete and SQLite WAL is
@@ -192,6 +258,7 @@ shutdown() {
         kill -TERM "$LITESTREAM_PID" 2>/dev/null || true
         wait "$LITESTREAM_PID" 2>/dev/null || true
     fi
+    mark_stopped
     echo "[entrypoint] shutdown complete."
     exit 0
 }
@@ -233,8 +300,7 @@ handover_release() {
     # liveness restart of this container can never serve again.
     printf '%s\n' "$INSTANCE_ID" >> "$RELEASED_FILE" 2>/dev/null || true
     trim_file "$RELEASED_FILE" 50
-    tmp="$HANDOVER_ACK.$$"
-    if printf '%s\n' "$requester" > "$tmp" 2>/dev/null && mv -f "$tmp" "$HANDOVER_ACK" 2>/dev/null; then :; else rm -f "$tmp" 2>/dev/null || true; fi
+    write_state "$HANDOVER_ACK" "$requester" || true
 
     event INFO "handover: /pb_data released to '$requester'. Parking until this replica is drained."
     park_forever
@@ -265,8 +331,9 @@ trap handover_release USR1
 #      a stale one, see is_stale_requester), stops PocketBase, releases the
 #      lock, records itself in .pb_released, writes the requester's id to
 #      .pb_handover_ack, and parks
-#   3. incoming holds the lock AND sees its own id in the ack, writes itself to
-#      .pb_owner, and starts serving
+#   3. incoming holds the lock AND sees its own id in the ack (or sees that the
+#      recorded owner is gone, see owner_is_gone), writes itself to .pb_owner,
+#      and starts serving
 #
 # The ack, not the lock, is the proof (#54). On 2026-09-28 the lock alone
 # failed both ways: flock's blocking wait on NFS re-polls with exponential
@@ -300,7 +367,7 @@ revision_epoch() {
 # revision check covers outgoing replicas running the pre-#54 entrypoint, which
 # never recorded themselves in .pb_released.
 is_stale_requester() {
-    if [ -f "$RELEASED_FILE" ] && grep -qxF "$1" "$RELEASED_FILE" 2>/dev/null; then
+    if fresh_read "$RELEASED_FILE" | grep -qxF "$1" 2>/dev/null; then
         return 0
     fi
     mine=$(revision_epoch "$INSTANCE_ID")
@@ -312,11 +379,9 @@ is_stale_requester() {
 }
 
 request_handover() {
-    tmp="$HANDOVER_FILE.$$"
-    if printf '%s\n' "$INSTANCE_ID" > "$tmp" 2>/dev/null && mv -f "$tmp" "$HANDOVER_FILE" 2>/dev/null; then
+    if write_state "$HANDOVER_FILE" "$INSTANCE_ID"; then
         return 0
     fi
-    rm -f "$tmp" 2>/dev/null || true
     event WARN "could not write $HANDOVER_FILE; the previous replica will not be asked to leave."
     return 0
 }
@@ -328,25 +393,31 @@ start_handover_watcher() {
         return 0
     fi
     (
+        # The lock belongs to the main shell and the servers. An orphaned sleep
+        # below must not keep it held after they are gone.
+        exec 9>&-
         ignored=""
         while :; do
-            if [ -f "$HANDOVER_FILE" ]; then
+            if [ "$HANDOVER_TIMEOUT" = "0" ]; then
+                # the kill switch leaves no handover files behind
                 requester=$(cat "$HANDOVER_FILE" 2>/dev/null || true)
-                # A request carrying our own id is this replica's container
-                # restarting, not a new replica. Answering it would hand the
-                # volume to ourselves and flap.
-                if [ -n "$requester" ] && [ "$requester" != "$INSTANCE_ID" ]; then
-                    if is_stale_requester "$requester"; then
-                        if [ "$requester" != "$ignored" ]; then
-                            event WARN "ignoring a handover request from '$requester', a replica that is being retired. This replica keeps /pb_data."
-                            ignored=$requester
-                        fi
-                    else
-                        event INFO "handover requested by '$requester' — releasing /pb_data."
-                        printf '%s\n' "$requester" > "$REQUESTER_NOTE" 2>/dev/null || true
-                        kill -USR1 "$MAIN_PID" 2>/dev/null || true
-                        exit 0
+            else
+                requester=$(fresh_read "$HANDOVER_FILE")
+            fi
+            # A request carrying our own id is this replica's container
+            # restarting, not a new replica. Answering it would hand the
+            # volume to ourselves and flap.
+            if [ -n "$requester" ] && [ "$requester" != "$INSTANCE_ID" ]; then
+                if is_stale_requester "$requester"; then
+                    if [ "$requester" != "$ignored" ]; then
+                        event WARN "ignoring a handover request from '$requester', a replica that is being retired. This replica keeps /pb_data."
+                        ignored=$requester
                     fi
+                else
+                    event INFO "handover requested by '$requester' — releasing /pb_data."
+                    printf '%s\n' "$requester" > "$REQUESTER_NOTE" 2>/dev/null || true
+                    kill -USR1 "$MAIN_PID" 2>/dev/null || true
+                    exit 0
                 fi
             fi
             sleep "$HANDOVER_POLL"
@@ -362,11 +433,13 @@ acquire_single_writer() {
     fi
 
     if multi_replica_on_postgres; then
+        forget_owner
         echo "[entrypoint] multi-replica mode on PostgreSQL: skipping the single-writer handover."
         return 0
     fi
 
     if [ "$HANDOVER_TIMEOUT" = "0" ]; then
+        forget_owner
         echo "[entrypoint] WARN: PB_HANDOVER_TIMEOUT=0 — single-writer handover disabled."
         echo "[entrypoint]       Two replicas sharing /pb_data will corrupt SQLite."
         return 0
@@ -387,6 +460,7 @@ acquire_single_writer() {
     fi
 
     if ! command -v flock >/dev/null 2>&1; then
+        forget_owner
         request_handover
         event WARN "flock not found — cannot confirm the previous replica let go."
         return 0
@@ -399,6 +473,7 @@ acquire_single_writer() {
     [ -e "$SINGLE_WRITER_LOCK" ] || fresh_volume=1
 
     if ! touch "$SINGLE_WRITER_LOCK" 2>/dev/null; then
+        forget_owner
         request_handover
         event WARN "cannot create $SINGLE_WRITER_LOCK; skipping the lock wait."
         return 0
@@ -410,7 +485,7 @@ acquire_single_writer() {
     # whole process tree is gone.
     exec 9>>"$SINGLE_WRITER_LOCK"
 
-    owner=$(cat "$OWNER_FILE" 2>/dev/null || true)
+    owner=$(fresh_read "$OWNER_FILE")
     if [ "$fresh_volume" = "1" ]; then
         need_ack=0
         echo "[entrypoint] first start on this volume; taking the lock."
@@ -421,49 +496,59 @@ acquire_single_writer() {
         echo "[entrypoint] restarting as the current owner; waiting for the lock (up to ${HANDOVER_TIMEOUT}s)..."
     else
         need_ack=1
-        rm -f "$HANDOVER_ACK" 2>/dev/null || true
+        clear_state "$HANDOVER_ACK"
         request_handover
         echo "[entrypoint] waiting for the previous replica (${owner:-unknown}) to release /pb_data (up to ${HANDOVER_TIMEOUT}s)..."
     fi
 
     locked=0
-    acked=0
+    proven=0
     waited=0
+    unasked=0
     while [ "$waited" -lt "$HANDOVER_TIMEOUT" ]; do
         if [ "$locked" = "0" ] && flock -n -x 9; then
             locked=1
         fi
         if [ "$locked" = "1" ]; then
-            if [ "$need_ack" = "0" ]; then
+            if [ "$need_ack" = "0" ] || [ "$(fresh_read "$HANDOVER_ACK")" = "$INSTANCE_ID" ] || owner_is_gone; then
+                proven=1
                 break
             fi
-            if [ "$(cat "$HANDOVER_ACK" 2>/dev/null || true)" = "$INSTANCE_ID" ]; then
-                acked=1
-                break
+        elif [ -n "$(fresh_read "$HANDOVER_FILE")" ]; then
+            unasked=0
+        else
+            # Somebody holds the lock and nobody is asking: another incoming
+            # replica overwrote our request, took over and cleared its own. Ask
+            # again. Only into an EMPTY file, so two waiters cannot keep
+            # overwriting each other, and only when it is empty twice in a row,
+            # because a write in progress truncates it first.
+            unasked=$((unasked + 1))
+            if [ "$unasked" -ge 2 ]; then
+                write_state "$HANDOVER_FILE" "$INSTANCE_ID" || true
+                unasked=0
             fi
         fi
         sleep 1
         waited=$((waited + 1))
     done
 
-    if [ "$locked" = "1" ] && { [ "$need_ack" = "0" ] || [ "$acked" = "1" ]; }; then
+    if [ "$proven" = "1" ]; then
+        CONFIRMED=1
         event INFO "/pb_data is ours after ${waited}s — single writer confirmed."
     elif [ "$locked" = "1" ]; then
-        # Expected once, on the deploy that introduces the ack: the outgoing
-        # replica runs the pre-#54 entrypoint, which releases but never acks.
-        # Also after the previous replica's pod died outright.
+        # After the previous replica's pod died outright, or when it runs the
+        # pre-#54 entrypoint, which releases but never acks.
         event WARN "lock held, but the previous replica (${owner:-unknown}) never acknowledged within ${HANDOVER_TIMEOUT}s. Starting — if it was still running, two writers overlapped. See DEPLOY.md and #54."
     else
         event WARN "no handover after ${HANDOVER_TIMEOUT}s — the lock is still held. Starting anyway WITHOUT the lock: two writers are sharing /pb_data and auxiliary.db may corrupt. See DEPLOY.md, #35 and #54."
     fi
 
-    tmp="$OWNER_FILE.$$"
-    if printf '%s\n' "$INSTANCE_ID" > "$tmp" 2>/dev/null && mv -f "$tmp" "$OWNER_FILE" 2>/dev/null; then :; else rm -f "$tmp" 2>/dev/null || true; fi
+    write_state "$OWNER_FILE" "$INSTANCE_ID" || true
     # Clear our own request, and only ours — never a newer replica's.
-    if [ "$(cat "$HANDOVER_FILE" 2>/dev/null || true)" = "$INSTANCE_ID" ]; then
-        rm -f "$HANDOVER_FILE" 2>/dev/null || true
+    if [ "$(fresh_read "$HANDOVER_FILE")" = "$INSTANCE_ID" ]; then
+        clear_state "$HANDOVER_FILE"
     fi
-    rm -f "$HANDOVER_ACK" 2>/dev/null || true
+    clear_state "$HANDOVER_ACK"
 }
 
 litestream_restore() {
@@ -654,6 +739,7 @@ run_serve() {
         kill -TERM "$LITESTREAM_PID" 2>/dev/null || true
         wait "$LITESTREAM_PID" 2>/dev/null || true
     fi
+    mark_stopped
     exit "$rc"
 }
 

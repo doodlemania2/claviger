@@ -24,6 +24,7 @@ const (
 	bootstrapHookID  = "claviger_handover_bootstrap"
 	serveHookID      = "claviger_handover_serve"
 	terminateHookID  = "claviger_handover_park"
+	quiesceHookID    = "claviger_handover_quiesce"
 	releaseDrainWait = 10 * time.Second
 )
 
@@ -73,8 +74,11 @@ func Attached(app core.App) bool {
 //   - OnServe, once the server exists: start the watcher (outgoing side). On a
 //     request it shuts the HTTP server down, closes the databases, releases
 //     the lock and acks.
+//   - OnTerminate, before the other handlers: the watcher answers no request
+//     anymore, so only one path closes the databases.
 //   - OnTerminate, after the other handlers: a released replica parks instead
-//     of letting the process exit (which the platform would see as a crash).
+//     of letting the process exit (which the platform would see as a crash);
+//     any other records a clean stop once its databases are closed.
 //
 // Events go to app.Logger() once it exists, plus the durable log file.
 func Attach(app core.App, cfg Config, opts Options) *Handover {
@@ -136,30 +140,62 @@ func Attach(app core.App, cfg Config, opts Options) *Handover {
 		},
 	})
 
-	app.OnTerminate().Bind(&hook.Handler[*core.TerminateEvent]{
-		Id:       terminateHookID,
-		Priority: 1 << 20, // after log/telemetry flushes
-		Func: func(e *core.TerminateEvent) error {
-			if h.Released() {
-				park()
-				return nil
-			}
-			h.Close()
-			return e.Next()
-		},
-	})
+	bindTerminate(app, h, park)
 
 	return h
 }
 
-// releaseApp stops serving and hands the volume over. The order matters: mark
-// first (so the process parks rather than exits when Serve returns), stop
+func bindTerminate(app core.App, h *Handover, park func()) {
+	app.OnTerminate().Bind(&hook.Handler[*core.TerminateEvent]{
+		Id:       quiesceHookID,
+		Priority: -1 << 20, // before anything else shuts down
+		Func: func(e *core.TerminateEvent) error {
+			h.setTerminating(true)
+			err := e.Next()
+			if e.IsRestart {
+				h.setTerminating(false) // execve failed, this replica serves on
+			}
+			return err
+		},
+	})
+
+	app.OnTerminate().Bind(&hook.Handler[*core.TerminateEvent]{
+		Id:       terminateHookID,
+		Priority: 1 << 20, // after log/telemetry flushes
+		Func: func(e *core.TerminateEvent) error {
+			return onTerminate(h, e, park)
+		},
+	})
+}
+
+// onTerminate parks a released replica; any other one leaves cleanly.
+func onTerminate(h *Handover, e *core.TerminateEvent, park func()) error {
+	if h.Released() {
+		park()
+		return nil
+	}
+	if e.IsRestart {
+		// execve replaces the process and drops the lock (the descriptor is
+		// close-on-exec); if it fails, this replica serves on.
+		return e.Next()
+	}
+	// The app closes its databases at the end of the chain, so the clean stop
+	// and the lock release come after it.
+	err := e.Next()
+	if !e.App.IsBootstrapped() {
+		h.MarkStopped()
+	}
+	h.Close()
+	return err
+}
+
+// releaseApp stops serving and hands the volume over. The order matters: Watch
+// has claimed the release (so the process parks rather than exits when Serve
+// returns, and no shutdown closes the databases at the same time), stop
 // accepting and drain, close the databases (checkpointing the WAL), and only
 // then drop the lock and ack.
 func releaseApp(app core.App, h *Handover, srv *http.Server, requester string) {
 	h.event("INFO", "handover: stopping claviger and releasing /pb_data...")
-	h.MarkReleasing()
-
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), releaseDrainWait)
 		if err := srv.Shutdown(ctx); err != nil {
