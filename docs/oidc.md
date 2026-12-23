@@ -46,6 +46,7 @@ only a hash is stored. `POST /api/oidc/clients/{id}/secret` replaces it.
 | `public` | No secret (single-page and native apps). PKCE is always required for public clients. |
 | `redirectUris` | **Exact match**, no wildcards. `https` only; `http` only for `localhost`/`127.0.0.1`. Native apps may use a loopback URI (any port, RFC 8252) or a reverse-domain scheme. |
 | `postLogoutUris` | Allowed `post_logout_redirect_uri` values for RP-initiated logout. |
+| `accountDeletionUris` | Where the [account deletion page](#account-deletion) may send the browser back to. Same rules as `redirectUris`, but its own list. Empty (default): the client cannot start a deletion. Set it with the API or on the `_oauthClients` record. |
 | `scopes` | Allowed scopes. Empty means `openid profile email offline_access`. Add `phone` for the phone number claims ([sms-sign-in.md](sms-sign-in.md)). |
 | `firstParty` | Skips the consent screen. Leave it off for anything you do not run yourself. |
 | `requirePkce` | Defaults to on; confidential clients are asked for PKCE too (OAuth 2.1). |
@@ -153,6 +154,7 @@ All under the issuer `https://<host>/oidc`:
 | Revocation | `/oidc/revoke` (RFC 7009) |
 | End session | `/oidc/end_session` (RP-initiated logout) |
 | Sign-in, consent, account chooser | `/oidc/login`, `/oidc/consent` (hosted pages; the chooser is the sign-in page when there is a choice to make) |
+| Account deletion | `/oidc/account-deletion/start`, `/oidc/account-deletion/status` ([below](#account-deletion)) |
 | Device verification | `/oidc/device` (hosted page where a person enters the code) |
 
 Cross-origin (CORS) access to these endpoints is open to any origin but never credentialed: no
@@ -313,6 +315,52 @@ tables when a new request comes in; an installation with no device traffic does 
   the poll, the poll reads `access_denied`.
 
 The page text is in `deviceText` (`oidc/device.go`) and `STRINGS` at the top of its script.
+
+## Account deletion
+
+An app that lets people create an account must let them delete it (App Store guideline 5.1.1(v)). An app that holds only an access token of this provider opens a hosted page for it. The access token is never enough: the person proves the deletion on the page. What happens then, and the settings, are in `docs/erasure.md`, "From an app".
+
+```
+POST /oidc/account-deletion/start
+Authorization: Bearer <access token>
+{"return_url": "app.example:/account-deleted", "state": "..."}
+
+200 {"url": "https://auth.example.com/account/delete?request=...", "status_token": "...", "expires_in": 900}
+```
+
+`return_url` must be exactly one of the client's `accountDeletionUris`. Open `url` in the system browser sheet. Keep `status_token` on the app's server and never put it in a URL.
+
+| Error | |
+|---|---|
+| 401 `invalid_token` | Expired, revoked, or the account is locked |
+| 403 `unauthorized_client` | The client has no `accountDeletionUris` |
+| 403 `forbidden` | The account cannot be deleted here |
+| 400 `invalid_return_url`, `invalid_state`, `invalid_request` | `state` is at most 1000 bytes |
+| 409 `last_guardian`, `last_owner`, `erasure_active` | See `docs/erasure.md`, "Refusals" |
+| 429 `rate_limited` | 20 starts an hour for one account |
+
+The page ends at `return_url` with `result` and the `state`: `deleted`, `pending` (an email to confirm, a grace period, or the job is still running), `cancelled` or `failed`. **Treat it as a hint**: anyone can open that address. Ask instead:
+
+```
+POST /oidc/account-deletion/status
+{"status_token": "..."}
+
+200 {"status": "deleted", "at": "2026-01-02T03:04:05Z"}
+```
+
+| `status` | Meaning |
+|---|---|
+| `waiting` | The page is open. Nothing has changed |
+| `confirm_email` | Waits for the emailed link. Nothing has changed |
+| `scheduled` | The account is locked; `at` is when it will be deleted. The person can still cancel |
+| `processing` | The job is running |
+| `deleted` | The account is gone; `at` is when |
+| `cancelled`, `expired` | Over. The account is untouched, or unlocked again |
+| `failed` | Not deleted. `code` says why: a refusal above, `no_email`, `kept_recently` (kept less than a day ago, and no address for the link: try again after a day), `mail_failed`, `account_kept` (the sign-in still exists), `internal` |
+
+An unknown token answers 404 `unknown_status_token`; so does an unconfirmed attempt after a restart of the server. An app that holds data of its own deletes it only when the status is `deleted`.
+
+An access token already issued stays a valid JWT until it expires (5 minutes). UserInfo, introspection and refresh refuse it as soon as the account is locked.
 
 ## Rate limits
 

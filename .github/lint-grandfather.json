@@ -98,12 +98,6 @@
     },
     {
       "file": "apis/oauth2_same_window.go",
-      "func": "oauth2SameWindowFinish",
-      "kind": "cyclo",
-      "value": 16
-    },
-    {
-      "file": "apis/oauth2_same_window.go",
       "func": "oauth2SameWindowReturnTo",
       "kind": "cyclo",
       "value": 11
@@ -968,12 +962,6 @@
     },
     {
       "file": "core/erasure.go",
-      "func": "BaseApp.registerErasureHooks",
-      "kind": "cyclo",
-      "value": 11
-    },
-    {
-      "file": "core/erasure.go",
       "func": "RequestErasure",
       "kind": "cyclo",
       "value": 44
@@ -995,12 +983,6 @@
       "func": "erasureSecret",
       "kind": "cyclo",
       "value": 16
-    },
-    {
-      "file": "core/erasure.go",
-      "func": "startErasureGrace",
-      "kind": "cyclo",
-      "value": 12
     },
     {
       "file": "core/erasure_audit.go",

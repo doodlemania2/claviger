@@ -86,6 +86,7 @@ type clientBody struct {
 	RequirePKCE     *bool    `json:"requirePkce"`
 	RedirectURIs    []string `json:"redirectUris"`
 	PostLogoutURIs  []string `json:"postLogoutUris"`
+	AccountDeletion []string `json:"accountDeletionUris"`
 	Scopes          []string `json:"scopes"`
 	AccessTokenType string   `json:"accessTokenType"`
 	SigningAlg      string   `json:"signingAlg"`
@@ -125,6 +126,7 @@ func (m *module) createClient(e *core.RequestEvent) error {
 	rec.Set("requirePkce", body.RequirePKCE == nil || *body.RequirePKCE)
 	rec.Set("redirectUris", body.RedirectURIs)
 	rec.Set("postLogoutUris", body.PostLogoutURIs)
+	rec.Set(accountDeletionField, body.AccountDeletion)
 	rec.Set("scopes", body.Scopes)
 	rec.Set("accessTokenType", body.AccessTokenType)
 	rec.Set("signingAlg", body.SigningAlg)

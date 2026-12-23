@@ -45,7 +45,10 @@ func (m *module) bindRecordHooks() {
 	m.app.OnRecordValidate(core.CollectionNameOAuthClients).Bind(&hook.Handler[*core.RecordEvent]{
 		Id: "__clavigerOIDCClientValidate__",
 		Func: func(e *core.RecordEvent) error {
-			if errs := m.validateClient(e.Record); len(errs) > 0 {
+			errs := m.validateClient(e.Record)
+			validateAccountDeletionURIs(e.Record, errs)
+
+			if len(errs) > 0 {
 				return errs
 			}
 

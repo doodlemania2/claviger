@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -87,6 +88,7 @@ const (
 	ErasureCodeSubject        = "erasure_subject"
 	ErasureCodeLastGuardian   = "last_guardian"
 	ErasureCodeLastOwner      = "last_owner"
+	ErasureCodeKeptRecently   = "kept_recently"
 	ErasureCodeNoEmail        = "no_email"
 	ErasureCodeForbidden      = "forbidden"
 	ErasureCodeIdentityCheck  = "identity_check_required"
@@ -403,7 +405,7 @@ func erasurePreflight(app App, subject *Record) error {
 
 	if len(households) > 0 {
 		return erasureErr(http.StatusConflict, ErasureCodeLastGuardian,
-			"This person is the only active guardian of a household with a child. Add another adult guardian to the household first, or move the child.",
+			"This person is the only active guardian of a household with a child. Ask the office of the organization to add another adult guardian to the household, or to move the child. Then start again.",
 			households...)
 	}
 
@@ -424,7 +426,7 @@ func erasurePreflight(app App, subject *Record) error {
 
 		if len(orgs) > 0 {
 			return erasureErr(http.StatusConflict, ErasureCodeLastOwner,
-				"This person is the only owner of an organization. Make someone else an owner first, or archive the organization.",
+				"This person is the only owner of an organization. Make someone else an owner on the page of the organization, or have the organization archived. Then start again.",
 				orgs...)
 		}
 	}
@@ -765,19 +767,25 @@ func findErasureByToken(app App, field, token, state string) (*Record, error) {
 	return reqs[0], nil
 }
 
-func stringsToAny(s ...string) []any {
-	out := make([]any, len(s))
-	for i, v := range s {
-		out[i] = v
-	}
-
-	return out
-}
-
 // startErasureGrace confirms the request. With days > 0 it locks the account
 // and waits; with 0 it queues the job.
 func startErasureGrace(app App, ctx context.Context, req, subject, actor *Record, ip string, days int) error {
 	cancelToken := security.RandomString(40)
+
+	err := app.RunInTransaction(func(txApp App) error {
+		return beginErasureGrace(txApp, ctx, req, subject, actor, ip, cancelToken, days)
+	})
+	if err != nil {
+		return err
+	}
+
+	erasureGraceStarted(app, req, subject, cancelToken, days)
+
+	return nil
+}
+
+// beginErasureGrace writes the confirmation. app is a transaction.
+func beginErasureGrace(app App, ctx context.Context, req, subject, actor *Record, ip, cancelToken string, days int) error {
 	now := types.NowDateTime()
 
 	req.Set("confirmedAt", now)
@@ -795,53 +803,50 @@ func startErasureGrace(app App, ctx context.Context, req, subject, actor *Record
 		req.Set("state", DataRequestStateQueued)
 	}
 
-	err := app.RunInTransaction(func(txApp App) error {
-		if days > 0 && subject.Collection().IsAuth() {
-			created, err := applyErasureBan(txApp, ctx, req, subject)
-			if err != nil {
-				return err
-			}
-
-			meta["banCreated"] = created
-		}
-
-		req.Set("meta", meta)
-
-		if err := txApp.WithContext(ctx).Save(req); err != nil {
+	if days > 0 && subject.Collection().IsAuth() {
+		created, err := applyErasureBan(app, ctx, req, subject)
+		if err != nil {
 			return err
 		}
 
-		return writeErasureAudit(txApp, ctx, AuditActionErasureConfirm, req, actor, ip, map[string]any{
-			"subjectCollection": subject.Collection().Name,
-			"subjectId":         subject.Id,
-			"graceUntil":        req.GetString("graceUntil"),
-			"graceDays":         days,
-		})
-	})
-	if err != nil {
+		meta["banCreated"] = created
+	}
+
+	req.Set("meta", meta)
+
+	if err := app.WithContext(ctx).Save(req); err != nil {
 		return err
 	}
 
+	return writeErasureAudit(app, ctx, AuditActionErasureConfirm, req, actor, ip, map[string]any{
+		"subjectCollection": subject.Collection().Name,
+		"subjectId":         subject.Id,
+		"graceUntil":        req.GetString("graceUntil"),
+		"graceDays":         days,
+	})
+}
+
+// erasureGraceStarted starts the job, or tells the person when it happens and
+// how to stop it. A failed email only leaves them without the notice.
+func erasureGraceStarted(app App, req, subject *Record, cancelToken string, days int) {
 	if days == 0 {
 		StartErasures(app)
 
-		return nil
+		return
 	}
 
-	// tell them when it happens and how to stop it
-	if ErasureNotifier != nil {
-		if rec, onBehalf := erasureRecipient(app, req, subject); rec != nil && erasureUsableEmail(rec) {
-			err := ErasureNotifier(app, &ErasureNotice{
-				Kind: "grace", Recipient: rec, Subject: subject, OnBehalf: onBehalf, Token: cancelToken,
-				GraceUntil: req.GetDateTime("graceUntil").Time(), GraceDays: days,
-			})
-			if err != nil {
-				app.Logger().Warn("Failed to send the erasure grace notice", "request", req.Id, "error", err.Error())
-			}
-		}
+	rec, onBehalf := erasureRecipient(app, req, subject)
+	if ErasureNotifier == nil || rec == nil || !erasureUsableEmail(rec) {
+		return
 	}
 
-	return nil
+	err := ErasureNotifier(app, &ErasureNotice{
+		Kind: "grace", Recipient: rec, Subject: subject, OnBehalf: onBehalf, Token: cancelToken,
+		GraceUntil: req.GetDateTime("graceUntil").Time(), GraceDays: days,
+	})
+	if err != nil {
+		app.Logger().Warn("Failed to send the erasure grace notice", "request", req.Id, "error", err.Error())
+	}
 }
 
 // applyErasureBan locks the account for the grace period. An existing active
@@ -917,6 +922,11 @@ func liftErasureBan(app App, subjectCollectionId, subjectId string) error {
 // cancelled (nil for the link) and via says how ("link", "passkey", "session",
 // "admin"). The account is unlocked.
 func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string) error {
+	return cancelErasure(app, ctx, req, by, via, ip, nil)
+}
+
+// cancelErasure also writes the columns in more.
+func cancelErasure(app App, ctx context.Context, req, by *Record, via, ip string, more dbx.Params) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -925,8 +935,10 @@ func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string
 
 	err := app.RunInTransaction(func(txApp App) error {
 		// compare-and-swap: the job may claim it at this moment
-		res, err := txApp.NonconcurrentDB().Update(CollectionNameDataRequests,
-			dbx.Params{"state": DataRequestStateCancelled, "cancelledAt": types.NowDateTime().String(), "tokenHash": "", "cancelHash": ""},
+		set := dbx.Params{"state": DataRequestStateCancelled, "cancelledAt": types.NowDateTime().String(), "tokenHash": "", "cancelHash": "", erasureTokenField: ""}
+		maps.Copy(set, more)
+
+		res, err := txApp.NonconcurrentDB().Update(CollectionNameDataRequests, set,
 			dbx.And(dbx.HashExp{"id": req.Id, "type": DataRequestTypeErase},
 				dbx.In("state", DataRequestStateAwaitingConfirmation, DataRequestStateGrace, DataRequestStateQueued)),
 		).Execute()
@@ -937,6 +949,8 @@ func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string
 		if n, _ := res.RowsAffected(); n != 1 {
 			return erasureErr(http.StatusConflict, ErasureCodeState, "The erasure can no longer be cancelled.")
 		}
+
+		erasureMemoryTokens(app).set(req.Id, nil)
 
 		if subjectErr == nil && subject.Collection().IsAuth() && erasureMetaBool(req, "banCreated") {
 			if err := liftErasureBan(txApp, subject.Collection().Id, subject.Id); err != nil {
@@ -978,38 +992,6 @@ func CancelErasureByToken(app App, ctx context.Context, token, ip string) (*Reco
 	}
 
 	return app.FindRecordById(CollectionNameDataRequests, req.Id)
-}
-
-// CancelPendingErasureForAccount cancels the erasure that locks the account,
-// after the person proved who they are with a passkey (the sign-in of a locked
-// account). It reports whether one was cancelled.
-func CancelPendingErasureForAccount(app App, ctx context.Context, account *Record, ip string) bool {
-	if account == nil || !ErasureAvailable(app) {
-		return false
-	}
-
-	var reqs []*Record
-
-	err := app.RecordQuery(CollectionNameDataRequests).
-		AndWhere(dbx.HashExp{
-			"type": DataRequestTypeErase, "state": DataRequestStateGrace,
-			"collectionRef": account.Collection().Id, "recordRef": account.Id,
-		}).
-		Limit(1).
-		All(&reqs)
-	if err != nil || len(reqs) == 0 {
-		return false
-	}
-
-	req := reqs[0]
-
-	if err := CancelErasure(app, ctx, req, account, "passkey", ip); err != nil {
-		app.Logger().Warn("Failed to cancel the erasure on a passkey sign-in", "request", req.Id, "error", err.Error())
-
-		return false
-	}
-
-	return true
 }
 
 // ---- job loop ------------------------------------------------------------------
@@ -1156,9 +1138,7 @@ func ExpireErasureConfirmations(app App) (int, error) {
 	n := 0
 
 	for _, r := range recs {
-		r.Set("state", DataRequestStateExpired)
-		r.Set("tokenHash", "")
-		r.Set("cancelledAt", types.NowDateTime())
+		expireErasureRequest(app, r)
 
 		if err := app.SaveNoValidate(r); err == nil {
 			n++
@@ -1171,6 +1151,9 @@ func ExpireErasureConfirmations(app App) (int, error) {
 // ---- hooks -----------------------------------------------------------------------
 
 func (app *BaseApp) registerErasureHooks() {
+	app.hideErasureFields()
+	app.registerExternalAuthOriginHooks()
+
 	// The records API never creates, changes or deletes an erasure request, or a
 	// row of the erasure log: a superuser could otherwise skip the grace period
 	// by editing a state. The functions above write them.
@@ -1232,17 +1215,24 @@ func (app *BaseApp) registerErasureHooks() {
 		},
 	})
 
-	app.Cron().Add(erasureCronId, erasureCronExpr, func() {
-		if !ErasureAvailable(app) {
-			return
-		}
+	app.Cron().Add(erasureCronId, erasureCronExpr, app.erasureCron)
+}
 
-		if _, err := ExpireErasureConfirmations(app); err != nil {
-			app.Logger().Warn("Failed to expire erasure confirmations", "error", err)
-		}
+func (app *BaseApp) erasureCron() {
+	if !ErasureAvailable(app) {
+		return
+	}
 
-		ProcessErasures(app)
-	})
+	if _, err := ExpireErasureConfirmations(app); err != nil {
+		app.Logger().Warn("Failed to expire erasure confirmations", "error", err)
+	}
+
+	ProcessErasures(app)
+	remindPendingErasures(app, time.Now())
+
+	if _, err := RetryErasureRevocations(app, time.Now()); err != nil {
+		app.Logger().Warn("Failed to retry the provider revocations", "error", err)
+	}
 }
 
 var errErasureSubjectGone = errors.New("the subject no longer exists")

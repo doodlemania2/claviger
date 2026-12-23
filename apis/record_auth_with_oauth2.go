@@ -260,6 +260,9 @@ func oldCanAssignUsername(txApp core.App, collection *core.Collection, username 
 }
 
 func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *core.ExternalAuth) error {
+	// fork-local: core.SetExternalAuthOrigin
+	foundBy, createdHere := optExternalAuth, false
+
 	return e.App.RunInTransaction(func(txApp core.App) error {
 		// a link made while signed in is a credential insert: it must not land
 		// after a takeover of the account the request authenticated as
@@ -334,6 +337,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			}
 
 			e.Record = createdRecord
+			createdHere = true // fork-local
 
 			if e.Record.Email() == e.OAuth2User.Email && !e.Record.Verified() {
 				// mark as verified as long as it matches the OAuth2 data (even if the email is empty)
@@ -430,6 +434,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			optExternalAuth.SetRecordRef(e.Record.Id)
 			optExternalAuth.SetProvider(e.ProviderName)
 			optExternalAuth.SetProviderId(e.OAuth2User.Id)
+			core.SetExternalAuthOrigin(optExternalAuth, foundBy, createdHere) // fork-local
 
 			if err := txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)).Save(optExternalAuth); err != nil {
 				return fmt.Errorf("failed to save linked rel: %w", err)

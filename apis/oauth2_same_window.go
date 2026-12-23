@@ -86,6 +86,7 @@ type oauth2SameWindowFlow struct {
 	codeVerifier string
 	returnTo     string
 	linkToken    string
+	purpose      string // "" for a sign-in; see oauth2SameWindowRedeem
 	created      time.Time
 	expires      time.Time
 
@@ -412,45 +413,19 @@ func oauth2SameWindowFinish(e *core.RequestEvent) error {
 	e.Response.Header().Set("Cache-Control", "no-store")
 
 	if !oauth2SameWindowJSON(e) {
-		return oauth2SameWindowError(e, "invalid", "The sign-in is no longer valid. Start again.")
+		return oauth2SameWindowError(e, "invalid", oauth2SameWindowMessages["invalid"])
 	}
 
 	body := struct {
 		State string `json:"state"`
 	}{}
-	if err := e.BindBody(&body); err != nil || !strings.HasPrefix(body.State, oauth2SameWindowStatePrefix) || len(body.State) > 100 {
-		return oauth2SameWindowError(e, "invalid", "The sign-in is no longer valid. Start again.")
+	if err := e.BindBody(&body); err != nil {
+		return oauth2SameWindowError(e, "invalid", oauth2SameWindowMessages["invalid"])
 	}
 
-	f := oauth2SameWindowFlows(e.App).take(body.State)
-
-	bind := oauth2SameWindowCookieValue(e, "b", body.State)
-	ticket := oauth2SameWindowCookieValue(e, "t", body.State)
-	if bind != "" {
-		oauth2SameWindowSetCookie(e, "b", body.State, "", -1)
-	}
-	if ticket != "" {
-		oauth2SameWindowSetCookie(e, "t", body.State, "", -1)
-	}
-
-	if f == nil || time.Now().After(f.expires) || !f.answered {
-		return oauth2SameWindowError(e, "invalid", "The sign-in is no longer valid. Start again.")
-	}
-
-	// the browser that started the attempt (cookie) and came back from the provider (ticket)
-	if oauth2SameWindowSameHash(f.bindHash, bind) && ticket == "" {
-		// the starting browser, but its ticket cookie did not arrive: a browser
-		// that drops a cookie set on the provider's answer would fail here every
-		// time, so say so distinctly
-		e.App.Logger().Warn("OAuth2 same-window finish without the ticket cookie", "reason", "ticket_cookie_missing",
-			"provider", f.provider, "userIP", e.RealIP(), "userAgent", e.Request.UserAgent())
-	}
-	if !oauth2SameWindowSameHash(f.bindHash, bind) || !oauth2SameWindowSameHash(f.ticketHash, ticket) {
-		return oauth2SameWindowError(e, "other_browser", "The sign-in was started in another browser.")
-	}
-
-	if f.errMsg != "" || f.code == "" {
-		return oauth2SameWindowError(e, "provider", "The provider did not complete the sign-in.")
+	f, failure := oauth2SameWindowRedeem(e, body.State, "")
+	if f == nil {
+		return oauth2SameWindowError(e, failure, oauth2SameWindowMessages[failure])
 	}
 
 	return e.JSON(http.StatusOK, map[string]any{

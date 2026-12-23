@@ -640,7 +640,7 @@ func TestErasureSelfServiceNeedsTheEmailedConfirmation(t *testing.T) {
 
 	// signing in with a passkey cancels it (the apis layer calls this)
 	acct := w.fresh(t, gwen)
-	if !core.CancelPendingErasureForAccount(app, w.ctx, acct, "") {
+	if !core.CancelPendingErasureForAccount(app, w.ctx, acct, "", false) {
 		t.Fatal("a passkey sign-in must cancel the erasure")
 	}
 
@@ -648,7 +648,7 @@ func TestErasureSelfServiceNeedsTheEmailedConfirmation(t *testing.T) {
 		t.Error("cancelled: the account is unlocked")
 	}
 
-	if core.CancelPendingErasureForAccount(app, w.ctx, acct, "") {
+	if core.CancelPendingErasureForAccount(app, w.ctx, acct, "", false) {
 		t.Error("nothing left to cancel")
 	}
 }
