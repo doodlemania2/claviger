@@ -4,6 +4,7 @@ import (
 	"crypto/rsa"
 	"errors"
 
+	"github.com/beevik/etree"
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/xmlenc"
 )
@@ -24,7 +25,51 @@ import (
 //   - 3DES and RSA PKCS #1 v1.5 are never accepted: the library does not
 //     register them, and TestSAMLEncryptedAssertion holds it to that.
 //
+// "requireEncryptedAssertions" refuses a plain assertion, signed or not. Without
+// it the two are accepted side by side, which a provider needs while it is being
+// switched over.
+//
 // The browser gets one answer (invalid_token) for every failure.
+
+var errNotEncrypted = errors.New("the assertion is not encrypted, and this connection requires it")
+
+func (s *samlSettings) readKeyOptions(c *Connection) {
+	s.SignRequests, _ = c.Config["signRequests"].(bool)
+	s.EncryptedAssertions, _ = c.Config["encryptedAssertions"].(bool)
+	s.RequireEncrypted, _ = c.Config["requireEncryptedAssertions"].(bool)
+}
+
+func parseSAMLResponse(sp *saml.ServiceProvider, s samlSettings, raw []byte, request string) (*saml.Assertion, error) {
+	if s.RequireEncrypted {
+		if err := checkOnlyEncrypted(raw); err != nil {
+			return nil, err
+		}
+	}
+
+	return sp.ParseXMLResponse(raw, []string{request}, sp.AcsURL)
+}
+
+// checkOnlyEncrypted refuses a document with a plain Assertion element
+// anywhere, whatever its namespace: what is verified later can then only have
+// come out of an encrypted one.
+func checkOnlyEncrypted(raw []byte) error {
+	doc := etree.NewDocument()
+	if err := doc.ReadFromBytes(raw); err != nil {
+		return saml.ErrMalformedMessage
+	}
+
+	open := doc.ChildElements()
+	for len(open) > 0 {
+		el := open[0]
+		if el.Tag == "Assertion" {
+			return errNotEncrypted
+		}
+
+		open = append(open[1:], el.ChildElements()...)
+	}
+
+	return nil
+}
 
 // decryptWithSPKeys gives sp the keys that open an encrypted assertion: the
 // active one, and during a rotation the next and the previous one. The signing
@@ -79,6 +124,8 @@ func decryptionFailure(sp *saml.ServiceProvider, err error) string {
 	switch {
 	case errors.Is(err, saml.ErrDecryptionFailed) && sp.EncryptionKey == nil:
 		return "the assertion is encrypted, and encrypted assertions are not turned on"
+	case errors.Is(err, errNotEncrypted):
+		return errNotEncrypted.Error()
 	case errors.As(err, &alg):
 		return "encryption algorithm not accepted"
 	case errors.Is(err, saml.ErrDecryptionFailed):

@@ -3,7 +3,11 @@ package sso
 import (
 	"encoding/base64"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/beevik/etree"
+	"github.com/crewjam/saml/xmlenc"
 
 	"github.com/doodlemania2/claviger/sso/samltest"
 )
@@ -183,5 +187,74 @@ func TestSAMLMetadataEncryptionIsOptIn(t *testing.T) {
 
 	if got, _ := metadataCerts(t, c, "encryption"); len(got) != 0 {
 		t.Fatal("no encryption key may be published when the option is off")
+	}
+}
+
+func TestSAMLRequireEncryptedAssertions(t *testing.T) {
+	idp := samltest.New(t)
+	keys := mustKeys(t, nil, SAMLKeysCreate)
+	enc := certOf(t, keys[0].Encryption.Cert)
+
+	c := encConn(idp, keys)
+	c.Config["requireEncryptedAssertions"] = true
+
+	for _, tc := range []struct {
+		name string
+		opts samltest.Options
+		ok   bool
+	}{
+		{"encrypted", samltest.Options{EncryptTo: enc}, true},
+		{"plain, signed", samltest.Options{}, false},
+		{"plain in a signed response", samltest.Options{Sign: samltest.SignBoth}, false},
+	} {
+		tc.opts.Email = "a@example.org"
+
+		_, err := complete(c, encNonce, idp.Response(t, begin(t, idp, c, encNonce), tc.opts))
+		if (err == nil) != tc.ok || (err != nil && !strings.Contains(err.Error(), "not encrypted")) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+
+	c.Config["encryptedAssertions"] = false
+	if err := (samlProvider{}).Validate(c); err == nil {
+		t.Error("requiring what is not accepted would refuse everybody")
+	}
+}
+
+// countingDecrypter counts how often a cipher is really used.
+type countingDecrypter struct {
+	xmlenc.Decrypter
+	n *atomic.Int32
+}
+
+func (d countingDecrypter) Decrypt(key interface{}, el *etree.Element) ([]byte, error) {
+	d.n.Add(1)
+
+	return d.Decrypter.Decrypt(key, el)
+}
+
+// Neither the content key nor the content of an unauthenticated CBC assertion
+// is touched. (Not parallel: the registry of the library is global.)
+func TestSAMLUnsignedCBCIsNotDecrypted(t *testing.T) {
+	var used atomic.Int32
+
+	for _, d := range []xmlenc.Decrypter{xmlenc.AES256CBC, xmlenc.OAEP()} {
+		xmlenc.RegisterDecrypter(countingDecrypter{d, &used})
+		t.Cleanup(func() { xmlenc.RegisterDecrypter(d) })
+	}
+
+	idp := samltest.New(t)
+	keys := mustKeys(t, nil, SAMLKeysCreate)
+	c := encConn(idp, keys)
+	opts := samltest.Options{Email: "a@example.org", EncryptTo: certOf(t, keys[0].Encryption.Cert), Cipher: samltest.AES256CBC, KeyTransport: samltest.RSAOAEP1}
+
+	if _, err := complete(c, encNonce, idp.Response(t, begin(t, idp, c, encNonce), opts)); err == nil || used.Load() != 0 {
+		t.Fatalf("refused before anything is decrypted: %v, %d uses", err, used.Load())
+	}
+
+	opts.Sign = samltest.SignBoth
+
+	if _, err := complete(c, encNonce, idp.Response(t, begin(t, idp, c, encNonce), opts)); err != nil || used.Load() < 2 {
+		t.Fatalf("the counter must see a real decryption: %v, %d uses", err, used.Load())
 	}
 }

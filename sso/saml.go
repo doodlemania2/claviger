@@ -138,6 +138,7 @@ type samlSettings struct {
 	// key for the assertions and accepts encrypted ones (saml_keys.go).
 	SignRequests        bool
 	EncryptedAssertions bool
+	RequireEncrypted    bool
 }
 
 func cfgString(m map[string]any, k string) string {
@@ -162,8 +163,7 @@ func samlConfig(c *Connection) samlSettings {
 	}
 
 	s.EmailAuthoritative, _ = c.Config["emailAuthoritative"].(bool)
-	s.SignRequests, _ = c.Config["signRequests"].(bool)
-	s.EncryptedAssertions, _ = c.Config["encryptedAssertions"].(bool)
+	s.readKeyOptions(c)
 
 	p := samlPresets[s.Preset]
 
@@ -448,7 +448,7 @@ func (samlProvider) Complete(ctx context.Context, c *Connection, in CompleteInpu
 		}
 	}
 
-	a, err := sp.ParseXMLResponse(xmlBytes, []string{requestID(in.Nonce)}, sp.AcsURL)
+	a, err := parseSAMLResponse(sp, s, xmlBytes, requestID(in.Nonce))
 	if err != nil {
 		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The SAML response could not be verified: "+samlFailure(sp, err))
 	}

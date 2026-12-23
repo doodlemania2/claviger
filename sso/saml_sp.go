@@ -128,12 +128,16 @@ func checkSAMLOptions(c *Connection, s samlSettings) error {
 	}
 
 	// "true" as a string would silently mean off
-	for _, k := range []string{"signRequests", "encryptedAssertions"} {
+	for _, k := range []string{"signRequests", "encryptedAssertions", "requireEncryptedAssertions"} {
 		if v, ok := c.Config[k]; ok && v != nil {
 			if _, ok := v.(bool); !ok {
 				return fmt.Errorf("%s must be true or false", k)
 			}
 		}
+	}
+
+	if s.RequireEncrypted && !s.EncryptedAssertions {
+		return errors.New("requireEncryptedAssertions needs encryptedAssertions")
 	}
 
 	return nil
