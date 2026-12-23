@@ -685,7 +685,7 @@ func (m *module) consentDecision(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, map[string]any{"redirect": denyRedirect(req)})
 	}
 
-	account, err := m.app.FindRecordById(req.row.CollectionRef, req.row.Subject)
+	account, err := m.store.liveAccount(&req.row)
 	if err != nil {
 		return jsonError(e, http.StatusBadRequest, "oidc.err.requestExpiredShort")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -368,6 +369,12 @@ func (s *Store) AuthRequestByCode(ctx context.Context, code string) (op.AuthRequ
 		}
 
 		return nil, errors.New("invalid or already used authorization code")
+	}
+
+	// the sign-in behind the code must still stand: a logout voids the code
+	// itself, every other end of a session shows here
+	if err := s.accountAlive(row.Sid, row.CollectionRef, row.Subject); err != nil {
+		return nil, fmt.Errorf("the sign-in behind the authorization code has ended: %w", err)
 	}
 
 	return s.scanRequest(row)
@@ -861,42 +868,6 @@ func (s *Store) TerminateSessionFromRequest(ctx context.Context, req *op.EndSess
 	}
 
 	return req.RedirectURI, nil
-}
-
-// endSession revokes the Claviger session sid of the user, every OIDC token
-// issued under it and the single sign-on sessions bound to it. A session that
-// is not the user's (or is already gone) is left alone.
-func (s *Store) endSession(ctx context.Context, sid, userID, reason, clientID string) error {
-	var collectionRef string
-
-	err := s.app.ConcurrentDB().NewQuery("SELECT [[collectionRef]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid} AND [[recordRef]] = {:sub}").
-		Bind(dbx.Params{"sid": sid, "sub": userID}).Row(&collectionRef)
-	if err != nil {
-		// not this user's session (or already gone)
-		return nil //nolint:nilerr
-	}
-
-	if _, err := exec(s.app,
-		"UPDATE {{"+core.CollectionNameSessions+"}} SET [[revoked]] = TRUE, [[revokedReason]] = {:reason} WHERE [[id]] = {:sid} AND [[revoked]] = FALSE",
-		dbx.Params{"sid": sid, "reason": reason}); err != nil {
-		return err
-	}
-
-	core.InvalidateSessionCache(s.app)
-
-	for _, table := range []string{core.CollectionNameOAuthRefreshTokens, core.CollectionNameOAuthTokens} {
-		if _, err := exec(s.app, "UPDATE {{"+table+"}} SET [[revoked]] = TRUE WHERE [[sid]] = {:sid}", dbx.Params{"sid": sid}); err != nil {
-			return err
-		}
-	}
-
-	if _, err := exec(s.app, "DELETE FROM {{"+core.CollectionNameOAuthSso+"}} WHERE [[sid]] = {:sid}", dbx.Params{"sid": sid}); err != nil {
-		return err
-	}
-
-	s.audit(ctx, "oidc_logout", collectionRef, userID, map[string]any{"clientId": clientID, "sid": sid})
-
-	return nil
 }
 
 // RevokeToken implements op.Storage (RFC 7009).

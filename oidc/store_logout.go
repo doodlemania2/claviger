@@ -3,6 +3,8 @@ package oidc
 import (
 	"context"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+	"github.com/doodlemania2/claviger/core"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
@@ -28,4 +30,75 @@ func (s *Store) endBrowserSessions(ctx context.Context, req *op.EndSessionReques
 	}
 
 	return nil
+}
+
+// endSession revokes the Claviger session sid of the user, every OIDC token
+// issued under it, the codes and authorize requests that still wait on it and
+// the single sign-on sessions bound to it. A session that is not the user's (or
+// is already gone) is left alone.
+func (s *Store) endSession(ctx context.Context, sid, userID, reason, clientID string) error {
+	var collectionRef string
+
+	err := s.app.ConcurrentDB().NewQuery("SELECT [[collectionRef]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid} AND [[recordRef]] = {:sub}").
+		Bind(dbx.Params{"sid": sid, "sub": userID}).Row(&collectionRef)
+	if err != nil {
+		// not this user's session (or already gone)
+		return nil //nolint:nilerr
+	}
+
+	if _, err := exec(s.app,
+		"UPDATE {{"+core.CollectionNameSessions+"}} SET [[revoked]] = TRUE, [[revokedReason]] = {:reason} WHERE [[id]] = {:sid} AND [[revoked]] = FALSE",
+		dbx.Params{"sid": sid, "reason": reason}); err != nil {
+		return err
+	}
+
+	core.InvalidateSessionCache(s.app)
+
+	for _, table := range []string{core.CollectionNameOAuthRefreshTokens, core.CollectionNameOAuthTokens} {
+		if _, err := exec(s.app, "UPDATE {{"+table+"}} SET [[revoked]] = TRUE WHERE [[sid]] = {:sid}", dbx.Params{"sid": sid}); err != nil {
+			return err
+		}
+	}
+
+	if err := s.voidPending(sid); err != nil {
+		return err
+	}
+
+	if _, err := exec(s.app, "DELETE FROM {{"+core.CollectionNameOAuthSso+"}} WHERE [[sid]] = {:sid}", dbx.Params{"sid": sid}); err != nil {
+		return err
+	}
+
+	s.audit(ctx, "oidc_logout", collectionRef, userID, map[string]any{"clientId": clientID, "sid": sid})
+
+	return nil
+}
+
+// voidPending refuses what a session started and did not finish: authorize
+// requests that wait for consent or for their code to be exchanged, and
+// approved devices that have not collected their tokens.
+func (s *Store) voidPending(sid string) error {
+	if sid == "" {
+		return nil
+	}
+
+	if _, err := exec(s.app, "UPDATE {{"+core.CollectionNameOAuthRequests+"}} SET [[status]] = {:denied} "+
+		"WHERE [[sid]] = {:sid} AND [[status]] IN ({:authn}, {:done}) AND [[codeUsed]] = FALSE",
+		dbx.Params{"denied": statusDenied, "sid": sid, "authn": statusAuthenticated, "done": statusDone}); err != nil {
+		return err
+	}
+
+	_, err := exec(s.app, "UPDATE {{"+core.CollectionNameOAuthDeviceCodes+"}} SET [[status]] = {:denied} "+
+		"WHERE [[sid]] = {:sid} AND [[status]] IN ({:authn}, {:approved})",
+		dbx.Params{"denied": deviceStatusDenied, "sid": sid, "authn": deviceStatusAuthenticated, "approved": deviceStatusApproved})
+
+	return err
+}
+
+// liveAccount is the account of an authorize request whose sign-in still stands.
+func (s *Store) liveAccount(row *requestRow) (*core.Record, error) {
+	if err := s.accountAlive(row.Sid, row.CollectionRef, row.Subject); err != nil {
+		return nil, err
+	}
+
+	return s.app.FindRecordById(row.CollectionRef, row.Subject)
 }

@@ -211,6 +211,10 @@ credentials: it re-checks that the Claviger session behind the chosen account is
 banned, then issues the code with the original `auth_time`, `acr`, `amr` and the same `sid` (so revoking that
 session ends every client's refresh chain at once).
 
+A code is good for its session only: once the sign-in behind it has ended (logout, revocation, a ban), the token
+endpoint refuses the code, and a logout also voids the session's authorize requests that wait for consent and its
+approved devices that have not collected their tokens.
+
 Which account carries a request:
 
 - **One account can** (the others belong to another auth collection, are not members of the client's

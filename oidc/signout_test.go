@@ -34,6 +34,77 @@ func (e *env) alive(sid string) bool {
 	return core.ValidateSession(e.app, sid, e.user().Collection().Id, e.user().Id) == nil
 }
 
+// ---- a code outlives its session (item 2) --------------------------------
+
+func TestCodeOfAnEndedSessionIsRefused(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+
+	t.Run("after a logout", func(t *testing.T) {
+		b := e.browser()
+		tok := e.mustExchange(a, "", b.login(a, authOpts{}))
+
+		// a second code of the same session, not exchanged yet
+		target, p := b.authorizeURL(a, authOpts{})
+		login := b.do("GET", target, nil, nil).Header().Get("Location")
+		code := b.resume(b.do("GET", login, nil, nil).Header().Get("Location")).Query().Get("code")
+
+		if code == "" {
+			t.Fatal("no silent code")
+		}
+
+		if rec := postHint(e.browser(), tok["id_token"].(string)); rec.Code != http.StatusFound {
+			t.Fatalf("end_session: %d %s", rec.Code, rec.Body.String())
+		}
+
+		var open int
+		if err := e.app.DB().NewQuery("SELECT COUNT(*) FROM {{" + core.CollectionNameOAuthRequests + "}} WHERE [[sid]] = {:sid} AND [[status]] = 'done' AND [[codeUsed]] = FALSE").
+			Bind(dbx.Params{"sid": e.sidOf(tok)}).Row(&open); err != nil || open != 0 {
+			t.Errorf("the logout must void the unused code, %d left (%v)", open, err)
+		}
+
+		if status, out := e.exchange(a, "", loginResult{code: code, pkce: p}); status == 200 {
+			t.Fatalf("a code issued before the logout was exchanged after it: %v", out["token_type"])
+		}
+	})
+
+	// every other way a session ends (the person's session list, a password
+	// change, an administrator) does not know about codes
+	t.Run("after a revocation elsewhere", func(t *testing.T) {
+		r := e.browser().login(a, authOpts{})
+
+		if _, err := core.RevokeSessions(e.app, e.user().Collection().Id, e.user().Id, "revoked by user", ""); err != nil {
+			t.Fatal(err)
+		}
+
+		if status, _ := e.exchange(a, "", r); status == 200 {
+			t.Fatal("a code of a revoked session was exchanged")
+		}
+	})
+}
+
+func TestLogoutVoidsARequestThatWaitsForConsent(t *testing.T) {
+	e := newEnv(t)
+	first, _ := e.createClient(map[string]any{"public": true, "firstParty": true})
+	third, _ := e.createClient(map[string]any{"public": true, "name": "Third"})
+
+	b := e.browser()
+	tok := e.mustExchange(first, "", b.login(first, authOpts{}))
+
+	reqID, _ := b.startAuthorize(third, authOpts{})
+	if loc := b.do("GET", "/oidc/login?authRequestID="+reqID, nil, nil).Header().Get("Location"); !strings.HasPrefix(loc, "/oidc/consent") {
+		t.Fatalf("expected the consent page, got %q", loc)
+	}
+
+	if rec := postHint(e.browser(), tok["id_token"].(string)); rec.Code != http.StatusFound {
+		t.Fatalf("end_session: %d", rec.Code)
+	}
+
+	if status, out := b.json("POST", "/oidc/consent", map[string]any{"authRequestID": reqID, "allow": true}, nil); status == 200 {
+		t.Fatalf("a request of an ended session was approved: %v", out)
+	}
+}
+
 // ---- the background logout of apps (item 5) --------------------------------
 
 func TestEndSessionFormPostWithOnlyTheHint(t *testing.T) {
