@@ -27,6 +27,7 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)
+	beginSignIn(e, collection)
 
 	event := new(core.RecordAuthWithOTPRequestEvent)
 	event.RequestEvent = e
@@ -37,7 +38,7 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 	// ---
 	event.OTP, err = e.App.FindOTPById(form.OTPId)
 	if err != nil {
-		return e.BadRequestError("Invalid or expired OTP", err)
+		return e.BadRequestError("Invalid or expired OTP", signInFault(e, err))
 	}
 
 	if event.OTP.CollectionRef() != collection.Id {
@@ -50,7 +51,7 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 
 	event.Record, err = e.App.FindRecordById(event.OTP.CollectionRef(), event.OTP.RecordRef())
 	if err != nil {
-		return e.BadRequestError("Invalid or expired OTP", fmt.Errorf("missing auth record: %w", err))
+		return e.BadRequestError("Invalid or expired OTP", fmt.Errorf("missing auth record: %w", signInFault(e, err)))
 	}
 
 	// since otps are usually simple digit numbers, enforce an extra rate limit rule as basic enumeration protection

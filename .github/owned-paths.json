@@ -114,6 +114,7 @@
     "apis/sessions_auth.go",
     "apis/settings_sms.go",
     "apis/sign_in_facts.go",
+    "apis/signin_measures.go",
     "apis/sql_dialect.go",
     "apis/sso.go",
     "apis/webauthn_assertion.go",

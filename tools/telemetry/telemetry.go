@@ -69,6 +69,7 @@ type Telemetry struct {
 	authAttempts         metric.Int64Counter
 	webhookDeliveries    metric.Int64Counter
 	captchaVerifications metric.Int64Counter
+	measures             measures
 
 	realtime atomic.Pointer[func() int64]
 
@@ -244,7 +245,7 @@ func (t *Telemetry) initInstruments() error {
 		return nil
 	}, goroutines, heapAlloc, sysBytes, gcCycles, gcPause, uptime, subs)
 
-	return err
+	return errors.Join(err, t.initMeasures(m))
 }
 
 // SetRealtimeSource sets the function reporting the connected realtime clients.

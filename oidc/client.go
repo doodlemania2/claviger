@@ -152,7 +152,7 @@ func (s *Store) findClient(clientID string) (*Client, error) {
 
 	rec, err := s.app.FindFirstRecordByData(core.CollectionNameOAuthClients, "clientId", clientID)
 	if err != nil {
-		return nil, errors.New("unknown client")
+		return nil, notFound(err, errors.New("unknown client"))
 	}
 
 	c := s.clientFromRecord(rec)

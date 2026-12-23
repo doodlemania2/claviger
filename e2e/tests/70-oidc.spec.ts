@@ -83,7 +83,11 @@ test("OIDC: authorization code + PKCE through the hosted login, tokens verified,
     await expect(page).toHaveURL(/\/oidc\/login\?authRequestID=/);
     await expect(page.getByRole("heading", { name: /sign in/i })).toBeVisible();
     await expect(page.locator("body")).toContainText("E2E first party");
+    // the sign-in call names its authorize request (the per-app sign-in counter, docs/telemetry.md)
+    const ref = new URL(page.url()).searchParams.get("authRequestID");
+    const sent = page.waitForRequest(/\/auth-with-password$/);
     await signInOnHostedPage(page, user.email, user.password);
+    expect((await sent).headers()["x-claviger-sign-in"]).toBe(ref);
 
     await page.waitForURL(/localhost:19001\/callback/);
     const cb = new URL(page.url());

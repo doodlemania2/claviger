@@ -136,7 +136,7 @@ async function finishWith(token) {
 async function post(path, payload, extraHeaders) {
   const res = await fetch("/api/collections/" + encodeURIComponent(collection) + path, {
     method: "POST",
-    headers: Object.assign({ "Content-Type": "application/json" }, extraHeaders || {}),
+    headers: Object.assign({ "Content-Type": "application/json", "X-Claviger-Sign-In": requestID }, extraHeaders || {}),
     body: JSON.stringify(payload),
   });
   return { status: res.status, body: await res.json().catch(() => ({})) };
@@ -462,7 +462,7 @@ smsCode.addEventListener("submit", async (ev) => {
 
 passkeyBtn.addEventListener("click", async () => {
   fail("");
-  const client = new PasskeysClient({ baseUrl: window.location.origin, collection, getCaptchaToken });
+  const client = new PasskeysClient({ baseUrl: window.location.origin, collection, getCaptchaToken, signInRef: requestID });
   try {
     const identity = pw.elements.identity.value.trim();
     if (!identity) {
@@ -602,7 +602,7 @@ async function ssoReturn() {
   const res = await fetch("/api/sso/exchange", {
     method: "POST",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Claviger-Sign-In": requestID },
     body: JSON.stringify({ code }),
   });
   const body = await res.json().catch(() => ({}));

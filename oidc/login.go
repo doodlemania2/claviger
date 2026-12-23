@@ -154,7 +154,7 @@ func (m *module) errorPage(e *core.RequestEvent, status int, message string) err
 
 func (m *module) bindPages(se *core.ServeEvent) {
 	se.Router.GET(mountPath+"/login", m.loginPage)
-	se.Router.POST(mountPath+"/login/finish", m.loginFinish)
+	se.Router.POST(mountPath+"/login/finish", countedFinish(m.loginFinish, func(b finishBody) string { return b.AuthRequestID }))
 	se.Router.GET(mountPath+"/consent", m.consentPage)
 	se.Router.POST(mountPath+"/consent", m.consentDecision)
 
@@ -342,8 +342,7 @@ func jsonError(e *core.RequestEvent, status int, message string) error {
 }
 
 // loginFinish completes an authorize request with the Claviger token the
-// sign-in page obtained from the ordinary auth endpoints (password, passkey,
-// TOTP: whatever the collection requires ends in the same token).
+// sign-in page got from the ordinary auth endpoints, whatever the method.
 func (m *module) loginFinish(e *core.RequestEvent) error {
 	var body finishBody
 	if err := e.BindBody(&body); err != nil {
@@ -352,16 +351,17 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	req, err := m.store.requestByID(body.AuthRequestID)
 	if err != nil || (req.row.Status != statusPending && req.row.Status != statusAuthenticated) {
-		return jsonError(e, http.StatusBadRequest, "oidc.err.signInExpired")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.signInExpired")
 	}
 
+	countOnce(e, req)
 	if !m.checkBinding(e, req) {
 		return jsonError(e, http.StatusForbidden, "oidc.err.signInOtherBrowser")
 	}
 
 	client, err := m.store.findClient(req.row.ClientId)
 	if err != nil {
-		return jsonError(e, http.StatusBadRequest, "oidc.err.appUnavailable")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.appUnavailable")
 	}
 
 	col, err := client.collection()
@@ -415,8 +415,8 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 		return grantAuth{}, http.StatusForbidden, "oidc.err.cannotSignIn"
 	}
 
-	if err := m.store.orgBoundOK(client, e.Auth); err != nil {
-		return grantAuth{}, http.StatusForbidden, "oidc.err.notOrgMember"
+	if err := m.orgAllows(e, client); err != nil {
+		return grantAuth{}, faultStatus(err, http.StatusForbidden), "oidc.err.notOrgMember"
 	}
 
 	var sess struct {
@@ -427,7 +427,7 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 	if err := m.app.ConcurrentDB().NewQuery(
 		"SELECT [[created]], [[authMethod]], [[factors]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
 	).Bind(dbx.Params{"sid": sid}).One(&sess); err != nil {
-		return grantAuth{}, http.StatusUnauthorized, "oidc.err.freshRequired"
+		return grantAuth{}, faultStatus(notFound(err, err), http.StatusUnauthorized), "oidc.err.freshRequired"
 	}
 
 	authTime := sess.Created.Time()

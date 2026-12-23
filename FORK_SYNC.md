@@ -260,6 +260,7 @@ Upstream-owned files the fork edits. Re-check these on every sync merge (conflic
 | `apis/record_auth_methods.go` | `authMethodsResponse.Captcha` (omitted when no action requires a captcha) (#91). |
 | `apis/middlewares_rate_limit.go` | `newPersistentRateLimiter`, `rateLimiter.name/persist`, `rateClient.attach` and the `record` call in `consume`; `destroyRateLimitersStore` calls `forgetRateLimitStoreEntries` (#91). |
 | `apis/serve.go`, `apis/extensions.go` | The admin UI CSP comes from `adminUICSP(e.App)` (equals `defaultCSP` unless the login requires a captcha) (#91). |
+| `apis/record_auth_with_password.go`, `apis/record_auth_with_otp.go`, `apis/record_auth_with_oauth2.go`, `apis/record_auth_otp_request.go` | One line each for the key measures: `beginSignIn` after the input is validated (`beginOAuth2SignIn` after the provider user is fetched), `countCodeSent(...)` around `mails.SendRecordOTP`. A lost line silently stops the count. `go test -run Measures ./apis/`. |
 | `tools/telemetry/telemetry.go` | `captchaVerifications` counter (`claviger.captcha.verifications`) (#91). |
 | `ui/src/router.js`, `ui/src/store.js`, `ui/src/auth/pageSuperuserLogin.js` | `#/settings/captcha` route and nav entry; captcha token on the superuser password and OTP request (#91). |
 | `plugins/jsvm/internal/types/generated/types.d.ts` | Needs `make jstypes` for `Settings.captcha` (not regenerated on the #91 branch to avoid alias-name churn). |

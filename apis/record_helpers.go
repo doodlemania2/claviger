@@ -68,7 +68,7 @@ func recordAuthResponse(e *core.RequestEvent, authRecord *core.Record, token str
 
 	ok, err := e.App.CanAccessRecord(authRecord, originalRequestInfo, authRecord.Collection().AuthRule)
 	if !ok {
-		return firstApiError(err, e.ForbiddenError("The request doesn't satisfy the collection requirements to authenticate.", err))
+		return firstApiError(signInFault(e, err), e.ForbiddenError("The request doesn't satisfy the collection requirements to authenticate.", err))
 	}
 
 	event := new(core.RecordAuthRequestEvent)

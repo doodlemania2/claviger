@@ -33,6 +33,7 @@ func recordAuthWithPassword(e *core.RequestEvent) error {
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextPasswordAuth)
+	beginSignIn(e, collection)
 
 	// fork (#139): per-account lockout (off unless Settings.AccountLockout.MaxFailures > 0)
 	lockout := accountLockoutFor(e.App)

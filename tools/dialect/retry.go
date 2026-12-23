@@ -1,6 +1,9 @@
 package dialect
 
-import "errors"
+import (
+	"errors"
+	"strings"
+)
 
 // SQLState returns the SQLSTATE code of a driver error (pgx), or "" when err
 // carries none. The check goes through the SQLState method of the driver
@@ -13,6 +16,11 @@ func SQLState(err error) string {
 	}
 	return ""
 }
+
+// IsBadInput reports whether the database refused a value, for example text with
+// a NUL byte (SQLSTATE class 22, data exception). That is a fault of whoever sent
+// the value, not of the database.
+func IsBadInput(err error) bool { return strings.HasPrefix(SQLState(err), "22") }
 
 // Retries: PostgreSQL aborts a transaction on a deadlock (40P01) or a
 // serialization failure (40001) and expects the client to run it again, as

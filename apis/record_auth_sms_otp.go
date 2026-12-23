@@ -103,6 +103,8 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		})
 	}
 
+	beginCodeSend(e)
+
 	sender, err := core.SignInSMSSender(e.App)
 	if err != nil {
 		return e.Error(http.StatusServiceUnavailable, "Text messages are not configured.", err)
@@ -132,13 +134,15 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		return e.InternalServerError("", err)
 	}
 
+	codeQueued(e)
+
 	body := smsOTPMessage(e.App, cfg, code)
 	app := e.App
 	routine.FireAndForget(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), smsOTPSendTimeout)
 		defer cancel()
 
-		if err := sender.Send(ctx, &sms.Message{To: phone, Body: body}); err != nil {
+		if err := countCodeSent(sender.Send(ctx, &sms.Message{To: phone, Body: body})); err != nil {
 			app.Logger().Error("Failed to send the sign-in code by text message",
 				"error", err, "to", sms.MaskNumber(phone), "collection", collection.Name)
 			_ = app.Delete(row)
@@ -196,6 +200,8 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
 	}
 
+	beginSignIn(e, collection)
+
 	// one generic answer for every failure (no code or account enumeration)
 	invalid := func(reason string) error {
 		return e.BadRequestError("Invalid or expired code.", errors.New(reason))
@@ -211,7 +217,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 	}
 
 	// single use, whatever happens next
-	if err := e.App.Delete(row); err != nil {
+	if err := signInFault(e, e.App.Delete(row)); err != nil {
 		return invalid("the code was already used")
 	}
 
@@ -220,7 +226,7 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 		return invalid(err.Error())
 	}
 
-	if err := markSMSOTPPhoneVerified(e, cfg, record); err != nil {
+	if err := signInFault(e, markSMSOTPPhoneVerified(e, cfg, record)); err != nil {
 		return firstApiError(err, invalid("the number could not be marked verified"))
 	}
 
@@ -237,7 +243,7 @@ func smsOTPAccount(e *core.RequestEvent, collection *core.Collection, recordRef,
 
 	if recordRef != "" {
 		record, err := e.App.FindRecordById(collection, recordRef)
-		if err != nil {
+		if signInFault(e, err) != nil {
 			return nil, errors.New("the account is gone")
 		}
 		if record.GetString(cfg.PhoneField) != phone {
@@ -266,7 +272,7 @@ func smsOTPAccount(e *core.RequestEvent, collection *core.Collection, recordRef,
 		if existing, ferr := e.App.FindFirstRecordByData(collection, cfg.PhoneField, phone); ferr == nil {
 			return existing, nil
 		}
-		return nil, errors.New("could not create the account: " + err.Error())
+		return nil, errors.New("could not create the account: " + signInFault(e, err).Error())
 	}
 
 	return record, nil

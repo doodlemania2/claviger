@@ -69,6 +69,7 @@ func Register(app core.App) {
 		Func: func(se *core.ServeEvent) error {
 			m.bindRoutes(se)
 			apis.SetFreshSignInResolver(app, m.freshDemand)
+			apis.SetSignInClientResolver(app, m.signInClient)
 
 			return se.Next()
 		},

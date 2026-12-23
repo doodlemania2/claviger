@@ -67,14 +67,14 @@ func MapRole(c *Connection, groups []string) string {
 //     suspended.
 func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection, id *Identity) (*Outcome, error) {
 	if id == nil || id.Subject == "" {
-		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider did not identify the person.")
+		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider did not identify the person.").asFault(true)
 	}
 
 	email := strings.ToLower(strings.TrimSpace(id.Email))
 
 	domain := core.SSOEmailDomain(email)
 	if domain == "" {
-		return nil, newErr(http.StatusForbidden, "no_email", "The identity provider did not send an email address.")
+		return nil, newErr(http.StatusForbidden, "no_email", "The identity provider did not send an email address.").asFault(true)
 	}
 
 	if _, err := app.FindFirstRecordByFilter(core.CollectionNameSSODomains,
@@ -136,7 +136,7 @@ func ProvisionLogin(app core.App, base context.Context, ip string, c *Connection
 
 			pctx := core.WithAuditContext(base, core.NewPendingSelfAuditActor(), ip)
 			if err := tx.WithContext(pctx).Save(u); err != nil {
-				return newErr(http.StatusUnprocessableEntity, "provision_failed", "The account could not be created: "+err.Error())
+				return newErr(http.StatusUnprocessableEntity, "provision_failed", "The account could not be created: "+err.Error()).asFault(true)
 			}
 
 			out.User = u
@@ -210,7 +210,7 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 
 		m, err := core.AddOrgMember(tx, ctx, actor, org, in)
 		if err != nil {
-			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error())
+			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error()).asFault(true)
 		}
 
 		return m, memberSignedIn(tx, ctx, c, m, user, id, known)
@@ -226,7 +226,7 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 		from := member.GetString("role")
 
 		if _, err := core.UpdateOrgMember(tx, ctx, actor, org, member, core.OrgMemberPatch{Role: &want}); err != nil {
-			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error())
+			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error()).asFault(true)
 		}
 
 		if err := core.WriteSSOAudit(tx, ctx, core.AuditActionSSORoleSync, core.CollectionNameOrgMembers, member.Id,

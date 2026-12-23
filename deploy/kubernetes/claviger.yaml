@@ -30,6 +30,7 @@ data:
   PB_HOST: "0.0.0.0"
   PB_PORT: "8090"
   # CLAVIGER_AUDIT_RETENTION_DAYS: "365"
+  # CLAVIGER_SIGNIN_APPS: "client:CLIENT_ID=web,collection:members=portal"
   # OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4318"
 ---
 apiVersion: v1
