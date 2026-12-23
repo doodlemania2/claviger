@@ -2,10 +2,12 @@ package apis_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/sso"
 )
 
 // Fork-local (Claviger #92): when a domain lapses, whoever registers it next
@@ -107,6 +109,7 @@ func TestSSOLapseSuspendsOnlyWhatCameThroughTheDomain(t *testing.T) {
 		connID = e.claim().GetString("connection")
 
 		for sub, data := range map[string]map[string]any{
+			"eve": {},
 			"max": {"source": "manual"},               // added by hand
 			"sue": {"status": "suspended"},            // suspended by an administrator
 			"own": {"role": "owner", "source": "sso"}, // the only owner left, below
@@ -132,12 +135,35 @@ func TestSSOLapseSuspendsOnlyWhatCameThroughTheDomain(t *testing.T) {
 	}
 
 	rows, err := e.app.FindRecordsByFilter(core.CollectionNameAuditLog, "action='sso_domain_lapsed'", "", 0, 0)
-	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].GetString("meta"), `"suspended":1`) ||
+	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].GetString("meta"), `"suspended":2`) ||
 		!strings.Contains(rows[0].GetString("meta"), e.memberOf(orgP1, "own@"+ssoDomain).Id) {
 		t.Fatalf("the audit entry counts them and names the owner that was kept: %v %v", rows, err)
 	}
 
-	// the organization proves the domain again: what the lapse suspended comes back, nothing else
+	conn, err := e.app.FindRecordById(core.CollectionNameSSOConnections, connID)
+	orgMust(t, err)
+
+	lastOwner := func() bool {
+		return slices.ContainsFunc(sso.ConnectionNotices(e.app, conn), func(n sso.Notice) bool { return n.Code == "last_owner_lapsed_domain" })
+	}
+	if !lastOwner() {
+		t.Error("every owner is at a lapsed domain: the administrators should make another one")
+	}
+
+	// an administrator decides about eve in the meantime
+	e.setMember(e.memberOf(orgP1, "alice@orgs.test"), map[string]any{"status": "active"})
+
+	if lastOwner() {
+		t.Error("alice is an owner at another domain")
+	}
+
+	for _, st := range []string{"active", "suspended"} {
+		m := e.memberOf(orgP1, "eve@"+ssoDomain)
+		m.Set("status", st)
+		orgMust(t, e.app.Save(m))
+	}
+
+	// the organization proves the domain again: people come back as they sign in
 	e.setMember(e.memberOf(orgP1, "alice@orgs.test"), map[string]any{"status": "active"})
 	e.publishTXT(e.domainID, ssoDomain)
 
@@ -145,8 +171,33 @@ func TestSSOLapseSuspendsOnlyWhatCameThroughTheDomain(t *testing.T) {
 		t.Fatalf("expected verified: %v", got)
 	}
 
-	if status("ann") != "active" || status("sue") != "suspended" {
-		t.Fatalf("ann %s, sue (suspended by an administrator) %s", status("ann"), status("sue"))
+	if status("ann") != "suspended" {
+		t.Fatalf("ann has to sign in first, somebody else may have reset the password: %s", status("ann"))
+	}
+
+	key := func() string {
+		u, err := e.app.FindAuthRecordByEmail("users", annMail)
+		orgMust(t, err)
+
+		return u.TokenKey()
+	}
+	old := key()
+
+	for _, sub := range []string{"ann", "sue", "eve"} {
+		e.signIn(e.browser(), connID, idClaims(sub, sub+"@"+ssoDomain, true, nil))
+	}
+
+	if status("ann") != "active" || status("sue") != "suspended" || status("eve") != "suspended" {
+		t.Fatalf("ann %s; suspended by an administrator: sue %s, eve %s", status("ann"), status("sue"), status("eve"))
+	}
+
+	fresh := key()
+	if fresh == old {
+		t.Fatal("the sessions from during the lapse must end")
+	}
+
+	if e.signIn(e.browser(), connID, idClaims("ann", annMail, true, nil)); key() != fresh {
+		t.Fatal("only the first sign-in ends them")
 	}
 }
 

@@ -129,7 +129,11 @@ func ConnectionNotices(app core.App, rec *core.Record) []Notice {
 	out = append(out, unsealedNotice(rec)...)
 
 	c, err := LoadConnection(app, rec)
-	if err != nil || len(c.RoleMapping) == 0 {
+	if err != nil {
+		return out
+	}
+
+	if out = append(out, lastOwnerNotice(app, c)...); len(c.RoleMapping) == 0 {
 		return out
 	}
 
@@ -139,5 +143,5 @@ func ConnectionNotices(app core.App, rec *core.Record) []Notice {
 				"and the mapping name, and existing members keep the role they have. Use the SAML connection type to send Google groups, or map on the claim hd."})
 	}
 
-	return append(out, withheldNotice(app, c)...)
+	return append(out, withheldNotices(app, c)...)
 }

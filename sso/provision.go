@@ -217,10 +217,10 @@ func syncMembership(tx core.App, base context.Context, ip string, c *Connection,
 			return nil, newErr(http.StatusForbidden, "membership_failed", err.Error())
 		}
 
-		return m, followGroups(tx, ctx, c, m, user, id, known)
+		return m, memberSignedIn(tx, ctx, c, m, user, id, known)
 	}
 
-	if err := followGroups(tx, ctx, c, member, user, id, known); err != nil || !known {
+	if err := memberSignedIn(tx, ctx, c, member, user, id, known); err != nil || !known {
 		return member, err
 	}
 

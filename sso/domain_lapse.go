@@ -17,9 +17,10 @@ import (
 // people of the first organization from being handed over with it:
 //
 //   - The lapse suspends the memberships that single sign-on gave to addresses
-//     of the domain (_orgMembers.ssoLapsedDomain says which). They come back when
-//     the organization verifies the domain again. The last active owner is never
-//     suspended.
+//     of the domain (_orgMembers.ssoLapsedDomain says which). After the
+//     organization has verified the domain again, each comes back at that
+//     person's next sign-in through its connection. The last active owner is
+//     never suspended.
 //   - An account that is linked to another organization's connection is not
 //     linked by its address again (checkEmailLink).
 //
@@ -124,30 +125,75 @@ func hasOtherOwner(tx core.App, m *core.Record) bool {
 	return err == nil
 }
 
-// restoreLapsed ends the suspensions of an earlier lapse. A membership whose
-// status somebody changed since has lost its mark and stays as it is.
-func restoreLapsed(tx core.App, ctx context.Context, claim *core.Record) error {
-	org, err := tx.FindRecordById(core.CollectionNameOrgs, claim.GetString("org"))
-	if err != nil {
-		return err
+// comeBack ends the suspension of an earlier lapse, at a sign-in through the
+// organization's own connection. Verifying the domain is not enough: whoever
+// had the mailbox during the lapse may have reset the password, and the provider
+// vouches for the person now. Older sessions (and API keys) end with it.
+//
+// A membership whose status somebody changed since has lost its mark and stays
+// as it is.
+func comeBack(tx core.App, ctx context.Context, m, user *core.Record) error {
+	if m.GetString("ssoLapsedDomain") == "" || m.GetString("status") != core.OrgStatusSuspended {
+		return nil
 	}
 
-	rows, err := tx.FindRecordsByFilter(core.CollectionNameOrgMembers,
-		"org={:o} && ssoLapsedDomain={:d} && status='suspended'", "created", 0, 0,
-		dbx.Params{"o": org.Id, "d": claim.GetString("domain")})
+	org, err := tx.FindRecordById(core.CollectionNameOrgs, m.GetString("org"))
 	if err != nil {
 		return err
 	}
 
 	status := core.OrgStatusActive
 
-	for _, m := range rows {
-		if _, err := core.UpdateOrgMember(tx, ctx, &core.OrgActor{System: true}, org, m, core.OrgMemberPatch{Status: &status}); err != nil {
-			return err
-		}
+	if _, err := core.UpdateOrgMember(tx, ctx, &core.OrgActor{System: true}, org, m, core.OrgMemberPatch{Status: &status}); err != nil {
+		return err
 	}
 
-	return nil
+	m.Set("status", status)
+	m.Set("ssoLapsedDomain", "")
+	user.RefreshTokenKey()
+
+	return tx.WithContext(ctx).Save(user)
+}
+
+// lastOwnerNotice: every active owner has an address at a lapsed domain of the
+// connection, so the next owner of that domain could take the organization over.
+func lastOwnerNotice(app core.App, c *Connection) []Notice {
+	claims, err := app.FindRecordsByFilter(core.CollectionNameSSODomains,
+		"org={:o} && connection={:c} && status='pending' && lapsedAt!=''", "domain", 0, 0, dbx.Params{"o": c.OrgId, "c": c.Id})
+	if err != nil || len(claims) == 0 {
+		return nil
+	}
+
+	lapsed := map[string]bool{}
+	for _, d := range claims {
+		lapsed[d.GetString("domain")] = true
+	}
+
+	owners, err := app.FindRecordsByFilter(core.CollectionNameOrgMembers,
+		"org={:o} && role='owner' && status='active'", "created", 0, 0, dbx.Params{"o": c.OrgId})
+	if err != nil || len(owners) == 0 {
+		return nil
+	}
+
+	names := []string{}
+
+	for _, m := range owners {
+		u, err := core.FindOrgUser(app, m.GetString("user"))
+		if err != nil {
+			continue
+		}
+
+		if !lapsed[core.SSOEmailDomain(u.Email())] {
+			return nil
+		}
+
+		names = append(names, u.Email())
+	}
+
+	return []Notice{{"last_owner_lapsed_domain",
+		"The only owners of this organization have an address at a domain that lapsed: " + strings.Join(names, ", ") +
+			". Whoever owns that domain now can reset their password and take the organization over. Make somebody with an address at " +
+			"another domain an owner as well, or change the address."}}
 }
 
 // checkEmailLink decides whether the existing account u may be linked to c

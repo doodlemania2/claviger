@@ -107,10 +107,6 @@ func CheckDomain(app core.App, ctx context.Context, rec *core.Record) (bool, err
 			return err
 		}
 
-		if err := restoreLapsed(tx, ctx, rec); err != nil {
-			return err
-		}
-
 		return core.WriteSSOAudit(tx, ctx, core.AuditActionSSODomainVerify, core.CollectionNameSSODomains, rec.Id, map[string]any{
 			"orgId": rec.GetString("org"), "domain": domain, "connection": rec.GetString("connection"),
 		})

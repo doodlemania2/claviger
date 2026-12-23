@@ -169,6 +169,12 @@ func TestSSOGroupOverageIsBounded(t *testing.T) {
 			t.Fatalf("after the limit the role is the default one: %s", got)
 		}
 
+		view = env.admin(http.MethodGet, "/api/orgs/"+orgP1+"/sso/connections/"+connID, "").Body.String()
+		if !strings.Contains(view, "groups_overage_demoted") || !strings.Contains(view, ann+" (was admin)") ||
+			!strings.Contains(view, "groups assigned to the application") {
+			t.Fatalf("a notice says who lost which role, and what to do: %s", view)
+		}
+
 		login(map[string]any{"groups": []string{"admins"}})
 
 		if got := env.memberOf(orgP1, ann).GetString("role"); got != "admin" {

@@ -46,8 +46,13 @@ func setMemberSSO(tx core.App, m *core.Record, data dbx.Params) error {
 	return err
 }
 
-// followGroups keeps the state after a sign-in.
-func followGroups(tx core.App, ctx context.Context, c *Connection, m, user *core.Record, id *Identity, known bool) error {
+// memberSignedIn keeps the state of a membership after a sign-in: a suspension
+// by a lapsed domain ends (domain_lapse.go), and the groups were known or not.
+func memberSignedIn(tx core.App, ctx context.Context, c *Connection, m, user *core.Record, id *Identity, known bool) error {
+	if err := comeBack(tx, ctx, m, user); err != nil {
+		return err
+	}
+
 	if known {
 		return groupsKnown(tx, c, m, time.Now())
 	}
@@ -61,7 +66,7 @@ func groupsKnown(tx core.App, c *Connection, m *core.Record, now time.Time) erro
 		return nil
 	}
 
-	return setMemberSSO(tx, m, dbx.Params{"ssoGroupsAt": dateOf(now).String(), "ssoGroupsWithheld": ""})
+	return setMemberSSO(tx, m, dbx.Params{"ssoGroupsAt": dateOf(now).String(), "ssoGroupsWithheld": "", "ssoDroppedRole": ""})
 }
 
 // groupsWithheld handles a sign-in without the groups that the mapping needs.
@@ -103,6 +108,10 @@ func dropWithheldRole(tx core.App, ctx context.Context, c *Connection, m *core.R
 		return err
 	}
 
+	if err := setMemberSSO(tx, m, dbx.Params{"ssoDroppedRole": from}); err != nil {
+		return err
+	}
+
 	tx.Logger().Warn("A role was dropped: the identity provider has not listed the groups of the member for days",
 		"member", m.Id, "org", org.Id, "from", from, "to", to)
 
@@ -140,36 +149,62 @@ func DropWithheldRoles(app core.App, ctx context.Context, now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// withheldNotice names the members whose groups a connection withholds now.
-func withheldNotice(app core.App, c *Connection) []Notice {
+// withheldNotices name the members whose groups a connection withholds now:
+// the ones who still have their role, and the ones who lost it.
+func withheldNotices(app core.App, c *Connection) []Notice {
 	rows, err := app.FindRecordsByFilter(core.CollectionNameOrgMembers,
 		"org={:o} && ssoGroupsWithheld={:c} && source='sso' && role!='owner'", "ssoGroupsAt", 0, 0,
 		dbx.Params{"o": c.OrgId, "c": c.Id})
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return nil
 	}
 
-	names := []string{}
+	const fix = "In Entra ID, emit only the \"groups assigned to the application\", or map on app roles."
 
-	for _, m := range rows[:min(len(rows), withheldNamed)] {
-		name := m.GetString("user")
+	var keep, lost []string
 
-		if u, err := core.FindOrgUser(app, name); err == nil && u.Email() != "" {
-			name = u.Email()
+	for _, m := range rows {
+		if was := m.GetString("ssoDroppedRole"); core.OrgRoleRank(was) > core.OrgRoleRank(m.GetString("role")) {
+			lost = append(lost, fmt.Sprintf("%s (was %s)", memberName(app, m), was))
+		} else {
+			keep = append(keep, fmt.Sprintf("%s (%s, groups last listed %s)", memberName(app, m), m.GetString("role"),
+				m.GetDateTime("ssoGroupsAt").Time().Format(time.DateOnly)))
 		}
-
-		names = append(names, fmt.Sprintf("%s (%s, groups last listed %s)", name, m.GetString("role"),
-			m.GetDateTime("ssoGroupsAt").Time().Format(time.DateOnly)))
 	}
 
-	if n := len(rows) - len(names); n > 0 {
-		names = append(names, fmt.Sprintf("and %d more", n))
+	var out []Notice
+
+	if len(keep) > 0 {
+		out = append(out, Notice{"groups_overage",
+			"The identity provider leaves out the groups of these people because there are too many: " + someNames(keep) +
+				". The role mapping cannot be applied to them: they keep their role until 3 days after the groups were last listed, " +
+				"then a role above the default role is dropped. " + fix})
 	}
 
-	return []Notice{{"groups_overage",
-		"The identity provider leaves out the groups of these people because there are too many: " + strings.Join(names, ", ") +
-			". The role mapping cannot be applied to them: they keep their role until 3 days after the groups were last listed, then a role " +
-			"above the default role is dropped. Limit the groups that are sent to the ones assigned to the application, or map on app roles."}}
+	if len(lost) > 0 {
+		out = append(out, Notice{"groups_overage_demoted",
+			"These people lost their role, because the identity provider has left out their groups for more than 3 days: " + someNames(lost) +
+				". A role given by hand is dropped again while the groups are left out. " + fix +
+				" They get their role back at the next sign-in with groups."})
+	}
+
+	return out
+}
+
+func memberName(app core.App, m *core.Record) string {
+	if u, err := core.FindOrgUser(app, m.GetString("user")); err == nil && u.Email() != "" {
+		return u.Email()
+	}
+
+	return m.GetString("user")
+}
+
+func someNames(names []string) string {
+	if n := len(names) - withheldNamed; n > 0 {
+		names = append(names[:withheldNamed:withheldNamed], fmt.Sprintf("and %d more", n))
+	}
+
+	return strings.Join(names, ", ")
 }
 
 func dateOf(t time.Time) types.DateTime {

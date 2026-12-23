@@ -113,7 +113,7 @@ export function ssoSection(getOrg) {
         try {
             const res = await app.pb.send(`/api/orgs/${getOrg().id}/sso/domains/${d.id}/verify`, { method: "POST" });
             if (res.verified) {
-                app.toasts.success(`${d.domain} is verified.`);
+                app.toasts.success(`${d.domain} is verified.` + (d.lapsedAt ? " People who were suspended come back as they sign in." : ""));
             } else {
                 app.toasts.error(`The TXT record for ${d.domain} is not visible${d.missing ? "" : " yet"}. DNS can take a while; try again.`);
             }
@@ -141,7 +141,7 @@ export function ssoSection(getOrg) {
             text = `The TXT record is missing since ${String(d.missing.since).slice(0, 10)}. Publish it again`
                 + (d.missing.lapsesAt ? `, or the claim lapses after ${String(d.missing.lapsesAt).slice(0, 10)}.` : ".");
         } else if (d.lapsedAt) {
-            text = `Lapsed ${String(d.lapsedAt).slice(0, 10)}: the TXT record stayed away.`;
+            text = `Lapsed ${String(d.lapsedAt).slice(0, 10)}: the TXT record stayed away. The memberships that came through it are suspended. Once it is verified again, people come back as they sign in.`;
         }
         return text ? t.div({ className: "txt-sm", "html-data-sso-domain-note": "" }, text) : null;
     }

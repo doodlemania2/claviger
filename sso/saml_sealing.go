@@ -10,10 +10,11 @@ import (
 	"github.com/doodlemania2/claviger/core"
 )
 
-// The private keys of a connection are made only on a server with a settings
-// encryption key, so they are never written unsealed. A connection that has
-// unsealed keys all the same (made by an earlier build) keeps working: turning
-// it off would lock its people out. The administrator gets a notice, and the
+// New private keys are made only on a server with a settings encryption key, so
+// they start out sealed. A connection that has unsealed keys all the same (made
+// by an earlier build) keeps working: turning it off would lock its people out.
+// While the server has no key, activate, reactivate and retire write those
+// existing keys back unsealed. The administrator gets a notice, and the
 // keys are sealed by the daily job once the server has a key.
 
 const unsealedKeysMessage = "This server has no settings encryption key, so the private keys of the connection could only be stored " +
