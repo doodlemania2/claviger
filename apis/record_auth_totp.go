@@ -376,7 +376,7 @@ func recordAuthWithTOTP(e *core.RequestEvent) error {
 	if err = form.validate(); err != nil {
 		return firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
 	}
-
+	beginSignIn(e, collection)
 	// generic message on purpose (basic enumeration protection, same as OTP)
 	const invalid = "Invalid or expired MFA session."
 

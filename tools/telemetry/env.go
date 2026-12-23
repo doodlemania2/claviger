@@ -15,6 +15,7 @@
 //     off while leaving the others (and the log export) alone.
 //   - OTEL_SDK_DISABLED=true switches traces and metrics off.
 //   - CLAVIGER_METRICS_TOKEN enables the Prometheus endpoint GET /api/metrics.
+//   - CLAVIGER_SIGNIN_APPS lists the apps claviger.signins is split by (measures.go).
 //
 // Like the log exporter, nothing here is gated on a vendor connection string.
 package telemetry

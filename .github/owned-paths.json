@@ -102,6 +102,7 @@
     "apis/sessions.go",
     "apis/sessions_auth.go",
     "apis/settings_sms.go",
+    "apis/signin_measures.go",
     "apis/sql_dialect.go",
     "apis/sso.go",
     "apis/webauthn_enrolment.go",

@@ -733,7 +733,7 @@ func recordWebAuthnLoginFinish(e *core.RequestEvent) error {
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextWebAuthn)
-
+	beginSignIn(e, collection)
 	// Retrieve session FIRST and register the deferred delete so that the
 	// single-use semantics hold even for rate-limited or otherwise rejected
 	// completion attempts (audit H2).

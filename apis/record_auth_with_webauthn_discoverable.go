@@ -148,7 +148,7 @@ func recordWebAuthnLoginFinishDiscoverable(e *core.RequestEvent) error {
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextWebAuthn)
-
+	beginSignIn(e, collection)
 	entry, err := retrieveWebAuthnSession(e.App, form.SessionToken)
 	if err != nil {
 		addAuthTimingJitter()

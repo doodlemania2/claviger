@@ -101,7 +101,7 @@ func recordRequestOTP(e *core.RequestEvent) error {
 			// (in the background as a very basic timing attacks and emails enumeration protection)
 			// ---
 			routine.FireAndForget(func() {
-				err = mails.SendRecordOTP(originalApp, e.Record, otp.Id, e.Password)
+				err = countCodeSent(mails.SendRecordOTP(originalApp, e.Record, otp.Id, e.Password))
 				if err != nil {
 					originalApp.Logger().Error("Failed to send OTP email", "error", errors.Join(err, originalApp.Delete(otp)))
 				}

@@ -56,6 +56,7 @@ func telemetryMiddleware() *hook.Handler[*core.RequestEvent] {
 				}
 			}
 			obs.End(status)
+			recordSignIn(t, e, status, err)
 
 			return err
 		},

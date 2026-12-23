@@ -27,6 +27,7 @@ func recordAuthWithOTP(e *core.RequestEvent) error {
 	}
 
 	e.Set(core.RequestEventKeyInfoContext, core.RequestInfoContextOTP)
+	beginSignIn(e, collection)
 
 	event := new(core.RecordAuthWithOTPRequestEvent)
 	event.RequestEvent = e

@@ -138,7 +138,7 @@ func recordRequestSMSOTP(e *core.RequestEvent) error {
 		ctx, cancel := context.WithTimeout(context.Background(), smsOTPSendTimeout)
 		defer cancel()
 
-		if err := sender.Send(ctx, &sms.Message{To: phone, Body: body}); err != nil {
+		if err := countCodeSent(sender.Send(ctx, &sms.Message{To: phone, Body: body})); err != nil {
 			app.Logger().Error("Failed to send the sign-in code by text message",
 				"error", err, "to", sms.MaskNumber(phone), "collection", collection.Name)
 			_ = app.Delete(row)
@@ -195,6 +195,8 @@ func recordAuthWithSMSOTP(e *core.RequestEvent) error {
 	if err = form.validate(); err != nil {
 		return firstApiError(err, e.BadRequestError("An error occurred while validating the submitted data.", err))
 	}
+
+	beginSignIn(e, collection)
 
 	// one generic answer for every failure (no code or account enumeration)
 	invalid := func(reason string) error {
