@@ -631,7 +631,7 @@ func ssoStart(e *core.RequestEvent) error {
 	}
 
 	res, err := sso.Start(e.App, context.WithoutCancel(e.Request.Context()), sso.StartInput{
-		ConnectionId: connection, CallbackURL: ssoCallbackURL(e), ReturnTo: returnTo, LoginHint: hint, IP: e.RealIP(),
+		ConnectionId: connection, CallbackURL: ssoCallbackURL(e), ReturnTo: returnTo, LoginHint: hint, IP: e.RealIP(), FreshParams: ssoFreshParams(e.App, returnTo),
 	})
 	if err != nil {
 		e.App.Logger().Warn("SSO start failed", "error", err.Error())
@@ -658,7 +658,7 @@ func ssoCallback(e *core.RequestEvent) error {
 
 	res := sso.Callback(e.App, context.WithoutCancel(e.Request.Context()), sso.CallbackInput{
 		CallbackURL: ssoCallbackURL(e), BindValue: ssoBindValue(e), Method: e.Request.Method,
-		Query: e.Request.URL.Query(), Form: e.Request.PostForm, IP: e.RealIP(),
+		Query: e.Request.URL.Query(), Form: e.Request.PostForm, IP: e.RealIP(), CheckFresh: ssoCheckFresh(e.App),
 	})
 
 	// the binding cookie stays until the exchange when there is a code to
@@ -717,7 +717,7 @@ func ssoExchange(e *core.RequestEvent) error {
 		return e.BadRequestError("Failed to read the request data.", err)
 	}
 
-	user, err := sso.Exchange(e.App, body.Code, ssoBindValue(e))
+	user, err := ssoRedeem(e, body.Code)
 	if err != nil {
 		return ssoErr(e, err)
 	}

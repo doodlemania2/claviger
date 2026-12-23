@@ -76,6 +76,8 @@ The client secret is stored encrypted (AES-256-GCM, the key of the encrypted set
 
 Failures send the browser back with an `sso_error` code (`email_unverified`, `no_account`, `domain_not_verified`, `invalid_token`, `other_browser`, `expired`, ...) and write an `sso_login_failed` audit entry; the hosted page shows a translated message for the ones a person can act on.
 
+An app that asks for a new sign-in (`prompt=login`, `max_age`) gets one from the identity provider too: `prompt=login` and `max_age=0`, or `ForceAuthn` for SAML. A session the provider already had is refused with `sso_error=not_fresh`. See [oidc.md](oidc.md#a-new-sign-in-at-a-provider).
+
 ## Accounts and linking
 
 The accounts live in the organization user collection (`CLAVIGER_ORGS_USER_COLLECTION`, default `users`). Rules, in order:

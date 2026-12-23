@@ -429,6 +429,7 @@
   "js.oidc.oauthReturnFailed": "Hindi natapos ang pag-sign in. Subukan muli.",
   "js.oidc.oauthLost": "Hindi na balido ang pag-sign in na ito. Bumalik at mag-sign in muli.",
   "js.oidc.oauthFailed": "Hindi natapos ang pag-sign in gamit ang {provider}.",
+  "js.oidc.notFresh": "Kailangan ng app na ito na mag-sign in ka ulit, pero ginamit ng kabilang serbisyo ang dati nang naka-sign in. Mag-sign out muna roon, o pumili ng ibang paraan ng pag-sign in.",
   "js.oidc.noMethod": "Walang available na paraan ng pag-sign in para sa application na ito.",
   "js.oidc.decisionFailed": "Hindi ma-save ang desisyon.",
   "oidc.problem": "Problema sa pag-sign in",

@@ -375,13 +375,8 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	authTime := auth.authTime
 
-	// max_age (and prompt=login, which the library turns into max_age=0) asks
-	// for a sign-in that is recent enough. One that happened while this very
-	// request waited is always recent enough.
-	startedAt := req.row.Expires.Time().Add(-authRequestLifetime)
-	if req.d.MaxAge != nil && authTime.Before(startedAt.Add(-time.Second)) &&
-		time.Since(authTime) > time.Duration(*req.d.MaxAge)*time.Second {
-		return jsonError(e, http.StatusUnauthorized, "oidc.err.signInAgain")
+	if msg := freshEnough(e, req, auth); msg != "" {
+		return jsonError(e, http.StatusUnauthorized, msg)
 	}
 
 	target, err := m.advance(req, client, col, e.Auth, auth)
@@ -440,7 +435,7 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 
 	amr, acr := authnContext(sess.AuthMethod, apis.HasFreshPasskey(e, maxSignInAge))
 
-	return grantAuth{sid: sid, acr: acr, amr: amr, authTime: authTime}, 0, ""
+	return grantAuth{sid: sid, acr: acr, amr: amr, authTime: authTime, method: sess.AuthMethod}, 0, ""
 }
 
 // grantAuth is how and when the user authenticated.
@@ -448,6 +443,7 @@ type grantAuth struct {
 	sid, acr string
 	amr      []string
 	authTime time.Time
+	method   string // of the Claviger session, for a sign-in just made
 }
 
 var (

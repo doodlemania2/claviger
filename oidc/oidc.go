@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/doodlemania2/claviger/apis"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tools/hook"
 	"github.com/rs/cors"
@@ -67,6 +68,7 @@ func Register(app core.App) {
 		Priority: 9990,
 		Func: func(se *core.ServeEvent) error {
 			m.bindRoutes(se)
+			apis.SetFreshSignInResolver(app, m.freshDemand)
 
 			return se.Next()
 		},

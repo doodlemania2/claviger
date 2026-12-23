@@ -429,6 +429,7 @@
   "js.oidc.oauthReturnFailed": "Chưa đăng nhập xong. Hãy thử lại.",
   "js.oidc.oauthLost": "Lần đăng nhập này không còn hợp lệ. Hãy quay lại và đăng nhập lại.",
   "js.oidc.oauthFailed": "Đăng nhập bằng {provider} chưa hoàn tất.",
+  "js.oidc.notFresh": "Ứng dụng này cần bạn đăng nhập lại, nhưng dịch vụ kia đã dùng phiên đăng nhập có sẵn. Hãy đăng xuất khỏi dịch vụ đó trước hoặc chọn cách đăng nhập khác.",
   "js.oidc.noMethod": "Không có phương thức đăng nhập nào khả dụng cho ứng dụng này.",
   "js.oidc.decisionFailed": "Không thể lưu quyết định.",
   "oidc.problem": "Sự cố đăng nhập",

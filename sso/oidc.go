@@ -231,6 +231,8 @@ func (oidcProvider) Begin(ctx context.Context, c *Connection, in BeginInput) (*B
 		q.Set("login_hint", in.LoginHint)
 	}
 
+	addFreshParams(q, c, in)
+
 	u.RawQuery = q.Encode()
 
 	return &BeginOutput{RedirectURL: u.String()}, nil
@@ -417,6 +419,7 @@ func identityFromClaims(c *Connection, claims map[string]any) (*Identity, error)
 	id.EmailVerified = truthy(claims["email_verified"]) || truthy(claims["xms_edov"])
 
 	id.Groups = stringList(claimPath(claims, c.GroupsClaim))
+	id.AuthTime, _ = numericTime(claims["auth_time"])
 
 	return id, nil
 }

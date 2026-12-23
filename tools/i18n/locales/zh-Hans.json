@@ -429,6 +429,7 @@
   "js.oidc.oauthReturnFailed": "登录未完成。请重试。",
   "js.oidc.oauthLost": "此登录已失效。请返回并重新登录。",
   "js.oidc.oauthFailed": "使用 {provider} 登录未完成。",
+  "js.oidc.notFresh": "此应用需要您重新登录，但另一项服务使用了已有的登录状态。请先在该服务中退出登录，或选择其他登录方式。",
   "js.oidc.noMethod": "此应用没有可用的登录方式。",
   "js.oidc.decisionFailed": "无法保存您的选择。",
   "oidc.problem": "登录问题",

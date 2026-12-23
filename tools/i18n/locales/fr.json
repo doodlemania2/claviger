@@ -429,6 +429,7 @@
   "js.oidc.oauthReturnFailed": "La connexion n'a pas abouti. Réessayez.",
   "js.oidc.oauthLost": "Cette connexion n'est plus valide. Revenez en arrière et recommencez.",
   "js.oidc.oauthFailed": "La connexion avec {provider} n'a pas abouti.",
+  "js.oidc.notFresh": "Cette application vous demande de vous reconnecter, mais l'autre service a utilisé une session déjà ouverte. Déconnectez-vous d'abord de ce service ou choisissez un autre moyen de connexion.",
   "js.oidc.noMethod": "Aucune méthode de connexion n'est disponible pour cette application.",
   "js.oidc.decisionFailed": "La décision n'a pas pu être enregistrée.",
   "oidc.problem": "Problème de connexion",

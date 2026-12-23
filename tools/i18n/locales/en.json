@@ -428,6 +428,7 @@
   "js.oidc.oauthReturnFailed": "The sign-in did not complete. Try again.",
   "js.oidc.oauthLost": "This sign-in is no longer valid. Go back and start signing in again.",
   "js.oidc.oauthFailed": "Sign-in with {provider} did not complete.",
+  "js.oidc.notFresh": "This app needs you to sign in again, but the other service used a sign-in it already had. Sign out there first, or choose another way to sign in.",
   "js.oidc.noMethod": "No sign-in method is available for this application.",
   "js.oidc.decisionFailed": "The decision could not be saved.",
   "oidc.problem": "Sign-in problem",

@@ -237,6 +237,7 @@ Which account carries a request:
   credentials. A sign-in replaces the browser's session for **that account** only (new cookie value, old row
   deleted) and adds to the others; a sixth account pushes out the oldest one from the browser (its Claviger session
   stays alive for the relying parties that hold it).
+  This reaches the "Continue with ..." buttons too: see [below](#a-new-sign-in-at-a-provider).
 - **`prompt=consent`** shows the consent page again for a client that is not first party.
 
 An account leaves the chooser when its Claviger session is revoked or expires (the user, an administrator, a
@@ -251,6 +252,33 @@ hours, when the chooser signs it out, and on `end_session`:
   user out of all accounts by itself);
 - the chooser's "Sign out" and "Sign out of all accounts" do the same for one or all accounts, and need the
   request's browser binding.
+
+### A new sign-in at a provider
+
+A provider with a session of its own answers "Continue with ..." without asking anybody. So when the request has
+`prompt=login` or a `max_age`, the server asks the provider for a new sign-in and checks the answer, before it
+touches an account. Sign-ins for a request without them are unchanged.
+
+| Provider | Asked with | Checked |
+| --- | --- | --- |
+| Microsoft | [`prompt=login`](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) (credentials are always asked) | `auth_time`, when the app registration has that [optional claim](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) |
+| Google | `prompt=select_account`. Google has [no `prompt=login` or `max_age`](https://developers.google.com/identity/openid-connect/openid-connect): it shows the account chooser, and a signed-in account may not be asked for a password | `auth_time`, when [session age claims](https://developers.google.com/identity/siwg/security-bundle) are on for the app |
+| Apple | Nothing: Apple [documents](https://developer.apple.com/documentation/signinwithapplerestapi/request-an-authorization-to-the-sign-in-with-apple-server.) no such parameter | `auth_time`, if it is there |
+| OpenID Connect (`oidc`, `oidc2`, `oidc3`) | `prompt=login` and `max_age=0` | `auth_time`, required by the specification when `max_age` is sent |
+| Other OAuth2 providers | Nothing: there is no common way | Nothing |
+| An organization's [identity provider](inbound-sso.md) | The same by issuer; SAML with `ForceAuthn` | `auth_time`; SAML `AuthnInstant` |
+
+An `auth_time` that is too old is refused everywhere (`data.oauth2.code` is `oauth2_not_fresh`, or `sso_error=not_fresh`)
+and the page says to sign out at the provider first. The demand is read from the stored authorize request, and the
+request accepts a provider sign-in only if it was made for that request, so changing the page's calls does not
+drop it.
+
+**What this cannot do.** Where the provider does not say when the person signed in, the server cannot tell whether
+it asked: a person at the browser who removes `prompt=login` from the Microsoft address goes unnoticed. Such an
+answer is accepted, with a warning in the log. To refuse it instead, turn on the claim at the provider and then set
+`"requireAuthTime": true` in the provider's `extra` (in `config` for an organization's connection); without the claim
+that setting refuses every such sign-in. And `prompt=login` is part of the address the client sends the browser to:
+a client that depends on it must check `auth_time` in its ID token.
 
 **Nothing about the other accounts reaches a relying party.** The accounts are listed only on the chooser page,
 which is same-origin and sits behind the `HttpOnly` cookie and the per-request browser binding (the chooser's

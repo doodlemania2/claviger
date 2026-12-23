@@ -494,7 +494,7 @@ func (samlProvider) Begin(ctx context.Context, c *Connection, in BeginInput) (*B
 
 	// the request id is derived from the flow's nonce: the response must
 	// answer THIS flow (InResponseTo), whichever browser carries it
-	req.ID = requestID(in.Nonce)
+	stampRequest(req, in)
 
 	u, err := req.Redirect(in.State, sp)
 	if err != nil {
@@ -605,9 +605,9 @@ func samlIdentity(s samlSettings, a *saml.Assertion) (*Identity, error) {
 	}
 
 	id := &Identity{
-		Subject: nameID,
-		Groups:  attrs[s.GroupsAttribute],
-		Claims:  map[string]any{"nameId": nameID, "issuer": a.Issuer.Value},
+		Subject: nameID, AuthTime: assertionAuthTime(a),
+		Groups: attrs[s.GroupsAttribute],
+		Claims: map[string]any{"nameId": nameID, "issuer": a.Issuer.Value},
 	}
 
 	for k, v := range attrs {

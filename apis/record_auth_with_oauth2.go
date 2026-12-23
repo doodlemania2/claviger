@@ -91,6 +91,10 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 token.", err))
 	}
 
+	if err = checkOAuth2Fresh(e, form, provider, token); err != nil {
+		return err
+	}
+
 	// fetch external auth user
 	authUser, err := provider.FetchAuthUser(token)
 	if err != nil {

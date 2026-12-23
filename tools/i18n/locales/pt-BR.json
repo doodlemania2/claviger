@@ -429,6 +429,7 @@
   "js.oidc.oauthReturnFailed": "O login não foi concluído. Tente novamente.",
   "js.oidc.oauthLost": "Este login não é mais válido. Volte e comece o login de novo.",
   "js.oidc.oauthFailed": "O login com {provider} não foi concluído.",
+  "js.oidc.notFresh": "Este aplicativo precisa que você entre novamente, mas o outro serviço usou uma sessão que já estava aberta. Saia primeiro desse serviço ou escolha outra forma de entrar.",
   "js.oidc.noMethod": "Nenhum método de login está disponível para este aplicativo.",
   "js.oidc.decisionFailed": "Não foi possível salvar a decisão.",
   "oidc.problem": "Problema ao entrar",
