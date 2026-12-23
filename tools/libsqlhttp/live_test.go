@@ -66,13 +66,29 @@ func TestLiveRoundTrip(t *testing.T) {
 		t.Fatalf("got %v %v %q %v %v", n, f, s, b, tm)
 	}
 
-	// several statements with a trailing semicolon, as a sequence
+	// several statements with a trailing semicolon, as a batch
 	if _, err := db.Exec("INSERT INTO drv_live (s) VALUES ('x'); INSERT INTO drv_live (s) VALUES ('y');"); err != nil {
 		t.Fatal(err)
 	}
 	var c int
 	if err := db.QueryRow("SELECT count(*) FROM drv_live").Scan(&c); err != nil || c != 3 {
 		t.Fatalf("count %d, %v", c, err)
+	}
+
+	// a statement that the server cannot parse fails the script, and nothing of it runs
+	if _, err := db.Exec("INSERT INTO drv_live (s) VALUES ('z'); invalid"); err == nil {
+		t.Fatal("the syntax error of the second statement was lost")
+	}
+	if err := db.QueryRow("SELECT count(*) FROM drv_live").Scan(&c); err != nil || c != 3 {
+		t.Fatalf("count %d, %v", c, err)
+	}
+
+	// the semicolons in a trigger body do not split it
+	if _, err := db.Exec("CREATE TRIGGER drv_live_tr AFTER INSERT ON drv_live BEGIN UPDATE drv_live SET n = 7; UPDATE drv_live SET f = 8; END; INSERT INTO drv_live (s) VALUES ('t');"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow("SELECT count(*) FROM drv_live WHERE n = 7 AND f = 8").Scan(&c); err != nil || c != 4 {
+		t.Fatalf("trigger: %d rows, %v", c, err)
 	}
 }
 

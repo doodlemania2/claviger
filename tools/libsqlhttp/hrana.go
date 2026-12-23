@@ -45,9 +45,9 @@ type pipelineRequest struct {
 }
 
 type streamRequest struct {
-	Type string `json:"type"`
-	Stmt *stmt  `json:"stmt,omitempty"`
-	SQL  string `json:"sql,omitempty"`
+	Type  string `json:"type"`
+	Stmt  *stmt  `json:"stmt,omitempty"`
+	Batch *batch `json:"batch,omitempty"`
 }
 
 type stmt struct {
