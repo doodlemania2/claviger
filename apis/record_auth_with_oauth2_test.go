@@ -1950,13 +1950,7 @@ func TestRecordAuthWithOAuth2(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				// register the test provider
-				auth.Providers[auth.NameApple] = func() auth.Provider {
-					return &oauth2MockProvider{
-						AuthUser: &auth.AuthUser{Id: "test_id"},
-						Token:    &oauth2.Token{AccessToken: "abc"},
-					}
-				}
+				// fork: Apple is mocked for this client id only (oauth2_apple_mock_test.go)
 
 				app.Store().Set("@redirect_name_test_code", "test_store_name")
 
@@ -1965,7 +1959,7 @@ func TestRecordAuthWithOAuth2(t *testing.T) {
 				users.OAuth2.Enabled = true
 				users.OAuth2.Providers = []core.OAuth2ProviderConfig{{
 					Name:         auth.NameApple,
-					ClientId:     "123",
+					ClientId:     mockAppleClientId,
 					ClientSecret: "456",
 				}}
 				if err := app.Save(users); err != nil {
