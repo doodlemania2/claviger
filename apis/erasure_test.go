@@ -426,7 +426,7 @@ func TestErasurePasskeySignInCancelsTheErasureOfALockedAccount(t *testing.T) {
 
 	// the function the passkey sign-in calls (apis.recordAuthResponse); the
 	// ceremony itself is covered by the passkey tests
-	if !core.CancelPendingErasureForAccount(env.app, nil, acct, "") {
+	if !core.CancelPendingErasureForAccount(env.app, nil, acct, "", false) {
 		t.Fatal("not cancelled")
 	}
 

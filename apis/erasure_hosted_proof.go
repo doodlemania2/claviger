@@ -21,6 +21,7 @@ import (
 type hostedErasureMethods struct {
 	passkey   bool
 	settled   bool // it has had one for a while
+	older     bool // it has something older than a new passkey to sign in with
 	waits     bool // a waiting period can take the place of the emailed link
 	password  bool
 	code      bool                        // sent by email
@@ -38,13 +39,27 @@ func hostedErasureMethodsOf(app core.App, rec *core.Record) (*hostedErasureMetho
 	m.password = m.others() && col.PasswordAuth.Enabled
 	m.code = m.others() && col.OTP.Enabled && core.ErasureUsableEmail(rec)
 
-	if !col.OAuth2.Enabled {
-		return m, nil
-	}
-
 	links, err := app.FindAllExternalAuthsByRecord(rec)
 	if err != nil {
 		return nil, err
+	}
+
+	m.loadProviders(col, links)
+
+	// the address of someone who gets codes works, so the emailed link does too
+	m.older = m.settled || m.password || (m.code && rec.Verified()) || slices.ContainsFunc(links, m.olderLink)
+
+	return m, nil
+}
+
+// olderLink: also of a provider that is still there to sign in with.
+func (m *hostedErasureMethods) olderLink(l *core.ExternalAuth) bool {
+	return hostedErasureOlderLink(l) && (hostedErasureIsSSO(l) || m.provider(l.Provider()) != nil)
+}
+
+func (m *hostedErasureMethods) loadProviders(col *core.Collection, links []*core.ExternalAuth) {
+	if !col.OAuth2.Enabled {
+		return
 	}
 
 	for _, p := range col.OAuth2.Providers {
@@ -52,8 +67,6 @@ func hostedErasureMethodsOf(app core.App, rec *core.Record) (*hostedErasureMetho
 			m.providers = append(m.providers, p)
 		}
 	}
-
-	return m, nil
 }
 
 // others reports whether something else than the passkey may prove a deletion.
@@ -129,6 +142,17 @@ func hostedErasureSettled(added types.DateTime) bool {
 	return !added.IsZero() && time.Since(added.Time()) >= hostedErasureSettledAge
 }
 
+// hostedErasureOlderLink: the connection was there before a thief of today, or
+// made the account.
+func hostedErasureOlderLink(l *core.ExternalAuth) bool {
+	return hostedErasureSettled(l.Created()) ||
+		l.Origin() == core.ExternalAuthOriginSignUp || l.Origin() == core.ExternalAuthOriginExisting
+}
+
+// hostedErasureIsSSO: an organization's single sign-on (sso.ExternalAuthProvider).
+// It cannot prove a deletion on the page.
+func hostedErasureIsSSO(l *core.ExternalAuth) bool { return strings.HasPrefix(l.Provider(), "sso:") }
+
 // hostedErasureSignInWorth: an account with a second factor is only proved for
 // certain by a passkey.
 func hostedErasureSignInWorth(app core.App, rec *core.Record, link *core.ExternalAuth, fresh bool) core.ErasureAssurance {
@@ -153,9 +177,9 @@ func hostedErasureSignInWorth(app core.App, rec *core.Record, link *core.Externa
 
 // hostedErasurePasskeyWorth: the first passkey only takes a recent sign-in
 // (requirePasskeyEnrolmentProof), and a link someone else just made gives them
-// that. For the same reason a new passkey does not shut out the sign-ins the
-// account had before it.
-func hostedErasurePasskeyWorth(app core.App, rec *core.Record, credentialId string) core.ErasureAssurance {
+// that. So a new passkey counts for no more than such a link while the account
+// has anything older, and does not shut the older ones out.
+func hostedErasurePasskeyWorth(app core.App, rec *core.Record, m *hostedErasureMethods, credentialId string) core.ErasureAssurance {
 	rows, _, err := loadWebAuthnCredentialRows(app, rec.Collection(), rec)
 	if err != nil {
 		return core.ErasureAssuranceRecent
@@ -165,6 +189,10 @@ func hostedErasurePasskeyWorth(app core.App, rec *core.Record, credentialId stri
 		if r.GetString("credentialId") == credentialId && hostedErasureSettled(r.GetDateTime("created")) {
 			return core.ErasureAssuranceStrong
 		}
+	}
+
+	if m.older {
+		return core.ErasureAssuranceRecent
 	}
 
 	return core.ErasureAssuranceNewPasskey

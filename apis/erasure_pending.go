@@ -17,6 +17,9 @@ const (
 	pendingErasureCode     = "pending_erasure"
 	pendingErasureKeepType = "erasureKeep"
 	pendingErasureKeepLife = 10 * time.Minute
+
+	// the passkey of this sign-in, for pendingErasureNewSignIn
+	pendingErasurePasskeyKey = "__clvPendingErasurePasskey__"
 )
 
 // pendingErasureSignIn runs when a sign-in succeeded, before the lock is
@@ -24,10 +27,10 @@ const (
 // with a provider or the password the person is asked first: the answer is a
 // refusal that says when the account goes, with a token to keep it. The token
 // only cancels that deletion. It is no session.
-func pendingErasureSignIn(e *core.RequestEvent, rec *core.Record, method string) error {
+func pendingErasureSignIn(e *core.RequestEvent, rec *core.Record, method string, meta any) error {
 	switch method {
 	case core.MFAMethodWebAuthn:
-		core.CancelPendingErasureForAccount(e.App, e.Request.Context(), rec, e.RealIP())
+		core.CancelPendingErasureForAccount(e.App, e.Request.Context(), rec, e.RealIP(), pendingErasureNewSignIn(e, rec, method, meta))
 
 		return nil
 	case core.MFAMethodOAuth2, core.MFAMethodPassword:
@@ -49,6 +52,7 @@ func pendingErasureSignIn(e *core.RequestEvent, rec *core.Record, method string)
 
 	token, err := security.NewJWT(jwt.MapClaims{
 		"type": pendingErasureKeepType, "collectionId": rec.Collection().Id, "id": rec.Id, "request": req.Id,
+		"newSignIn": pendingErasureNewSignIn(e, rec, method, meta),
 	}, pendingErasureKeepKey(rec), pendingErasureKeepLife)
 	if err != nil {
 		return e.InternalServerError("", err)
@@ -61,6 +65,42 @@ func pendingErasureSignIn(e *core.RequestEvent, rec *core.Record, method string)
 	}}
 
 	return refusal
+}
+
+// pendingErasureNewSignIn reports whether this sign-in used a passkey or a
+// connection that was added lately, or one that cannot be told.
+func pendingErasureNewSignIn(e *core.RequestEvent, rec *core.Record, method string, meta any) bool {
+	switch method {
+	case core.MFAMethodPassword:
+		return false
+	case core.MFAMethodWebAuthn:
+		cred, _ := e.Get(pendingErasurePasskeyKey).(*core.WebAuthnCredential)
+
+		return cred == nil || !hostedErasureSettled(cred.GetDateTime("created"))
+	}
+
+	links, err := e.App.FindAllExternalAuthsByRecord(rec)
+	if err != nil {
+		return true
+	}
+
+	user, _ := meta.(map[string]any)
+	sso := cast.ToBool(user["sso"]) // it does not say which connection
+	found := false
+
+	for _, l := range links {
+		if l.ProviderId() != cast.ToString(user["id"]) && (!sso || !hostedErasureIsSSO(l)) {
+			continue
+		}
+
+		if !hostedErasureOlderLink(l) {
+			return true
+		}
+
+		found = true
+	}
+
+	return !found
 }
 
 func pendingErasureKeepKey(rec *core.Record) string {
@@ -80,13 +120,13 @@ func pendingErasureKeep(e *core.RequestEvent) error {
 		return hostedErasureFail(e, &hostedErasureFailure{http.StatusGone, "gone"})
 	}
 
-	rec, req := pendingErasureOfToken(e.App, form.Token)
+	rec, req, newSignIn := pendingErasureOfToken(e.App, form.Token)
 	if req == nil {
 		return hostedErasureFail(e, &hostedErasureFailure{http.StatusGone, "gone"})
 	}
 
 	ctx := core.WithAuditContext(e.Request.Context(), core.NewAuditActorFromRecord(rec), e.RealIP())
-	if err := core.CancelErasure(e.App, ctx, req, rec, "sign_in", e.RealIP()); err != nil {
+	if err := core.KeepPendingErasure(e.App, ctx, req, rec, "sign_in", e.RealIP(), newSignIn); err != nil {
 		return erasureHTTP(e, err)
 	}
 
@@ -94,27 +134,28 @@ func pendingErasureKeep(e *core.RequestEvent) error {
 }
 
 // pendingErasureOfToken returns the account and the deletion a keep token is
-// for, while that deletion can still be cancelled.
-func pendingErasureOfToken(app core.App, token string) (*core.Record, *core.Record) {
+// for, while that deletion can still be cancelled, and whether the sign-in was
+// a new one.
+func pendingErasureOfToken(app core.App, token string) (*core.Record, *core.Record, bool) {
 	unsafe, err := security.ParseUnverifiedJWT(token)
 	if err != nil {
-		return nil, nil
+		return nil, nil, false
 	}
 
 	rec, err := app.FindRecordById(cast.ToString(unsafe["collectionId"]), cast.ToString(unsafe["id"]))
 	if err != nil || !rec.Collection().IsAuth() || rec.TokenKey() == "" {
-		return nil, nil // without a secret anyone could sign one
+		return nil, nil, false // without a secret anyone could sign one
 	}
 
 	claims, err := security.ParseJWT(token, pendingErasureKeepKey(rec))
 	if err != nil || cast.ToString(claims["type"]) != pendingErasureKeepType {
-		return nil, nil
+		return nil, nil, false
 	}
 
 	req := core.PendingErasureOf(app, rec)
 	if req == nil || req.Id != cast.ToString(claims["request"]) {
-		return nil, nil
+		return nil, nil, false
 	}
 
-	return rec, req
+	return rec, req, cast.ToBool(claims["newSignIn"])
 }

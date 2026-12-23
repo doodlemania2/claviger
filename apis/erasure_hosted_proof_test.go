@@ -275,24 +275,17 @@ func TestHostedErasureWithANewPasskey(t *testing.T) {
 	zero := 0
 	env := newHostedErasureEnv(t)
 	env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true, WaitDays: 7})
+	env.onlyThePasskey(t)
 	auth := env.passkey(t)
 
 	c := newBrowser(t)
 	ref, _ := env.begin(t, env.user)
 	env.open(t, c, ref)
 
-	// a new passkey waits as long as it would take to count as an old one: that
-	// needs no email, and gives a thief nothing that waiting would not
+	// a new passkey that is all a person has waits as long as it would take to
+	// count as an old one
 	if st, code := env.provePasskey(t, c, ref, auth); code != "" || st["email"] != false || st["days"] != float64(30) {
 		t.Fatalf("the new passkey: %q %v", code, st)
-	}
-
-	c = newBrowser(t)
-	ref, _ = env.begin(t, env.user)
-	env.open(t, c, ref)
-
-	if st, code := env.prove(t, c, ref); code != "" || st["email"] != false || st["days"] != float64(7) {
-		t.Fatalf("the sign-in the account always had: %q %v", code, st)
 	}
 
 	env.policy(t, core.ErasurePolicy{GraceDays: &zero, SkipEmail: true})
@@ -303,6 +296,103 @@ func TestHostedErasureWithANewPasskey(t *testing.T) {
 
 	if st, code := env.provePasskey(t, c, ref, auth); code != "" || st["email"] != true || st["days"] != float64(14) {
 		t.Fatalf("the new passkey without waitDays: %q %v", code, st)
+	}
+}
+
+// onlyThePasskey leaves the account no other way to sign in.
+func (env *hostedErasureEnv) onlyThePasskey(t *testing.T) {
+	t.Helper()
+
+	env.passwordAuth(t, false)
+
+	if _, err := env.app.NonconcurrentDB().Delete(core.CollectionNameExternalAuths, dbx.HashExp{"recordRef": env.user.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (env *hostedErasureEnv) passwordAuth(t *testing.T, on bool) {
+	t.Helper()
+
+	col, _ := env.app.FindCollectionByNameOrId("users")
+	col.PasswordAuth.Enabled = on
+	col.OTP.Enabled = false
+
+	if err := env.app.Save(col); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Someone with a stolen session can add a passkey. As long as the account has
+// anything older, that passkey alone must not lock it.
+func TestHostedErasureNewPasskeyNextToSomethingOlder(t *testing.T) {
+	t.Parallel()
+
+	for name, prepare := range map[string]func(env *hostedErasureEnv, t *testing.T){
+		"the provider of the sign-up": func(env *hostedErasureEnv, t *testing.T) { env.passwordAuth(t, false) },
+		"a provider from before the upgrade": func(env *hostedErasureEnv, t *testing.T) {
+			env.passwordAuth(t, false)
+			env.origin(t, "existing")
+		},
+		"a provider connected long ago": func(env *hostedErasureEnv, t *testing.T) {
+			env.passwordAuth(t, false)
+			env.origin(t, "")
+			env.age(t, core.CollectionNameExternalAuths, 60*24*time.Hour)
+		},
+		"an organization's sign-on": func(env *hostedErasureEnv, t *testing.T) {
+			env.passwordAuth(t, false)
+			env.origin(t, "")
+			env.age(t, core.CollectionNameExternalAuths, 60*24*time.Hour)
+			env.set(t, core.CollectionNameExternalAuths, dbx.Params{"provider": "sso:connection1"})
+		},
+		"an older passkey": func(env *hostedErasureEnv, t *testing.T) {
+			env.onlyThePasskey(t)
+			env.passkey(t)
+			env.age(t, core.CollectionNameWebAuthnCredentials, 60*24*time.Hour)
+		},
+		"a password": func(env *hostedErasureEnv, t *testing.T) {
+			env.onlyThePasskey(t)
+			env.passwordAuth(t, true)
+		},
+		"codes by email": func(env *hostedErasureEnv, t *testing.T) {
+			env.onlyThePasskey(t)
+			env.codeOnly(t)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newHostedErasureEnv(t)
+			env.policy(t, core.ErasurePolicy{WaitDays: 7})
+			prepare(env, t)
+			auth := env.passkey(t)
+
+			c := newBrowser(t)
+			ref, _ := env.begin(t, env.user)
+			env.open(t, c, ref)
+
+			if st, code := env.provePasskey(t, c, ref, auth); code != "" || st["email"] != true || st["days"] != float64(14) || st["newPasskey"] != true {
+				t.Fatalf("%q %v", code, st)
+			}
+		})
+	}
+
+	// without an address the page asks for the older one at once
+	env := newHostedErasureEnv(t)
+	env.policy(t, core.ErasurePolicy{WaitDays: 7})
+	auth := env.passkey(t)
+
+	if _, err := env.app.NonconcurrentDB().Update("users", dbx.Params{"email": ""}, dbx.HashExp{"id": env.user.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	c := newBrowser(t)
+	ref, _ := env.begin(t, env.user)
+	env.open(t, c, ref)
+
+	if _, code := env.provePasskey(t, c, ref, auth); code != "older_proof" {
+		t.Fatalf("without an address: %q", code)
+	}
+
+	if st, code := env.prove(t, c, ref); code != "" || st["email"] != false || st["days"] != float64(7) {
+		t.Fatalf("the older one: %q %v", code, st)
 	}
 }
 

@@ -26,6 +26,7 @@ const KNOWN = {
   code: t("js.erase.code"),
   code_mail: t("js.erase.codeMail"),
   kept_recently: t("js.erase.keptRecently"),
+  older_proof: t("js.erase.olderProof"),
   proof_expired: t("js.erase.proofExpired"),
   rate_limited: t("js.erase.rateLimited"),
   last_guardian: t("js.erase.lastGuardian"),
@@ -99,7 +100,7 @@ function show(v) {
   }
 
   $("confirm").hidden = false;
-  $("plan").textContent = v.coolDown ? t("js.erase.planCoolDown") : v.email ? t("js.erase.planEmail")
+  $("plan").textContent = v.coolDown ? t("js.erase.planCoolDown") : v.newPasskey ? t("js.erase.planNewPasskey") : v.email ? t("js.erase.planEmail")
     : v.days > 0 ? t("js.erase.planGrace", { days: v.days }) : t("js.erase.planNow");
   $("disconnect").hidden = !v.disconnect.length;
   providerButtons($("disconnectButtons"), v.disconnect);

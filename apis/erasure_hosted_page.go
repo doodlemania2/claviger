@@ -301,6 +301,10 @@ func hostedErasureState(c *hostedErasureCtx) error {
 		out["coolDown"] = true
 	}
 
+	if proof.method == core.ErasureProofPasskey && proof.assurance == core.ErasureAssuranceRecent {
+		out["newPasskey"] = true // there is an older way that needs no email
+	}
+
 	out["disconnect"] = hostedErasureNames(c.RequestEvent, c.methods.revocable(c.attempt.tokens))
 
 	return c.JSON(http.StatusOK, out)
@@ -362,9 +366,12 @@ func hostedErasurePasskeyFinish(c *hostedErasureCtx) error {
 		return &hostedErasureFailure{http.StatusBadRequest, "passkey"}
 	}
 
-	return c.proved(&hostedErasureProof{
-		method: core.ErasureProofPasskey, at: time.Now(), assurance: hostedErasurePasskeyWorth(c.App, c.rec, id),
-	}, nil)
+	worth := hostedErasurePasskeyWorth(c.App, c.rec, c.methods, id)
+	if worth == core.ErasureAssuranceRecent && !core.ErasureUsableEmail(c.rec) {
+		return &hostedErasureFailure{http.StatusForbidden, "older_proof"}
+	}
+
+	return c.proved(&hostedErasureProof{method: core.ErasureProofPasskey, at: time.Now(), assurance: worth}, nil)
 }
 
 func hostedErasurePasswordProof(c *hostedErasureCtx) error {

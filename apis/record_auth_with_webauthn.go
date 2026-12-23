@@ -816,9 +816,9 @@ func finishWebAuthnLogin(e *core.RequestEvent, collection *core.Collection, reco
 		return e.BadRequestError("Failed to authenticate.", nil)
 	}
 
-	// Update sign count, flags and lastUsed on the stored credential in one
-	// transaction (reused for the event).
+	// Update sign count, flags and lastUsed in one transaction (reused for the event).
 	storedProxy := recordWebAuthnCredentialUse(e.App, collection, record, cred)
+	e.Set(pendingErasurePasskeyKey, storedProxy)
 
 	// Trigger WebAuthn auth event
 	event := new(core.RecordAuthWithWebAuthnRequestEvent)

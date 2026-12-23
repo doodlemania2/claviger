@@ -34,9 +34,8 @@ const (
 	// as this one.
 	ErasureAssuranceRecent ErasureAssurance = "recent"
 
-	// ErasureAssuranceNewPasskey: a passkey added in the last 30 days. Whoever
-	// got into the account could have added it, but it may also be all that a
-	// new person has.
+	// ErasureAssuranceNewPasskey: a passkey added in the last 30 days, of an
+	// account that has nothing older to sign in with.
 	ErasureAssuranceNewPasskey ErasureAssurance = "new_passkey"
 
 	// ErasureAssuranceKnown: it is the person's own sign-in, but nothing shows

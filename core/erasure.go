@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -921,6 +922,11 @@ func liftErasureBan(app App, subjectCollectionId, subjectId string) error {
 // cancelled (nil for the link) and via says how ("link", "passkey", "session",
 // "admin"). The account is unlocked.
 func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string) error {
+	return cancelErasure(app, ctx, req, by, via, ip, nil)
+}
+
+// cancelErasure also writes the columns in more.
+func cancelErasure(app App, ctx context.Context, req, by *Record, via, ip string, more dbx.Params) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -929,8 +935,10 @@ func CancelErasure(app App, ctx context.Context, req, by *Record, via, ip string
 
 	err := app.RunInTransaction(func(txApp App) error {
 		// compare-and-swap: the job may claim it at this moment
-		res, err := txApp.NonconcurrentDB().Update(CollectionNameDataRequests,
-			dbx.Params{"state": DataRequestStateCancelled, "cancelledAt": types.NowDateTime().String(), "tokenHash": "", "cancelHash": "", erasureTokenField: ""},
+		set := dbx.Params{"state": DataRequestStateCancelled, "cancelledAt": types.NowDateTime().String(), "tokenHash": "", "cancelHash": "", erasureTokenField: ""}
+		maps.Copy(set, more)
+
+		res, err := txApp.NonconcurrentDB().Update(CollectionNameDataRequests, set,
 			dbx.And(dbx.HashExp{"id": req.Id, "type": DataRequestTypeErase},
 				dbx.In("state", DataRequestStateAwaitingConfirmation, DataRequestStateGrace, DataRequestStateQueued)),
 		).Execute()
@@ -1220,6 +1228,7 @@ func (app *BaseApp) erasureCron() {
 	}
 
 	ProcessErasures(app)
+	remindPendingErasures(app, time.Now())
 
 	if _, err := RetryErasureRevocations(app, time.Now()); err != nil {
 		app.Logger().Warn("Failed to retry the provider revocations", "error", err)

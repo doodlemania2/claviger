@@ -99,7 +99,8 @@ func HostedErasurePlanFor(app App, subject *Record, proof, provider string, a Er
 }
 
 // erasureStoppedLately: a deletion with this kind of proof had locked the
-// account, and was cancelled less than a day ago.
+// account, and was cancelled less than a day ago with a
+// sign-in the account has had for a while.
 func erasureStoppedLately(app App, subject *Record, proof, provider string) bool {
 	reqs, err := app.FindRecordsByFilter(CollectionNameDataRequests,
 		"type = {:type} && collectionRef = {:col} && recordRef = {:rec} && state = {:state} && cancelledAt > {:since} && graceUntil != ''",
@@ -115,6 +116,10 @@ func erasureStoppedLately(app App, subject *Record, proof, provider string) bool
 
 	for _, r := range reqs {
 		meta := erasureMeta(r)
+		if meta[erasureKeptByNewSignIn] != nil {
+			continue // perhaps not the owner's doing
+		}
+
 		was, _ := meta["provider"].(string)
 
 		if meta["proof"] == proof && was == provider {

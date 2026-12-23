@@ -190,3 +190,136 @@ func TestPendingErasureIsNotOfferedForAnotherBan(t *testing.T) {
 		t.Fatalf("%v", out)
 	}
 }
+
+// A thief cancels the owner's deletion with a sign-in they added themselves.
+// That must not make the owner's next try harder.
+func TestPendingErasureKeptWithANewSignInStartsNoCoolDown(t *testing.T) {
+	t.Parallel()
+
+	keep := func(t *testing.T, env *hostedErasureEnv) {
+		t.Helper()
+
+		_, out := env.signIn(t, "oauth2")
+		if status, _, _ := env.postJSON(t, newBrowser(t), "/api/account-deletion/keep", map[string]any{"token": dueFor(out)["keepToken"]}); status != http.StatusOK {
+			t.Fatalf("keep: %d %v", status, out)
+		}
+	}
+
+	for name, c := range map[string]struct {
+		cancel func(t *testing.T, env *hostedErasureEnv)
+		cools  bool
+	}{
+		"a passkey added just now": {cancel: func(t *testing.T, env *hostedErasureEnv) { env.passkeySignIn(t, env.passkey(t)) }},
+		"a passkey of two months": {cools: true, cancel: func(t *testing.T, env *hostedErasureEnv) {
+			auth := env.passkey(t)
+			env.age(t, core.CollectionNameWebAuthnCredentials, 60*24*time.Hour)
+			env.passkeySignIn(t, auth)
+		}},
+		"a provider connected just now": {cancel: func(t *testing.T, env *hostedErasureEnv) {
+			env.origin(t, "")
+			keep(t, env)
+		}},
+		"a provider connected two months ago": {cools: true, cancel: func(t *testing.T, env *hostedErasureEnv) {
+			env.origin(t, "")
+			env.age(t, core.CollectionNameExternalAuths, 60*24*time.Hour)
+			keep(t, env)
+		}},
+		"the provider of the sign-up": {cools: true, cancel: keep},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newHostedErasureEnv(t)
+			env.policy(t, core.ErasurePolicy{WaitDays: 7})
+
+			password := func() (map[string]any, string) {
+				b := newBrowser(t)
+				ref, token := env.begin(t, env.user)
+				env.open(t, b, ref)
+
+				st, code := env.call(t, b, "account-deletion/password", ref, map[string]any{"password": keepPassword})
+				if code != "" {
+					t.Fatalf("password: %q", code)
+				}
+
+				env.call(t, b, "account-deletion/confirm", ref, nil)
+
+				return st, env.status(t, token)
+			}
+
+			if _, s := password(); s != "scheduled" {
+				t.Fatalf("status %q", s)
+			}
+
+			c.cancel(t, env)
+
+			if core.PendingErasureOf(env.app, env.user) != nil {
+				t.Fatal("not cancelled")
+			}
+
+			st, s := password()
+			if cools := st["coolDown"] == true; cools != c.cools || (s == "scheduled") == c.cools {
+				t.Fatalf("%v, status %q", st, s)
+			}
+		})
+	}
+}
+
+func (env *hostedErasureEnv) passkeySignIn(t *testing.T, auth *softAuthenticator) {
+	t.Helper()
+
+	const path = "/api/collections/users/auth-with-webauthn/login-"
+
+	_, begin, _ := env.postJSON(t, newBrowser(t), path+"begin", map[string]any{"identity": env.user.Email()})
+	answer := auth.assertion(t, challengeFrom(t, begin), env.srv.URL, env.user.Id)
+	answer["sessionToken"] = begin["sessionToken"]
+	answer["identity"] = env.user.Email()
+
+	if status, out, _ := env.postJSON(t, newBrowser(t), path+"finish", answer); status != http.StatusOK {
+		t.Fatalf("passkey sign-in: %d %v", status, out)
+	}
+}
+
+// The person hears of the lock at once, and once more shortly before the end.
+func TestPendingErasureReminder(t *testing.T) {
+	t.Parallel()
+
+	env := newHostedErasureEnv(t)
+	env.due(t)
+
+	cron := func() {
+		t.Helper()
+
+		for _, j := range env.app.Cron().Jobs() {
+			if j.Id() == "__clvErasureJob__" {
+				j.Run()
+
+				return
+			}
+		}
+
+		t.Fatal("no job")
+	}
+
+	cron()
+
+	if n := env.app.TestMailer.TotalSend(); n != 1 {
+		t.Fatalf("%d emails at the start", n)
+	}
+
+	until := time.Now().Add(30 * time.Hour).UTC()
+	env.set(t, core.CollectionNameDataRequests, dbx.Params{"graceUntil": until.Format("2006-01-02 15:04:05.000Z")})
+	cron()
+	cron()
+
+	if n := env.app.TestMailer.TotalSend(); n != 2 {
+		t.Fatalf("%d emails near the end, want the notice and one reminder", n)
+	}
+
+	m := env.app.TestMailer.LastMessage()
+	if !strings.Contains(m.Subject+m.HTML, until.Format(time.DateOnly)) || m.To[0].Address != env.user.Email() || strings.Contains(m.HTML, "token=") {
+		t.Fatalf("%s: %s", m.Subject, m.HTML)
+	}
+
+	if core.PendingErasureOf(env.app, env.user) == nil {
+		t.Fatal("the reminder ended the waiting period")
+	}
+}

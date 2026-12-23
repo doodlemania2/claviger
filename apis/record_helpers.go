@@ -52,7 +52,7 @@ func recordAuthResponse(e *core.RequestEvent, authRecord *core.Record, token str
 
 	// fork-local (#88, 88-4): an account locked for a pending erasure can be
 	// kept by signing in
-	if err := pendingErasureSignIn(e, authRecord, authMethod); err != nil {
+	if err := pendingErasureSignIn(e, authRecord, authMethod, meta); err != nil {
 		return err
 	}
 
