@@ -34,37 +34,45 @@ func openFieldKeysDB(ctx context.Context, dbPath, rawURL string) (src *fieldKeys
 	case "":
 		return openFieldKeysSQLite(ctx, dbPath)
 	case "libsql", "http", "https":
-		return openFieldKeysEngine(core.LibSQLDBConnect(rawURL), rawURL)
-	case "mysql", "mariadb":
-		return openFieldKeysEngine(core.MySQLDBConnect(rawURL), rawURL)
+		return openFieldKeysEngine(core.LibSQLDBConnect(rawURL), rawURL, "")
+	case "mysql":
+		return openFieldKeysEngine(core.MySQLDBConnect(rawURL), rawURL, "SET SESSION TRANSACTION READ ONLY")
+	case "mariadb":
+		// the app refuses a MariaDB server too, but only once it is connected
+		return nil, "MariaDB is not supported, use MySQL 8.0 or newer"
 	case "sqlserver", "mssql":
-		return openFieldKeysEngine(core.MSSQLDBConnect(rawURL), rawURL)
+		return openFieldKeysEngine(core.MSSQLDBConnect(rawURL), rawURL, "")
 	}
 
 	return openFieldKeysPostgres(ctx, rawURL)
 }
 
-// openFieldKeysEngine opens an engine that has no read-only session: the check
-// only sends SELECT statements.
-func openFieldKeysEngine(connect core.DBConnectFunc, rawURL string) (*fieldKeysDB, string) {
+// openFieldKeysEngine opens the other server engines. readOnly is the statement that
+// makes the session read-only; libSQL and SQL Server have none, and the check only
+// sends SELECT statements.
+func openFieldKeysEngine(connect core.DBConnectFunc, rawURL, readOnly string) (*fieldKeysDB, string) {
 	db, err := connect("")
 	if err != nil {
 		return nil, "cannot open the database: " + redactURL(err, rawURL)
 	}
-	db.DB().SetMaxOpenConns(1)
+	db.DB().SetMaxOpenConns(1) // the session setting is per connection
 
-	// an unreadable catalog looks like a missing table: tell them apart
-	var one int
-	if err := db.NewQuery("SELECT 1").Row(&one); err != nil {
+	if readOnly != "" {
+		if _, err := db.NewQuery(readOnly).Execute(); err != nil {
+			_ = db.Close()
+			return nil, "cannot open the database read-only: " + redactURL(err, rawURL)
+		}
+	}
+
+	// not HasTable: it reports a catalog that it cannot read as a missing table,
+	// which would read as "no encrypted fields"
+	columns, err := dialect.Of(db).TableColumns(db, core.CollectionNameFieldKeys)
+	if err != nil {
 		_ = db.Close()
 		return nil, "cannot read the database: " + redactURL(err, rawURL)
 	}
 
-	return &fieldKeysDB{
-		db:        db.DB(),
-		hasTable:  dialect.Of(db).HasTable(db, core.CollectionNameFieldKeys),
-		keysQuery: fieldKeysQuery,
-	}, ""
+	return &fieldKeysDB{db: db.DB(), hasTable: len(columns) > 0, keysQuery: fieldKeysQuery}, ""
 }
 
 // openFieldKeysPostgres opens the connection read-only, and the pre-feature
