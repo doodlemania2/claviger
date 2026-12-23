@@ -183,6 +183,7 @@
     "core/erasure.go",
     "core/erasure_audit.go",
     "core/erasure_audit_match.go",
+    "core/erasure_gone.go",
     "core/erasure_hosted.go",
     "core/erasure_log.go",
     "core/erasure_pending.go",
