@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -345,6 +346,40 @@ func (tr *trip) idClaims(client, token string) map[string]any {
 	_, claims := decodeJWT(t, tr.tokens["id_token"].(string))
 
 	return claims
+}
+
+// openid is a permission of its own at Microsoft, so an ordinary sign-in must
+// not start to ask for it: a tenant that approved only User.Read would get a
+// new consent prompt. A demanded one needs the ID token (docs/oidc.md).
+func TestMicrosoftOpenIDScope(t *testing.T) {
+	const common = "https://login.microsoftonline.com/common/oauth2/v2.0/"
+
+	p := newStubProvider(t)
+	multi := p.config("microsoft", nil)
+	multi.AuthURL, multi.TokenURL = common+"authorize", common+"token"
+
+	for name, c := range map[string]struct {
+		provider core.OAuth2ProviderConfig
+		demand   url.Values
+		openid   bool
+	}{
+		"one tenant, ordinary":     {p.config("microsoft", nil), nil, false},
+		"one tenant, demanded":     {p.config("microsoft", nil), promptLogin, true},
+		"many tenants, ordinary":   {multi, nil, true},
+		"many tenants, demanded":   {multi, promptLogin, true},
+		"email from the ID token":  {p.config("microsoft", map[string]any{"idTokenEmailClaim": "email"}), nil, true},
+		"strict does not widen it": {p.config("microsoft", map[string]any{"requireAuthTime": true}), nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, client := newProviderEnv(t, c.provider)
+			tr := e.browser().newTrip(client, "microsoft", c.demand)
+			tr.leave()
+
+			if got := slices.Contains(strings.Fields(tr.sent.Get("scope")), "openid"); got != c.openid {
+				t.Fatalf("scope %q, want openid %v", tr.sent.Get("scope"), c.openid)
+			}
+		})
+	}
 }
 
 // A silent sign-in and a refresh repeat what the provider said.

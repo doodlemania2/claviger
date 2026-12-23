@@ -285,6 +285,9 @@ settings (`"requireAuthTime": true` in its `extra`, or in the `config` of an org
 Microsoft, do both**: until then, a person at the browser who removes `prompt=login` from the Microsoft address gets
 in through a live Microsoft session, and only a log line says that nothing was proven.
 
+This includes a generic OpenID Connect provider (`oidc`, `oidc2`, `oidc3`) that leaves `auth_time` out although the
+specification requires it after `max_age`: its sign-ins pass with a warning unless `requireAuthTime` is set.
+
 The demand is read from the stored authorize request, and the request accepts a provider sign-in only if it was made
 for that request, so changing the page's calls does not drop it.
 
@@ -308,6 +311,15 @@ After asking for a new sign-in, with `t` the moment the app sent the browser awa
 3. `fed`, and `provider_auth_time` is not before `t`: the person signed in anew, at the provider.
 4. `fed`, and `provider_auth_time` is older or absent: **not proven**. The app decides: accept it, or ask for something
    the provider cannot answer (a passkey, a PIN of the app).
+
+**Microsoft with a single tenant's URLs:** besides the optional claim, `auth_time` needs the `openid` scope. Claviger
+requests it for a demanded sign-in, and always with the multi-tenant URLs or an `idTokenEmailClaim`. An ordinary sign-in
+with a single tenant's URLs asks for `User.Read` only, so it has no `provider_auth_time`: not proven, also when the
+person removed the demand. Claviger does not add the scope there, because `openid` is
+[a permission of its own](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc#the-openid-scope) and
+Microsoft [asks for consent](https://learn.microsoft.com/en-us/entra/identity-platform/consent-types-developer#requesting-individual-user-consent)
+to what nobody approved yet. A tenant that approved only `User.Read` could see a new prompt, or be blocked by it where
+users may not consent. Grant admin consent for `openid` before an app demands new sign-ins there.
 
 The provider's time is a claim of its own and not `auth_time`, because apps compare `auth_time` with their clock: with
 an old or missing value they would refuse everybody who uses such a provider. A refresh and a silent sign-in repeat
