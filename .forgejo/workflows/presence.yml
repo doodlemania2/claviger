@@ -24,7 +24,8 @@ jobs:
       ${{ !(github.event_name == 'pull_request'
             && (github.event.pull_request.head.repo.full_name != github.repository
                 || github.event.pull_request.flow != 0)) }}
-    uses: doodlemania2/fleet-presence-dispatch/.github/workflows/presence-dispatch.yml@34fcda7c341680f7533ba79a1ecfdf6d211fa05c # main 2026-12-05, Forgejo canonical
+    # A local copy of fleet-presence-dispatch@34fcda7: Forgejo 15 cannot expand the cross-repo `uses:` (it looks the owner up as a user).
+    uses: ./.forgejo/workflows/presence-dispatch.yml
     with:
       property: claviger
       targets: '["doodlemania2/claviger-site"]'
