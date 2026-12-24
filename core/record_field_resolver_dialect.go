@@ -4,6 +4,7 @@ package core
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -44,6 +45,13 @@ var (
 	plainColumnRegex = regexp.MustCompile(`^\s*\[\[[^\[\]]+\]\]\s*$`)
 	aliasRefRegex    = regexp.MustCompile(`\[\[([^\[\]\.]+)\.`) // upstream v0.43.0 join aliases contain "-"
 )
+
+// refersToJoin reports whether expr uses a column of another table than base.
+func refersToJoin(expr, base string) bool {
+	return slices.ContainsFunc(aliasRefRegex.FindAllStringSubmatch(expr, -1), func(ref []string) bool {
+		return ref[1] != base
+	})
+}
 
 // groupJoinedOrderBy lets a query that is deduplicated and sorted by a column
 // of a joined table run on engines that don't allow it with SELECT DISTINCT
@@ -86,19 +94,10 @@ func (r *RecordFieldResolver) groupJoinedOrderBy(query *dbx.SelectQuery) {
 			continue
 		}
 
-		var joined bool
-		for _, ref := range aliasRefRegex.FindAllStringSubmatch(m[1], -1) {
-			if ref[1] != base {
-				joined = true
-				break
-			}
-		}
-		if !joined {
+		if !refersToJoin(m[1], base) {
 			// an expression over the base table is not in the select list
 			// either, but depends on the primary key that is grouped by
-			if !plainColumnRegex.MatchString(m[1]) {
-				rewritten = true
-			}
+			rewritten = rewritten || !plainColumnRegex.MatchString(m[1])
 			continue
 		}
 
