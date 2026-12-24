@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -31,7 +32,9 @@ type shellReplica struct {
 func startShellReplica(t *testing.T, dir, id string) *shellReplica {
 	t.Helper()
 	if _, err := exec.LookPath("flock"); err != nil {
-		if os.Getenv("CI") != "" {
+		// macOS has no flock. CI runs these on Linux, in the shell of the image ("The binary and
+		// the script hand over to each other" in test.yml), and that step counts the passes.
+		if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
 			t.Fatal("CI must have flock: these tests would otherwise verify nothing")
 		}
 		t.Skip("needs flock")

@@ -527,6 +527,19 @@ jobs:
           scripts/ci/staged-run "handover-$CI_ID" alpine:3 "$STAGE" /w \
             sh -c 'apk add --no-cache flock procps-ng >/dev/null && TEST_SH=sh sh scripts/test_entrypoint_handover.sh /w/old.sh'
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The Go form of the handover (tools/handover) against the real script, in the same shell. The
+      # `test rest` shard runs on macOS, which has no flock, and skips these three.
+      - name: The binary and the script hand over to each other
+        run: |
+          mkdir -p "$STAGE/tools/handover"
+          CGO_ENABLED=0 go test -c -o "$STAGE/tools/handover/handover.test" ./tools/handover
+          scripts/ci/staged-run "handover-go-$CI_ID" alpine:3 "$STAGE" /w \
+            sh -c 'apk add --no-cache flock procps-ng >/dev/null && CI=true sh scripts/ci/handover_shell_tests'
+
       - name: Build Docker image
         run: docker build -t "claviger:ci-$CI_ID" .
 

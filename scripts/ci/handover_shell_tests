@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the tests of tools/handover that need entrypoint.sh and flock, from a compiled test binary,
+# and fails unless all three passed: a skip or an empty selection proves nothing.
+set -eu
+cd "$(dirname "$0")/../../tools/handover"
+status=0
+./handover.test -test.v -test.timeout 5m \
+  -test.run '^(TestShellHandsOverToBinary|TestBinaryHandsOverToShell|TestBinaryAcceptsTheShellsCleanStop)$' >out.txt 2>&1 || status=$?
+cat out.txt
+passed=$(grep -c '^--- PASS: ' out.txt || true)
+if [ "$status" -ne 0 ] || [ "$passed" -ne 3 ]; then
+  echo "handover_shell_tests: $passed of 3 passed, exit status $status" >&2
+  exit 1
+fi
