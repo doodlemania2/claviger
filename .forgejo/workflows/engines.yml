@@ -14,8 +14,9 @@
 name: Engines
 
 # Report-only CI for the other data stores of #106: CockroachDB, MySQL, SQL Server and libSQL.
-# The tagged suite of tests/pgtests (and, for libSQL and MySQL, the regular suites) runs against a
-# real server of each engine, the way the `postgres` job of test.yml does for PostgreSQL.
+# The tagged suite of tests/pgtests runs against a real server of each engine, the way the `postgres` job of
+# test.yml does for PostgreSQL. The regular suites on MySQL and libSQL take hours, so they run on manual runs
+# only, and libSQL waits for MySQL: never both at once.
 #
 # Report-only on purpose (owner's decision, 2026-12-05): the jobs run on pushes to master and on
 # manual runs, never on pull requests; they are not in ci-ok's `needs`; and every job is
@@ -138,6 +139,7 @@ jobs:
       # The regular suites: every test app is a copy of a template database. The script fails on a
       # skip that is not in tests/postgres_skip.txt or tests/mysql_skip.txt.
       - name: Run the regular suites on MySQL
+        if: github.event_name == 'workflow_dispatch'
         env:
           PG_SUITES_MIN_PASS: "5500"
         run: scripts/test_postgres_suites.sh
@@ -188,8 +190,9 @@ jobs:
   # sqld needs arguments after the image name (namespaces on, an admin port), so it is started
   # with a docker run step. The pure Go Hrana client (tools/libsqlhttp) talks to it over HTTP.
   libsql:
+    needs: mysql # one heavy job at a time; a red mysql does not stop this one
     if: >-
-      ${{ !(github.event_name == 'pull_request'
+      ${{ !cancelled() && !(github.event_name == 'pull_request'
             && (github.event.pull_request.head.repo.full_name != github.repository
                 || github.event.pull_request.flow != 0)) }}
     name: libsql (sqld 0.24.33)
@@ -239,6 +242,7 @@ jobs:
       # The regular suites, in full: every test app is a namespace forked from a template. The
       # script fails on a skip that is not in tests/libsql_skip.txt and on a run that passes too little.
       - name: Run the regular suites on libSQL
+        if: github.event_name == 'workflow_dispatch'
         env:
           PG_SUITES_PACKAGES: ./tests ./core ./apis ./oidc ./cmd ./forms ./mails ./plugins/jsvm ./plugins/migratecmd
           PG_SUITES_MIN_PASS: "6000"
