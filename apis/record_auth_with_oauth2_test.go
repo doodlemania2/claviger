@@ -1345,8 +1345,9 @@ func TestRecordAuthWithOAuth2(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				if !user.ValidatePassword("1234567890") {
-					t.Fatalf("Expected password %q to be valid", "1234567890")
+				// fork: a random one is set, see limitOAuth2SignUp
+				if user.ValidatePassword("1234567890") {
+					t.Fatalf("Expected password %q to be left out", "1234567890")
 				}
 			},
 		},

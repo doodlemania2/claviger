@@ -94,6 +94,7 @@
     "apis/record_auth_verification_reject.go",
     "apis/record_auth_webauthn_reauth.go",
     "apis/record_auth_with_oauth2_noaccount.go",
+    "apis/record_auth_with_oauth2_signup.go",
     "apis/record_auth_with_webauthn.go",
     "apis/record_auth_with_webauthn_credential_use.go",
     "apis/record_auth_with_webauthn_discoverable.go",

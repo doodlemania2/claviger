@@ -295,6 +295,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			if v, _ := payload[core.FieldNameEmail].(string); v == "" {
 				payload[core.FieldNameEmail] = e.OAuth2User.Email
 			}
+			limitOAuth2SignUp(payload, e.OAuth2User.Email) // fork-local
 
 			// map known fields (unless the field was explicitly submitted as part of CreateData)
 			if _, ok := payload[e.Collection.OAuth2.MappedFields.Id]; !ok && e.Collection.OAuth2.MappedFields.Id != "" {
