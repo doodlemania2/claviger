@@ -11933,6 +11933,11 @@ namespace core {
    * Refused is set when the run was refused before it changed anything.
    */
   refused: string
+  /**
+   * Providers says how the connection at each sign-in provider ended that
+   * can be revoked: "revoked", "pending", "failed", "not_available" or "kept".
+   */
+  providers: Array<_TygojaDict>
  }
  interface ErasureResult {
   /**
@@ -19512,6 +19517,12 @@ namespace core {
    * is 14. 0 is a real value: the job starts at once.
    */
   graceDays?: number
+  /**
+   * Collections overrides the handling for the accounts of one auth
+   * collection, by its name. A collection that is not listed keeps the
+   * defaults: the instance's grace period and the emailed confirmation.
+   */
+  collections: _TygojaDict
  }
  interface ErasureConfig {
   /**

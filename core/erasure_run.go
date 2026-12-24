@@ -78,6 +78,10 @@ type ErasureResult struct {
 
 	// Refused is set when the run was refused before it changed anything.
 	Refused string `json:"refused,omitempty"`
+
+	// Providers says how the connection at each sign-in provider ended that
+	// Claviger can disconnect (Apple).
+	Providers []ErasureProviderResult `json:"providers,omitempty"`
 }
 
 func newErasureResult() *ErasureResult {
@@ -263,6 +267,7 @@ func (rc *erasureRun) fail(err error) {
 	rc.req.Set("state", DataRequestStateFailed)
 	rc.req.Set("error", truncateString(err.Error(), 2000))
 	rc.req.Set("completedAt", types.NowDateTime())
+	rc.settleFailure()
 	rc.req.Set("result", rc.prog.Result)
 
 	if saveErr := rc.app.UnsafeWithoutHooks().SaveNoValidate(rc.req); saveErr != nil {
@@ -325,22 +330,6 @@ func (rc *erasureRun) run() error {
 
 	rc.rows = rows
 
-	// the household rows go last: other entries reach rows through their
-	// login (a household row's "user" is cleared when it is anonymized)
-	ordered := make([]dataMapRow, 0, len(rows))
-
-	for _, r := range rows {
-		if r.Collection != CollectionNameHouseholdMembers {
-			ordered = append(ordered, r)
-		}
-	}
-
-	for _, r := range rows {
-		if r.Collection == CollectionNameHouseholdMembers {
-			ordered = append(ordered, r)
-		}
-	}
-
 	for _, st := range []struct {
 		name string
 		fn   func() error
@@ -348,13 +337,14 @@ func (rc *erasureRun) run() error {
 		{"log", rc.stepLog},
 		{"lock", rc.stepLock},
 		{"scim", rc.stepSCIM},
+		{"providers", rc.stepProviders},
 	} {
 		if err := step(st.name, st.fn); err != nil {
 			return err
 		}
 	}
 
-	for _, row := range ordered {
+	for _, row := range orderErasureRows(rows) {
 		if err := step("map:"+row.Collection, func() error { return rc.stepEntry(row) }); err != nil {
 			return err
 		}

@@ -45,6 +45,17 @@ func newErWorld(t *testing.T) *erWorld {
 	w := &erWorld{hhWorld: hw}
 	app := hw.f.app
 
+	// the app collections have no such fields in production
+	users, _ := app.FindCollectionByNameOrId("users")
+	users.RemoveIndex("__pb_users_auth__created_idx")
+	users.Fields.RemoveByName("created")
+	users.Fields.RemoveByName("updated")
+	mustSave(t, app, users)
+
+	for name, u := range w.users {
+		w.users[name], _ = app.FindRecordById(users.Id, u.Id)
+	}
+
 	col, _ := app.FindCollectionByNameOrId(core.CollectionNameSuperusers)
 	w.su = core.NewRecord(col)
 	w.su.SetEmail("root@erasure.test")

@@ -343,7 +343,7 @@ async function oauthComplete(name, label, linkToken, code, codeVerifier) {
     return true;
   }
   if (r.status === 200 && r.body.token) { await finish(r.body.token); return true; }
-  if (r.status === 401 && secondFactor(r.body)) return true;
+  if (askKeep(r.body) || (r.status === 401 && secondFactor(r.body))) return true;
   if (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code === "oauth2_no_account") {
     // no account uses this identity and the collection does not create one
     pendingLink = { name, label };
@@ -371,7 +371,7 @@ pw.addEventListener("submit", async (ev) => {
     password: pw.elements.password.value,
   }, headers);
   if (r.status === 200 && r.body.token) return finish(r.body.token);
-  if (r.status === 401 && secondFactor(r.body)) return;
+  if (askKeep(r.body) || (r.status === 401 && secondFactor(r.body))) return;
   if (isCaptchaFailure(r)) return fail(t("js.captcha.checkFailed"));
   fail(r.status === 429 ? t("js.tooMany") : t("js.signin.wrongCredentials"));
 });

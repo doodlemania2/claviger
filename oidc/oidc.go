@@ -216,6 +216,7 @@ func (m *module) bindRoutes(se *core.ServeEvent) {
 	})
 
 	m.bindPages(se)
+	m.bindAccountDeletion(se)
 
 	se.Router.GET(mountPath+discoveryPath, m.serveDiscovery)
 

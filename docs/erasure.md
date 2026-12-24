@@ -9,6 +9,7 @@ A person can ask to be erased (GDPR Article 17). This is the guide for operators
 | Who | How | Needs |
 |---|---|---|
 | A signed-in person, for their own account | `POST /api/me/erasure` | A fresh passkey (or the password when the account has no passkey), then the emailed confirmation |
+| The same person, from an app or without a passkey or password | The page `/account/delete` ([below](#from-an-app)) | A fresh proof: the passkey, a new sign-in with a linked provider (Apple, Microsoft, ...), or the password. Then the emailed confirmation, unless the settings skip it |
 | A guardian, for a child of their household | `POST /api/me/erasure` with `{"member": "<household member id>"}` | The same, and the guardian is the one emailed. The child has no login and cannot ask for themselves |
 | A superuser | `POST /api/gdpr/subjects/{id}/erase` | A fresh passkey. Either the identity check (below) or the emailed confirmation of the person |
 
@@ -25,6 +26,66 @@ A guardian is an **active adult guardian of the child's household** (the same ru
 5. **The result.** The person is told by email (Article 12(4)): counts, what was kept and why, and that they can complain to the data protection authority. The email is sent **before the address is anonymized**. A person without a usable address is not emailed (`result.notice` says `no_email`), and the administrator reads the result in `GET /api/gdpr/erasures/{id}`.
 
 A person has one open erasure at a time. Starting one with the data map or the households in a state that makes it unsafe is refused at once, and again when the job starts: see [Refusals](#refusals).
+
+## From an app
+
+People who only sign in with Apple or Microsoft have no passkey and no password to prove a deletion with, and an app that signs people in through the OpenID Connect provider has no record token. Both use the hosted page `/account/delete` (design and threat model: `docs/specs/erasure-provider-proof.md`).
+
+1. The app starts with the person's access token: `POST /oidc/account-deletion/start` (`docs/oidc.md`, [Account deletion](oidc.md#account-deletion)). With a record token it is `POST /api/me/erasure/hosted`, which has no return address. Both answer with a page address and a **status token**. Nothing is changed yet.
+2. The person opens the page and proves who they are. An account that has had a passkey for 30 days uses that; with `waitDays` the other ways are offered too, in case it is lost. Otherwise a **new sign-in with a provider that is already linked** counts, the password, or a code by email where the collection has sign-in by emailed code. A sign-in with any other identity is refused, and nothing is linked.
+3. The person presses **Delete my account**. This is the only step that writes. From here it is an ordinary erasure request (mode `self`), with `meta.proof`, `meta.provider` and `meta.client`.
+4. The browser goes back to the app with `result` (`deleted`, `pending`, `cancelled` or `failed`). That is a hint. A server asks for the truth with the status token.
+
+A page is good for 15 minutes and one browser, a proof for 5 minutes and one confirmation.
+
+### Settings per collection
+
+```json
+{"erasure": {"collections": {"users": {"graceDays": null, "skipEmail": false, "waitDays": 7}}}}
+```
+
+These settings are only for deletions made on the page. Every other request (by the API, a guardian or a superuser) keeps the emailed link and the instance's `graceDays`. The default is no entry: the page does the same.
+
+| Setting | Meaning |
+|---|---|
+| `graceDays` | 0 to 30, or null for the instance's. The grace period after the emailed link, or after a strong proof |
+| `skipEmail` | A **strong** proof needs no emailed link. With `graceDays` 0 the deletion is then immediate and there is no way back |
+| `waitDays` | 1 to 30, 0 is off. A proof that is **not strong** needs no emailed link either: the account is locked and deleted after this many days, unless the person cancels. The email is only a notice |
+
+A proof is **strong** when it is a passkey, or a sign-in whose id_token has a fresh `auth_time`. OIDC providers send one; for Microsoft turn on the optional claim `auth_time` in the app registration; Apple does not promise one, so expect most people who only use Apple to need the emailed link or `waitDays`. The password, Google, plain OAuth2 providers, and any provider sign-in of an account with an authenticator app or MFA are not strong.
+
+A provider that was **connected in the last 30 days** always needs the emailed link and then at least the instance's grace period, whatever the settings say: someone who got into the account could have connected their own. This does not apply to the provider the account was created with, nor to the oldest link an account had when this version was installed (that one can start `waitDays`, but deletes at once only when it is 30 days old). A **new passkey** needs the emailed link too, as long as the account has anything older to sign in with. If it is all the person has, `waitDays` starts a wait of 30 days.
+
+After a person keeps their account, the same kind of proof needs the emailed link for **one day**. Another kind of proof, and the link itself, work at once. An account without an email address gets `kept_recently` and can start again after that day. Keeping it with a passkey or a provider that was itself added in the last 30 days has no such effect.
+
+The person is emailed when the account is locked, and once more in the last 48 hours of a wait of 3 days or more. Who cannot finish alone, and what to do **before and after rolling back** to an older version, is in the design document.
+
+If the emailed link is needed, Apple's private relay delivers it only when the sender's domain is registered with Apple. Without that, people with a relay address can never confirm: set `waitDays`. A settings update adds or replaces entries; `"collections": null` removes them all. An app can never ask for any of this.
+
+### Changing your mind
+
+During a grace period the account is locked. The person can cancel with the link in the email, or by signing in:
+
+- **With a passkey** the deletion is cancelled and they are signed in.
+- **With a provider or the password** on the hosted sign-in page they are told the date and asked. Only **Keep my account** cancels; then they sign in again.
+
+An app with its own sign-in screen gets a 400 with `data.erasure` = `{code: "pending_erasure", until, keepToken}`. Show the date, ask, and send `POST /api/account-deletion/keep {"token": "<keepToken>"}` (JSON, same origin). The token is good for 10 minutes and for that deletion only. It is not a session.
+
+### Sign in with Apple
+
+Apple expects its token to be revoked when an account is deleted. Claviger does it in the job when it has a token, and it has one only when the person continued with Apple on the page: Apple tokens are **not** stored at sign-in. Until the job runs the token is sealed under the KEK (`docs/field-encryption.md`); without a KEK, or while the key service does not answer, it stays in memory and a restart loses it. The provider needs a valid client secret, as for signing in.
+
+A failure never stops the erasure. The job tries again up to ten times over about three days. The result (`result.providers`) says for each linked provider:
+
+| Status | Meaning |
+|---|---|
+| `revoked` | Done |
+| `pending` | Will be tried again |
+| `failed` | Given up, or the token was lost. A warning is logged, never the token |
+| `not_available` | There was no token: an erasure by a superuser or a guardian, by `POST /api/me/erasure`, or the person skipped the step |
+| `kept` | The account is under a legal hold and was kept |
+
+When Apple is not `revoked`, the result email tells the person how to remove the app themselves. **A plain `DELETE` of the record** (records API, an API key) is not an erasure: it revokes nothing and tells nobody. Apps that offer Sign in with Apple should use the page.
 
 ## What each built-in collection gets
 
@@ -65,9 +126,9 @@ Before it deletes or anonymizes any row the job calls `core.LegalHeldAmong`. A r
 
 ## The job
 
-One erasure runs at a time per server process, in the serving process (single writer). It works through steps, and each step is idempotent. After every step it stores its progress on the request row: the steps done, the ids of the person's household rows (the job clears their login itself), the rows touched and the partial result. A run that is cut short (a crash, a restart, an error) goes back to `queued` and **continues where it stopped**; a step is never done twice, and the person is never told twice. After 5 failed attempts the request is `failed` with the error. A failed attempt is retried at the next pass (the job runs every 10 minutes and at start).
+One erasure runs at a time per server process, in the serving process (single writer). It works through steps, and each step is idempotent. After every step it stores its progress on the request row: the steps done, the ids of the person's household rows (the job clears their login itself), the rows touched and the partial result. A run that is cut short (a crash, a restart, an error) goes back to `queued` and **continues where it stopped**; a step is never done twice, and the person is never told twice. After 5 failed attempts the request is `failed` with the error. If the account was erased by then, the person's status is `deleted`, `result.errors` names the steps that are left, and the log has an error: finish them by hand. A failed attempt is retried at the next pass (the job runs every 10 minutes and at start).
 
-The steps, in order: `init`, `log`, `lock`, `scim`, one `map:<collection>` per data map entry (the household rows last), `pastoral`, `notice`, `subject`, `ban`, `audit`, then the final entry and the state.
+The steps, in order: `init`, `log`, `lock`, `scim`, `providers` (Apple's revocation), one `map:<collection>` per data map entry (the household rows last), `pastoral`, `notice`, `subject`, `ban`, `audit`, then the final entry and the state.
 
 The job's own writes do not create record-change audit entries (their before and after values would hold exactly what is being erased). Instead the log has the request entries and one `gdpr_erase` entry.
 
@@ -110,10 +171,13 @@ After restoring a backup, check `GET /api/gdpr/erasures?state=queued` and the se
 
 ## Settings and routes
 
-Setting: `erasure.graceDays` (null means 14; 0 to 30).
+Settings: `erasure.graceDays` (null means 14; 0 to 30) and `erasure.collections.<name>` ([per collection](#settings-per-collection), API only: the admin UI has no form for it).
 
 ```
 POST /api/me/erasure                 {member?, password?}  the person or a guardian; step-up; emails the link
+POST /api/me/erasure/hosted          a deletion page for myself: {url, statusToken, expiresIn}
+POST /api/account-deletion/status    {statusToken}   how it stands, no sign-in
+GET  /account/delete?request=...     the page
 GET  /api/me/erasure                 my requests, and those I made as a guardian
 POST /api/me/erasure/{id}/cancel     step-up
 POST /api/gdpr/subjects/{id}/erase   superuser, fresh passkey: {collection?, identityCheck?, requireConfirmation?, graceDays?}
@@ -127,7 +191,7 @@ GET/POST /erasure/confirm, /erasure/cancel     the pages the emailed links open
 
 A person's view of a request hides the ids of kept rows and the hold ids; a superuser sees them.
 
-Audit actions: `gdpr_erase_request`, `gdpr_erase_confirm`, `gdpr_erase_cancel`, `gdpr_erase`. Emails: `email.erasureConfirm.*`, `email.erasureGrace.*`, `email.erasureResult.*` in the catalog (English is the source; the other languages are drafts until a native speaker reviews them).
+Audit actions: `gdpr_erase_request`, `gdpr_erase_confirm`, `gdpr_erase_cancel`, `gdpr_erase`. Emails: `email.erasureConfirm.*`, `email.erasureGrace.*`, `email.erasureReminder.*`, `email.erasureCode.*`, `email.erasureResult.*` in the catalog (English is the source; the other languages are drafts until a native speaker reviews them).
 
 ## In the admin UI
 

@@ -12,7 +12,7 @@ import (
 	"github.com/doodlemania2/claviger/tools/router"
 )
 
-// Fork-local (Claviger #88, 88-4): erasure of a person.
+// Fork-local (Claviger #88, 88-4): erasure of a person (its page: erasure_hosted.go).
 //
 //	POST /api/me/erasure                    {member?, password?}: ask for the erasure of my own account, or of a
 //	                                        child of my household (member; a guardian). Needs a fresh passkey (or
@@ -37,6 +37,8 @@ func bindErasureApi(app core.App, rg *router.RouterGroup[*core.RequestEvent]) {
 	me.POST("", erasureSelf)
 	me.GET("", erasureSelfList)
 	me.POST("/{id}/cancel", erasureSelfCancel)
+	me.POST("/hosted", hostedErasureSelf)
+	bindHostedErasure(app, rg)
 
 	g := rg.Group("/gdpr")
 	g.POST("/subjects/{id}/erase", erasureAdmin).Bind(RequireSuperuserAuth(), pastoralNoAPIKey(), RequireFreshPasskey(webauthnStepUpMaxAge))

@@ -91,6 +91,7 @@ type Client struct {
 	AuthCollection  string
 	Redirects       []string
 	PostLogout      []string
+	AccountDeletion []string // where /account/delete may return to
 	Scopes          []string
 	Opaque          bool
 	Alg             string
@@ -122,6 +123,7 @@ func (s *Store) clientFromRecord(rec *core.Record) *Client {
 
 	_ = rec.UnmarshalJSONField("redirectUris", &c.Redirects)
 	_ = rec.UnmarshalJSONField("postLogoutUris", &c.PostLogout)
+	_ = rec.UnmarshalJSONField(accountDeletionField, &c.AccountDeletion)
 	_ = rec.UnmarshalJSONField("scopes", &c.Scopes)
 
 	if c.Alg != AlgES256 {
