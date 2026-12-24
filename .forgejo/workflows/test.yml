@@ -107,8 +107,9 @@ jobs:
       - name: Run the apis tests (${{ matrix.shard.id }})
         if: startsWith(matrix.shard.id, 'apis')
         shell: bash # -o pipefail, so `| tee` keeps go test's exit status
-        # The coverage profile and the -v log feed the gates below and the coverage job (#191).
-        run: go test -timeout 90m ./apis -run '${{ matrix.shard.run }}' -v -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
+        # The coverage profile and the -v log feed the gates below and the coverage job (#191). -coverpkg: these
+        # tests are also the main tests of sso and of much of core, and Go counts only the tested package by default.
+        run: go test -timeout 90m ./apis -run '${{ matrix.shard.run }}' -v -coverpkg=./apis,./core,./sso -coverprofile=cover-${{ matrix.shard.id }}.out | tee test-${{ matrix.shard.id }}.log
 
       - name: Run the other packages
         if: matrix.shard.id == 'rest'
@@ -660,7 +661,7 @@ jobs:
           path: cov
 
       - name: Coverage floors on fork-owned code
-        run: go run ./scripts/ci/coverfloor $(for f in cov/*/*.out; do printf -- '-profile %s ' "$f"; done)
+        run: go run ./scripts/ci/coverfloor $(scripts/ci/profile_args cov)
 
       - name: Floors only rise
         if: github.event_name == 'pull_request'
@@ -690,9 +691,7 @@ jobs:
           git rev-parse --verify "$BASE^{commit}"
           skip=()
           if [ "$SAME_REPO" = true ]; then skip=(-skip-branch-prefix sync/); fi
-          profiles=()
-          for f in cov/*/*.out; do profiles+=(-profile "$f"); done
-          go run ./scripts/ci/changedlines -base "$BASE" -min 85 "${skip[@]}" "${profiles[@]}"
+          go run ./scripts/ci/changedlines -base "$BASE" -min 85 "${skip[@]}" $(scripts/ci/profile_args cov)
 
       # After a merge: say when a run beat the record. The raise rides the next real change (never its own PR).
       - name: Is the floor record behind?
@@ -700,7 +699,7 @@ jobs:
         continue-on-error: true
         run: |
           cp .github/coverage-floors.json "$RUNNER_TEMP/floors.json"
-          go run ./scripts/ci/coverfloor --write -floors "$RUNNER_TEMP/floors.json" $(for f in cov/*/*.out; do printf -- '-profile %s ' "$f"; done) >/dev/null
+          go run ./scripts/ci/coverfloor --write -floors "$RUNNER_TEMP/floors.json" $(scripts/ci/profile_args cov) >/dev/null
           if ! diff -q .github/coverage-floors.json "$RUNNER_TEMP/floors.json" >/dev/null; then
             echo "::notice::Coverage beat the floor record. Run coverfloor --write with this run's profiles in your next change."
             diff .github/coverage-floors.json "$RUNNER_TEMP/floors.json" || true

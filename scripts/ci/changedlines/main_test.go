@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -340,5 +341,36 @@ func TestRunFailsOnOwnedChangedFileWithoutBlocks(t *testing.T) {
 	// line 4 of a file with only a type declaration: no statements, so a note
 	if c, _, errs := run1("oidc/type.go", files["oidc/type.go"]); c != 0 {
 		t.Fatalf("type-only: code=%d err=%s", c, errs)
+	}
+}
+
+// One changed line, measured by its own package's tests (own.out) and by the
+// tests of apis (web.out, a -coverpkg profile).
+func TestRunCountsAnyTestButNeverAnUntestedLine(t *testing.T) {
+	const diff = "diff --git a/oidc/a.go b/oidc/a.go\n--- a/oidc/a.go\n+++ b/oidc/a.go\n@@ -7 +7 @@\n-x\n+y\n"
+	const line = pfx + "oidc/a.go:7.1,7.9 1 "
+	for name, c := range map[string]struct {
+		own, web, code int
+		all, direct    string
+	}{
+		"no test runs it":             {0, 0, 1, "0/1 changed", "0/1 of them"},
+		"only another package's test": {0, 3, 0, "1/1 changed", "0/1 of them"},
+		"only its own test":           {2, 0, 0, "1/1 changed", "1/1 of them"},
+		"both: the block counts once": {2, 3, 0, "1/1 changed", "1/1 of them"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "", diff, fmt.Sprintf("mode: atomic\n%s%d\n", line, c.own), ownedJSON)
+			web := filepath.Join(t.TempDir(), "web.out")
+			if err := os.WriteFile(web, []byte(fmt.Sprintf("mode: atomic\n%s%d\n", line, c.web)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs := f.run("-profile", "apis@"+web)
+			if code != c.code || !strings.Contains(out, c.all) || !strings.Contains(out, c.direct) {
+				t.Fatalf("code=%d want %d\nout=%s\nerr=%s", code, c.code, out, errs)
+			}
+			if code == 1 && !strings.Contains(errs, "oidc/a.go:7-7") {
+				t.Fatalf("the untested line is not named: %s", errs)
+			}
+		})
 	}
 }
