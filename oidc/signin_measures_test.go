@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/telemetry"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -156,6 +157,11 @@ func refuseUpdates(t *testing.T, e *env, table string) (allow func()) {
 		if _, err := e.app.NonconcurrentDB().NewQuery(q).Execute(); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if core.DialectOf(e.app).Name() == dialect.PostgresName {
+		run("CREATE OR REPLACE FUNCTION refuse_updates() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$ LANGUAGE plpgsql")
+		run("CREATE TRIGGER refuse_updates BEFORE UPDATE ON {{" + table + "}} FOR EACH ROW EXECUTE FUNCTION refuse_updates()")
+		return func() { run("DROP TRIGGER refuse_updates ON {{" + table + "}}") }
 	}
 	run("CREATE TRIGGER refuse_updates BEFORE UPDATE ON {{" + table + "}} BEGIN SELECT RAISE(ABORT, 'disk full'); END")
 	return func() { run("DROP TRIGGER refuse_updates") }
