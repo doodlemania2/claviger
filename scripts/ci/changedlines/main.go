@@ -5,7 +5,9 @@
 //
 // Changed lines come from `git diff -U0 <base>...HEAD`. A statement block
 // counts as changed when it overlaps a changed line; it is covered when its
-// merged count is above zero. Only non-test .go files outside scripts/, e2e/,
+// merged count is above zero, whichever package's test ran it; "apis@a.out"
+// names the package whose tests wrote a -coverpkg profile, so the share covered
+// by a package's own tests is printed too. Only non-test .go files outside scripts/, e2e/,
 // ui/, tests/ and examples/ are counted, and so is nothing under migrations/:
 // those files are generated schema steps, so measuring them would only reward
 // tests written to touch generated code.
@@ -260,7 +262,7 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 	min := fs.Float64("min", 85, "minimum percent of changed statements covered")
 	ownedFile := fs.String("owned", defaultOwned, "owned-paths file")
 	var profiles, skips multiFlag
-	fs.Var(&profiles, "profile", "coverprofile to read (repeatable)")
+	fs.Var(&profiles, "profile", "coverprofile to read, or <package dir>@<file> for a -coverpkg one (repeatable)")
 	fs.Var(&skips, "skip-branch-prefix", "pass when the head branch starts with this (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -313,7 +315,7 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	blocks, err := coverprofile.ParseAndMerge(profiles)
+	blocks, own, err := coverprofile.ParseAndMerge(profiles)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -339,6 +341,8 @@ func run(args []string, stdout, stderr io.Writer, env Env) int {
 		fmt.Fprintln(stdout, "changedlines: no changed statements in counted files; nothing to cover")
 	default:
 		fmt.Fprintf(stdout, "changedlines: %d/%d changed statements covered (%.1f%%, minimum %.1f%%)\n", r.Covered, r.Total, r.Pct(), *min)
+		d := Analyze(own, changed)
+		fmt.Fprintf(stdout, "changedlines: %d/%d of them by their own package's tests (%.1f%%, for information)\n", d.Covered, d.Total, d.Pct())
 		if float64(r.Covered)*100 < *min*float64(r.Total) {
 			failed = true
 			fmt.Fprintln(stderr, "changedlines: below the minimum; uncovered changed blocks:")

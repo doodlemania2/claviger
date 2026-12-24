@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -272,4 +273,25 @@ func mustRead(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// The floor is held against every test; the package's own share is printed beside it.
+func TestRunPrintsOwnTestsBesideMeasured(t *testing.T) {
+	dir := t.TempDir()
+	o := writeFile(t, dir, "owned.json", `{"upstream":"v","packages":["oidc"],"files":[]}`)
+	f := writeFile(t, dir, "floors.json", `{"target":85,"milestones":[],"floors":{"pkg:oidc":90}}`)
+	const line = "mode: atomic\ngithub.com/doodlemania2/claviger/oidc/a.go:"
+	own := writeFile(t, dir, "own.out", line+"1.1,2.2 1 1\ngithub.com/doodlemania2/claviger/oidc/a.go:3.1,4.2 1 0\n")
+	web := writeFile(t, dir, "web.out", line+"3.1,4.2 1 7\n")
+	var out, errb bytes.Buffer
+	if c := run([]string{"-profile", own, "-profile", "apis@" + web, "-owned", o, "-floors", f}, &out, &errb); c != 0 {
+		t.Fatalf("code %d\n%s%s", c, out.String(), errb.String())
+	}
+	if !regexp.MustCompile(`pkg:oidc +100\.0% +50\.0% +90%`).MatchString(out.String()) {
+		t.Fatalf("table = %s", out.String())
+	}
+	out.Reset()
+	if c := run([]string{"-profile", own, "-owned", o, "-floors", f}, &out, &errb); c != 1 {
+		t.Fatalf("without the web profile it must be red, got %d\n%s", c, out.String())
+	}
 }

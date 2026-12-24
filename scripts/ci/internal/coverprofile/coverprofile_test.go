@@ -1,6 +1,8 @@
 package coverprofile
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,5 +59,34 @@ func TestMergeTakesMaxCount(t *testing.T) {
 	}
 	if m[0].File != "core/x.go" {
 		t.Fatalf("not sorted: %+v", m)
+	}
+}
+
+func TestParseAndMergeKeepsOwnTestsApart(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.out"), filepath.Join(dir, "b.out")
+	for name, content := range map[string]string{a: profA, b: profB} {
+		if err := os.WriteFile(name, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	covered := func(bs []Block) (n int) {
+		for _, x := range bs {
+			if x.Covered() {
+				n++
+			}
+		}
+		return n
+	}
+	// b.out was written by the tests of core, so what it says of oidc is not oidc's own testing
+	all, own, err := ParseAndMerge([]string{a, "core@" + b})
+	if err != nil || len(all) != 3 || len(own) != 3 || covered(all) != 2 || covered(own) != 1 {
+		t.Fatalf("all=%+v own=%+v err=%v", all, own, err)
+	}
+	if all, own, _ = ParseAndMerge([]string{a, "oidc@" + b}); covered(all) != 2 || covered(own) != 2 {
+		t.Fatalf("a package's own profile counts in both: all=%+v own=%+v", all, own)
+	}
+	if _, _, err := ParseAndMerge([]string{"core@" + filepath.Join(dir, "none.out")}); err == nil {
+		t.Fatal("a missing profile must fail")
 	}
 }

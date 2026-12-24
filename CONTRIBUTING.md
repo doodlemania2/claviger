@@ -35,6 +35,8 @@ To run the tests, you can execute (while in the root project directory):
   make test
   ```
 
+Coverage gates count a changed line as covered when any test in the repo runs it, because much of `sso` and `core` is tested through the `apis` tests. The job also prints the share covered by each package's own tests, so a drop in direct tests stays visible.
+
 ## Making changes in the Superuser UI
 
 PocketBase Superuser UI is a single-page application (SPA) built with Svelte and Vite.
