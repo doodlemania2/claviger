@@ -479,7 +479,10 @@ func TestMultiReplicaCachesInvalidated(t *testing.T) {
 	}
 
 	// settings
-	s := rs.apps[1].Settings()
+	s, err := rs.apps[1].Settings().Clone() // a reload may replace the live settings
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.Meta.AppName = "Renamed on replica 1"
 	if err := rs.apps[1].Save(s); err != nil {
 		t.Fatal(err)
@@ -614,7 +617,10 @@ func TestMultiReplicaCronRunsOnce(t *testing.T) {
 func TestMultiReplicaAuthRateLimitIsShared(t *testing.T) {
 	rs := newReplicas(t, 2)
 
-	s := rs.apps[0].Settings()
+	s, err := rs.apps[0].Settings().Clone()
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.RateLimits.Enabled = true
 	s.RateLimits.Rules = []core.RateLimitRule{{Label: "*:authWithPassword", MaxRequests: 3, Duration: 60, Audience: core.RateLimitRuleAudienceAll}}
 	if err := rs.apps[0].Save(s); err != nil {

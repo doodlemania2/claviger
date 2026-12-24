@@ -22,12 +22,13 @@ func TestA2RestrictedRegisterEntryIsNoFilterOracle(t *testing.T) {
 	baptisms, err := env.app.FindCollectionByNameOrId("baptisms")
 	orgMust(t, err)
 
-	links := core.NewBaseCollection("a2_links")
+	// short names: PostgreSQL cuts the name of a join at 63 bytes
+	links := core.NewBaseCollection("lk")
 	links.ListRule = &public
-	links.Fields.Add(&core.RelationField{Name: "entry", CollectionId: baptisms.Id, MaxSelect: 1})
+	links.Fields.Add(&core.RelationField{Name: "e", CollectionId: baptisms.Id, MaxSelect: 1})
 	orgMust(t, env.app.Save(links))
 	row := core.NewRecord(links)
-	row.Set("entry", id)
+	row.Set("e", id)
 	orgMust(t, env.app.Save(row))
 
 	if status, body := env.do(http.MethodPost, "/api/registers/baptisms/"+id+"/restrict",
@@ -54,9 +55,9 @@ func TestA2RestrictedRegisterEntryIsNoFilterOracle(t *testing.T) {
 		"direct":         {"baptisms", self + "surname ~ 'Smi%'", self + "surname ~ 'Jon%'"},
 		"negated":        {"baptisms", self + "surname != 'Jones'", self + "surname != 'Smith'"},
 		"lower":          {"baptisms", self + "surname:lower = 'smith'", self + "surname:lower = 'jones'"},
-		"relation":       {"a2_links", "entry.surname = 'Smith'", "entry.surname = 'Jones'"},
-		"back relation":  {"a2_links", "entry.a2_links_via_entry.entry.surname ?= 'Smith'", "entry.a2_links_via_entry.entry.surname ?= 'Jones'"},
-		"through a join": {"baptisms", self + "a2_links_via_entry.entry.surname ?= 'Smith'", self + "a2_links_via_entry.entry.surname ?= 'Jones'"},
+		"relation":       {"lk", "e.surname = 'Smith'", "e.surname = 'Jones'"},
+		"back relation":  {"lk", "e.lk_via_e.e.surname ?= 'Smith'", "e.lk_via_e.e.surname ?= 'Jones'"},
+		"through a join": {"baptisms", self + "lk_via_e.e.surname ?= 'Smith'", self + "lk_via_e.e.surname ?= 'Jones'"},
 	} {
 		if hit, miss := total(bob, q.collection, q.hit), total(bob, q.collection, q.miss); hit != miss {
 			t.Errorf("%s: an admin who may not reveal the entry learns its surname: hit=%v miss=%v", name, hit, miss)
@@ -64,7 +65,7 @@ func TestA2RestrictedRegisterEntryIsNoFilterOracle(t *testing.T) {
 	}
 
 	// @collection is refused in a client filter altogether
-	if status, _ := env.do(http.MethodGet, "/api/collections/a2_links/records?filter="+
+	if status, _ := env.do(http.MethodGet, "/api/collections/lk/records?filter="+
 		url.QueryEscape("@collection.baptisms.surname ?= 'Smith'"), nil, bob); status != http.StatusForbidden {
 		t.Errorf("@collection: %d", status)
 	}

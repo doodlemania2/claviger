@@ -40,8 +40,9 @@ func (r *RecordFieldResolver) leftJoin(query *dbx.SelectQuery, join *search.Join
 }
 
 var (
-	orderTermRegex = regexp.MustCompile(`(?is)^(.*?)\s+(ASC|DESC)(?:\s+NULLS\s+(FIRST|LAST))?\s*$`)
-	aliasRefRegex  = regexp.MustCompile(`\[\[([^\[\]\.]+)\.`) // upstream v0.43.0 join aliases contain "-"
+	orderTermRegex   = regexp.MustCompile(`(?is)^(.*?)\s+(ASC|DESC)(?:\s+NULLS\s+(FIRST|LAST))?\s*$`)
+	plainColumnRegex = regexp.MustCompile(`^\s*\[\[[^\[\]]+\]\]\s*$`)
+	aliasRefRegex    = regexp.MustCompile(`\[\[([^\[\]\.]+)\.`) // upstream v0.43.0 join aliases contain "-"
 )
 
 // groupJoinedOrderBy lets a query that is deduplicated and sorted by a column
@@ -93,6 +94,11 @@ func (r *RecordFieldResolver) groupJoinedOrderBy(query *dbx.SelectQuery) {
 			}
 		}
 		if !joined {
+			// an expression over the base table is not in the select list
+			// either, but depends on the primary key that is grouped by
+			if !plainColumnRegex.MatchString(m[1]) {
+				rewritten = true
+			}
 			continue
 		}
 

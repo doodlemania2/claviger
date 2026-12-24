@@ -8,6 +8,7 @@ import (
 
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/sso"
+	"github.com/doodlemania2/claviger/tests"
 )
 
 // Fork-local (Claviger #92): when a domain lapses, whoever registers it next
@@ -135,7 +136,7 @@ func TestSSOLapseSuspendsOnlyWhatCameThroughTheDomain(t *testing.T) {
 	}
 
 	rows, err := e.app.FindRecordsByFilter(core.CollectionNameAuditLog, "action='sso_domain_lapsed'", "", 0, 0)
-	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].GetString("meta"), `"suspended":2`) ||
+	if err != nil || len(rows) != 1 || !strings.Contains(tests.CompactJSON(rows[0].GetString("meta")), `"suspended":2`) ||
 		!strings.Contains(rows[0].GetString("meta"), e.memberOf(orgP1, "own@"+ssoDomain).Id) {
 		t.Fatalf("the audit entry counts them and names the owner that was kept: %v %v", rows, err)
 	}

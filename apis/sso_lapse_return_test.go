@@ -153,7 +153,7 @@ func TestSSOLapseReturnRemovesWhatWasAddedMeanwhile(t *testing.T) {
 	}
 
 	for _, want := range []string{`"passkeys":1`, `"links":1`, `"totp":1`, `"passwordReset":true`, e.seen.UTC().Format("2006-01-02 15:04")} {
-		if meta := rows[0].GetString("meta"); !strings.Contains(meta, want) {
+		if meta := tests.CompactJSON(rows[0].GetString("meta")); !strings.Contains(meta, want) {
 			t.Errorf("the audit entry misses %s: %s", want, meta)
 		}
 	}
