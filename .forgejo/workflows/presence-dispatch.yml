@@ -1,11 +1,8 @@
 # Local copy of doodlemania2/fleet-presence-dispatch .github/workflows/presence-dispatch.yml at 34fcda7c341680f7533ba79a1ecfdf6d211fa05c (main 2026-12-05),
-# byte for byte below this header. Forgejo 15 cannot expand a cross-repo job-level `uses:` (it looks the owner up as a user, and
+# unchanged below this header except for three comment lines about its hosting, left out here. Forgejo 15 cannot expand a cross-repo job-level `uses:` (it looks the owner up as a user, and
 # doodlemania2 is an org), so presence.yml calls this copy with `uses: ./.forgejo/workflows/presence-dispatch.yml`. Re-copy from the
 # pinned SHA when the shared workflow changes; do not edit the body here.
 # Shared workflow for the fleet presence standard (requirement 7). An app repo calls it on every push to its trunk.
-# Canonical on Forgejo (git.cluster.thedoodleproject.net/doodlemania2/fleet-presence-dispatch; Derek, TDP-802:
-# Forgejo only). The GitHub copy is a temporary read-only push mirror that exists only so the GitHub callers
-# (Antiphona, MassCast, TDPdf, documenso) keep resolving `uses:`; it is deleted once they all run on Forgejo.
 #
 #   on: { push: { branches: [main] } }
 #   jobs:
