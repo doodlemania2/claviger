@@ -43,41 +43,82 @@ const apiKeyProvisionMaxBody = 1 << 20
 var apiKeyProvisionDeniedCreateFields = []string{"verified", "tokenKey", "id"}
 
 func enforceKeyProvisioning(e *core.RequestEvent, key *core.APIKeyInfo, collection *core.Collection, hasRecordId bool) error {
+	return enforceKeyAuthWrite(e, key, collection, e.Request.Method, hasRecordId, func() (map[string]json.RawMessage, bool) {
+		return readKeyJSONBody(e)
+	})
+}
+
+// enforceKeyAuthWrite is the one decision about a write to an auth collection
+// with a key. body is read only when the method alone does not decide.
+func enforceKeyAuthWrite(e *core.RequestEvent, key *core.APIKeyInfo, collection *core.Collection, method string, hasRecordId bool,
+	body func() (map[string]json.RawMessage, bool),
+) error {
 	switch {
-	case e.Request.Method == http.MethodDelete && hasRecordId:
+	case method == http.MethodDelete && hasRecordId:
 		// manage:<collection>: delete a record
 		if !key.CanManage(collection.Name) {
 			return apiKeyForbidden(e)
 		}
 
 		return nil
-	case e.Request.Method == http.MethodPost && !hasRecordId:
-		if !key.CanProvision(collection.Name) {
-			return apiKeyForbidden(e)
-		}
-	case e.Request.Method == http.MethodPatch && hasRecordId:
+	case method == http.MethodPost && !hasRecordId && key.CanProvision(collection.Name):
+	case method == http.MethodPatch && hasRecordId:
 	default:
 		return apiKeyForbidden(e)
 	}
 
-	fields, ok := readKeyJSONBody(e)
+	fields, ok := body()
 	if !ok {
 		return apiKeyForbidden(e)
 	}
 
-	if e.Request.Method == http.MethodPatch {
+	return enforceKeyFields(e, key, collection, method, fields)
+}
+
+// enforceKeyFields checks the submitted fields of a create or an update.
+func enforceKeyFields(e *core.RequestEvent, key *core.APIKeyInfo, collection *core.Collection, method string, fields map[string]json.RawMessage) error {
+	if method == http.MethodPatch {
 		return enforceKeyPatch(e, key, collection, fields)
 	}
 
-	for name := range fields {
-		for _, denied := range apiKeyProvisionDeniedCreateFields {
-			if name == denied {
-				return apiKeyForbidden(e)
-			}
+	for _, denied := range apiKeyProvisionDeniedCreateFields {
+		if _, found := fields[denied]; found {
+			return apiKeyForbidden(e)
 		}
 	}
 
 	return nil
+}
+
+// enforceKeyBatchWrite applies the rule for auth collections to a batch
+// sub-request, which never passes enforceAPIKeyScopes: a "*" key opens the batch
+// route, not the accounts. Call it after prepareInternalAction, which resolves
+// an upsert to a create or an update.
+func enforceKeyBatchWrite(app core.App, base *core.RequestEvent, ir *core.InternalRequest, params map[string]string) error {
+	key := APIKeyFromRequest(base)
+	if key == nil {
+		return nil
+	}
+
+	collection, err := app.FindCachedCollectionByNameOrId(params["collection"])
+	if err != nil || !collection.IsAuth() {
+		return nil // the handler answers for an unknown collection
+	}
+
+	return enforceKeyAuthWrite(base, key, collection, strings.ToUpper(ir.Method), params["id"] != "", func() (map[string]json.RawMessage, bool) {
+		fields := make(map[string]json.RawMessage, len(ir.Body))
+
+		for name, v := range ir.Body {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return nil, false
+			}
+
+			fields[name] = raw
+		}
+
+		return fields, true
+	})
 }
 
 // enforceKeyPatch allows exactly three bodies: {password, passwordConfirm}

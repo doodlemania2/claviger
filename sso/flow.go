@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/security"
 	"github.com/doodlemania2/claviger/tools/types"
 )
@@ -51,6 +54,20 @@ func sameHash(a, b string) bool {
 	return a != "" && b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// maxCode is more than any provider's code needs. A longer one can make a
+// healthy provider drop the connection.
+const maxCode = 8192
+
+// missing is the answer to a failed lookup: gone when there is no such row, and
+// a server fault when the database could not be asked.
+func missing(err error, gone *Error) *Error {
+	if err == nil || errors.Is(err, sql.ErrNoRows) || dialect.IsBadInput(err) {
+		return gone
+	}
+
+	return newErr(http.StatusInternalServerError, "unavailable", "The sign-in could not continue.")
+}
+
 // StartInput describes a sign-in to begin.
 type StartInput struct {
 	ConnectionId string
@@ -60,6 +77,9 @@ type StartInput struct {
 	ReturnTo  string
 	LoginHint string
 	IP        string
+	// FreshParams, when set, demands a new sign-in: the request parameters that
+	// ask an OpenID Connect issuer for one (SAML uses ForceAuthn).
+	FreshParams func(issuer string) url.Values
 }
 
 // StartResult tells the route where to redirect and which binding value to
@@ -75,7 +95,7 @@ type StartResult struct {
 func Start(app core.App, ctx context.Context, in StartInput) (*StartResult, error) {
 	rec, err := app.FindRecordById(core.CollectionNameSSOConnections, in.ConnectionId)
 	if err != nil || !rec.GetBool("enabled") {
-		return nil, newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available.")
+		return nil, missing(err, newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available."))
 	}
 
 	c, err := LoadConnection(app, rec)
@@ -99,6 +119,7 @@ func Start(app core.App, ctx context.Context, in StartInput) (*StartResult, erro
 
 	out, err := p.Begin(ctx, c, BeginInput{
 		CallbackURL: in.CallbackURL, State: state, Nonce: nonce, CodeVerifier: verifier, LoginHint: in.LoginHint,
+		FreshParams: in.FreshParams,
 	})
 	if err != nil {
 		return nil, newErr(http.StatusBadGateway, "provider_unreachable", "The identity provider could not be reached: "+err.Error())
@@ -139,6 +160,10 @@ type CallbackInput struct {
 	Query       url.Values
 	Form        url.Values
 	IP          string
+	// CheckFresh, when set, says whether a sign-in made at authTime (zero: the
+	// provider does not say) is new enough for the page the flow returns to.
+	// Exchange hands its proof back.
+	CheckFresh func(returnTo string, c *Connection, leftAt, authTime time.Time) (proof string, ok bool)
 }
 
 // CallbackResult tells the route where to send the browser: ReturnTo with
@@ -197,7 +222,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 
 	row, err := app.FindFirstRecordByData(core.CollectionNameSSOFlows, "stateHash", hash(state))
 	if err != nil || row.GetString("phase") != phasePending {
-		return &CallbackResult{Err: newErr(http.StatusBadRequest, "invalid_state", "The sign-in is no longer valid.")}
+		return &CallbackResult{Err: missing(err, newErr(http.StatusBadRequest, "invalid_state", "The sign-in is no longer valid."))}
 	}
 
 	// a state is used once, whatever follows
@@ -231,7 +256,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 
 	c, err := FindConnection(app, row.GetString("connection"))
 	if err != nil || !c.Enabled {
-		return fail(newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available."), nil)
+		return fail(missing(err, newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available.")), nil)
 	}
 
 	p, ok := ProviderFor(c.Type)
@@ -239,20 +264,17 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 		return fail(newErr(http.StatusNotFound, "unknown_connection", "That single sign-on connection is not available."), nil)
 	}
 
-	id, err := p.Complete(ctx, c, CompleteInput{
-		CallbackURL: in.CallbackURL, Nonce: row.GetString("nonce"), CodeVerifier: row.GetString("verifier"),
-		Method: in.Method, Query: in.Query, Form: in.Form,
-	})
+	id, proof, err := completeFresh(ctx, p, c, row, in)
 	if err != nil {
 		if e, ok := AsError(err); ok {
-			return fail(e, nil)
+			return fail(e, map[string]any{"detail": e.Message}) // the browser gets only the code
 		}
 
-		return fail(newErr(http.StatusBadGateway, "provider_failed", "The identity provider could not complete the sign-in."),
+		return fail(newErr(http.StatusBadGateway, "provider_failed", "The identity provider could not complete the sign-in.").asFault(len(in.Query.Get("code")) <= maxCode),
 			map[string]any{"error": err.Error()})
 	}
 
-	out, err := ProvisionLogin(app, ctx, in.IP, c, id)
+	out, err := provisionAndTell(app, ctx, in.IP, c, id)
 	if err != nil {
 		if e, ok := AsError(err); ok {
 			return fail(e, map[string]any{"subject": id.Subject})
@@ -276,6 +298,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 	done.Set("bindHash", row.GetString("bindHash"))
 	done.Set("returnTo", row.GetString("returnTo"))
 	done.Set("phase", phaseDone)
+	done.Set("nonce", proof) // the pending row's nonce is spent; see fresh.go
 	done.Set("codeHash", hash(code))
 	done.Set("recordRef", out.User.Id)
 	done.Set("collectionRef", out.User.Collection().Id)
@@ -287,7 +310,7 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 
 	_ = core.WriteSSOAudit(app, core.WithAuditContext(ctx, core.NewSelfAuditActor(out.User), in.IP), core.AuditActionSSOLogin,
 		core.CollectionNameSSOConnections, c.Id, map[string]any{
-			"orgId": c.OrgId, "connection": c.Id, "created": out.Created, "linked": out.Linked,
+			"orgId": c.OrgId, "connection": c.Id, "created": out.Created, "linked": out.Linked, "groups": id.GroupsState,
 		})
 
 	res.Code = code
@@ -296,39 +319,40 @@ func Callback(app core.App, ctx context.Context, in CallbackInput) *CallbackResu
 }
 
 // Exchange trades the one-time code (and the browser's binding value) for the
-// signed-in account. The caller issues the auth response.
-func Exchange(app core.App, code, bindValue string) (*core.Record, error) {
+// signed-in account and the proof of CallbackInput.CheckFresh. The caller issues
+// the auth response.
+func Exchange(app core.App, code, bindValue string) (*core.Record, string, error) {
 	bad := newErr(http.StatusBadRequest, "invalid_code", "The sign-in code is not valid.")
 
 	if code == "" || len(code) > 200 {
-		return nil, bad
+		return nil, "", bad
 	}
 
 	row, err := app.FindFirstRecordByData(core.CollectionNameSSOFlows, "codeHash", hash(code))
 	if err != nil || row.GetString("phase") != phaseDone {
-		return nil, bad
+		return nil, "", missing(err, bad)
 	}
 
 	// used once, even when the checks below fail
 	if err := app.UnsafeWithoutHooks().Delete(row); err != nil {
-		return nil, bad
+		return nil, "", missing(err, bad)
 	}
 
 	if row.GetDateTime("expires").Time().Before(time.Now()) || !sameHash(row.GetString("bindHash"), hash(bindValue)) {
-		return nil, bad
+		return nil, "", bad
 	}
 
 	col, err := app.FindCachedCollectionByNameOrId(row.GetString("collectionRef"))
 	if err != nil {
-		return nil, bad
+		return nil, "", missing(err, bad)
 	}
 
 	user, err := app.FindRecordById(col, row.GetString("recordRef"))
 	if err != nil {
-		return nil, bad
+		return nil, "", missing(err, bad)
 	}
 
-	return user, nil
+	return user, row.GetString("nonce"), nil
 }
 
 // SafeReturnTo validates a return target: a path of this server ("/..."), or an

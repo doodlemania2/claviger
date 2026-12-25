@@ -55,6 +55,7 @@ only a hash is stored. `POST /api/oidc/clients/{id}/secret` replaces it.
 | `allowDeviceFlow` | Off by default. Lets the client use the [device authorization grant](#device-authorization-grant) (RFC 8628). |
 | `idTokenSeconds` | Lifetime of the ID token, 60 to 3600 seconds (empty or 0: 3600). For a relying party that sends the ID token as its API bearer token. A refresh returns a new ID token each time, so a short value costs the client one refresh per period. |
 | `refreshGraceSeconds` | How long after a refresh the client may present the rotated refresh token again, because the response was lost on the way (1 to 120 seconds; empty or 0: 10). Only the same client, and only while the new pair is unused. Widen it only for a client on a slow path whose retry lands after 10 seconds: within the window, a copied rotated token can be redeemed once, and the real client is then signed out instead of the reuse being detected. |
+| `requireFreshSignIn` | Off by default. Every sign-in to this client is a new one, as if each request had `prompt=login`, whatever the request says: an account that is already signed in to the browser is never used, `prompt=none` answers `login_required`, and [providers](#a-new-sign-in-at-a-provider) are asked for a new sign-in too. For apps on shared devices. |
 | `disabled` | Refuses the client everywhere without deleting it. |
 
 Clients are the `_oauthClients` system collection (superusers only). Changes are audited; the secret hash is
@@ -213,6 +214,10 @@ credentials: it re-checks that the Claviger session behind the chosen account is
 banned, then issues the code with the original `auth_time`, `acr`, `amr` and the same `sid` (so revoking that
 session ends every client's refresh chain at once).
 
+A code is good for its session only: once the sign-in behind it has ended (logout, revocation, a ban), the token
+endpoint refuses the code, and a logout also voids the session's authorize requests that wait for consent and its
+approved devices that have not collected their tokens.
+
 Which account carries a request:
 
 - **One account can** (the others belong to another auth collection, are not members of the client's
@@ -235,19 +240,95 @@ Which account carries a request:
   credentials. A sign-in replaces the browser's session for **that account** only (new cookie value, old row
   deleted) and adds to the others; a sixth account pushes out the oldest one from the browser (its Claviger session
   stays alive for the relying parties that hold it).
+  This reaches the "Continue with ..." buttons too: see [below](#a-new-sign-in-at-a-provider).
 - **`prompt=consent`** shows the consent page again for a client that is not first party.
 
 An account leaves the chooser when its Claviger session is revoked or expires (the user, an administrator, a
 password change, a ban), when it is banned or deleted (re-checked on every use, so this is immediate), after 12
 hours, when the chooser signs it out, and on `end_session`:
 
-- with an `id_token_hint`, only the account named by the hint's `sid` signs out (its Claviger session and every
-  OIDC token issued under it are revoked); the browser's other accounts stay, and the cookie is rewritten without it;
+- with an `id_token_hint`, only the account named by the hint signs out: the Claviger session of its `sid` and every
+  OIDC token issued under it are revoked, and so is a newer sign-in of the same account in this browser (see
+  [Logout](#logout)); the browser's other accounts stay, and the cookie is rewritten without it;
 - without a hint, nothing says who is leaving, so Claviger shows a confirmation form first, and only the person's
   confirmation signs every account of the browser out and clears the cookie (a hostile page can no longer sign a
   user out of all accounts by itself);
 - the chooser's "Sign out" and "Sign out of all accounts" do the same for one or all accounts, and need the
   request's browser binding.
+
+### A new sign-in at a provider
+
+A provider with a session of its own answers "Continue with ..." without asking anybody. So when the request has
+`prompt=login` or a `max_age`, the server asks the provider for a new sign-in and checks the answer, before it
+touches an account. Sign-ins for a request without them are unchanged.
+
+| Provider | Asked with | Says when the person signed in |
+| --- | --- | --- |
+| Microsoft | [`prompt=login`](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) (credentials are always asked) | `auth_time`, when the app registration has that [optional claim](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) |
+| Google | `prompt=select_account`. Google has [no `prompt=login` or `max_age`](https://developers.google.com/identity/openid-connect/openid-connect) and [does not support asking again](https://developers.google.com/identity/siwg/security-bundle): it shows the account chooser, and a signed-in account may not be asked for a password | `auth_time`, when [session age claims](https://developers.google.com/identity/siwg/security-bundle) are on for the app |
+| Apple | Nothing: Apple [documents](https://developer.apple.com/documentation/signinwithapplerestapi/request-an-authorization-to-the-sign-in-with-apple-server.) no such parameter | Not documented; used when it is there |
+| OpenID Connect (`oidc`, `oidc2`, `oidc3`) | `prompt=login` and `max_age=0` | `auth_time`, required by the specification when `max_age` is sent |
+| Other OAuth2 providers | Nothing: there is no common way | No |
+| An organization's [identity provider](inbound-sso.md) | The same by issuer; SAML with `ForceAuthn` | `auth_time`; SAML `AuthnInstant` |
+
+What Claviger does with the answer:
+
+| The provider says | Default | With `requireAuthTime` |
+| --- | --- | --- |
+| A new sign-in (up to five minutes before the person left for the provider, for clocks that are off) | Accepted | Accepted |
+| An older one: Microsoft, OpenID Connect | Refused | Refused |
+| An older one: Google, Apple, SAML, which may not ask again | Accepted, with a warning in the log | Refused |
+| Nothing | Accepted, with a warning in the log | Refused |
+
+A refusal has `data.oauth2.code` `oauth2_not_fresh`, or `sso_error=not_fresh`, and the page says to sign out at the
+provider first. **`requireAuthTime`** is off by default because it locks everybody out when the provider does not say.
+Turn the claim on at the provider first, then the switch "Refuse a sign-in that is not proven new" in the provider's
+settings (`"requireAuthTime": true` in its `extra`, or in the `config` of an organization's connection). **For
+Microsoft, do both**: until then, a person at the browser who removes `prompt=login` from the Microsoft address gets
+in through a live Microsoft session, and only a log line says that nothing was proven.
+
+This includes a generic OpenID Connect provider (`oidc`, `oidc2`, `oidc3`) that leaves `auth_time` out although the
+specification requires it after `max_age`: its sign-ins pass with a warning unless `requireAuthTime` is set.
+
+The demand is read from the stored authorize request, and the request accepts a provider sign-in only if it was made
+for that request, so changing the page's calls does not drop it.
+
+### What an app can conclude about a sign-in
+
+`prompt=login` and `max_age` are part of an address that the client sends the browser to, so the person at the browser
+can remove them. An app that must know who is there checks its ID token:
+
+- **`auth_time`** is always present: when the person signed in **to Claviger**. For a provider sign-in that is when they
+  came back, even if the provider asked nothing.
+- **`amr`** contains `fed` when a provider vouched for the person (`pwd` means that they typed a password here). The
+  [registry of amr values](https://www.iana.org/assignments/authentication-method-reference-values/) has none for
+  this; `fed` is the value Microsoft Entra ID uses. The `acr` of such a sign-in is unchanged.
+- **`provider_auth_time`** (Claviger's own claim) is when the person signed in **at the provider**, as the provider
+  says, in seconds like `auth_time`. It is absent when no provider was used or when the provider does not say.
+
+After asking for a new sign-in, with `t` the moment the app sent the browser away and a few minutes for clocks:
+
+1. `auth_time` before `t`: refuse, the demand was dropped.
+2. No `fed` in `amr`: the person signed in anew.
+3. `fed`, and `provider_auth_time` is not before `t`: the person signed in anew, at the provider.
+4. `fed`, and `provider_auth_time` is older or absent: **not proven**. The app decides: accept it, or ask for something
+   the provider cannot answer (a passkey, a PIN of the app).
+
+**Microsoft with a single tenant's URLs:** besides the optional claim, `auth_time` needs the `openid` scope. Claviger
+requests it for a demanded sign-in, and always with the multi-tenant URLs or an `idTokenEmailClaim`. An ordinary sign-in
+with a single tenant's URLs asks for `User.Read` only, so it has no `provider_auth_time`: not proven, also when the
+person removed the demand. Claviger does not add the scope there, because `openid` is
+[a permission of its own](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc#the-openid-scope) and
+Microsoft [asks for consent](https://learn.microsoft.com/en-us/entra/identity-platform/consent-types-developer#requesting-individual-user-consent)
+to what nobody approved yet. A tenant that approved only `User.Read` could see a new prompt, or be blocked by it where
+users may not consent. Grant admin consent for `openid` before an app demands new sign-ins there.
+
+The provider's time is a claim of its own and not `auth_time`, because apps compare `auth_time` with their clock: with
+an old or missing value they would refuse everybody who uses such a provider. A refresh and a silent sign-in repeat
+all three values. Do not read a missing `provider_auth_time` as a failed sign-in: most providers never say.
+
+To not depend on the address at all, set `requireFreshSignIn` on the client. Together with `requireAuthTime` on its
+providers, that closes both edits: ours and the provider's.
 
 **Nothing about the other accounts reaches a relying party.** The accounts are listed only on the chooser page,
 which is same-origin and sits behind the `HttpOnly` cookie and the per-request browser binding (the chooser's
@@ -432,9 +513,10 @@ failing is a `Warn`).
 | `email`, `email_verified` | With the `email` scope. |
 | `name`, `preferred_username`, `updated_at` | With the `profile` scope, when the collection has `name` / `username` fields. |
 | `sid` | The Claviger session id (#93). Revoking the session ends the refresh chain. |
-| `auth_time` | When the user signed in. |
+| `auth_time` | When the user finished signing in here (after the second factor, or on the return from a provider), in whole seconds. A refresh keeps it, and single sign-on repeats the old one: an app that needs a new one must send `prompt=login`. |
 | `acr` | `urn:claviger:acr:passkey` (fresh passkey assertion), `urn:claviger:acr:mfa` (TOTP or MFA completed), `urn:claviger:acr:sms` (a code sent by text message), else `urn:claviger:acr:password`. Kept across refreshes. |
-| `amr` | `["hwk","user"]` for a passkey; `["pwd"]`; `["pwd","otp","mfa"]` for password plus authenticator app; `["pwd","mfa"]` for collection MFA; `["otp"]` for email OTP; `["sms"]` for a code sent by text message ([sms-sign-in.md](sms-sign-in.md)). |
+| `amr` | `["hwk","user"]` for a passkey; `["pwd"]`; `["pwd","otp","mfa"]` for password plus authenticator app; both methods plus `mfa` for collection MFA, such as `["pwd","otp","mfa"]` (`["pwd","mfa"]` for a session from before this was kept); `["otp"]` for email OTP; `["sms"]` for a code sent by text message ([sms-sign-in.md](sms-sign-in.md)); `["fed"]` for a provider or an organization's single sign-on. |
+| `provider_auth_time` | When the person signed in at the provider, as the provider says. Absent when no provider was used or it does not say. See [what an app can conclude](#what-an-app-can-conclude-about-a-sign-in). |
 | `phone_number`, `phone_number_verified` | With the `phone` scope, for a collection that signs in by text message ([sms-sign-in.md](sms-sign-in.md)). |
 
 Access tokens are not revocable offline: a revoked session or ban stops refresh, userinfo and introspection at
@@ -484,8 +566,31 @@ redacted from audit entries and never returned by an API.
 `/oidc/end_session?id_token_hint=...&post_logout_redirect_uri=...&state=...` revokes the Claviger session named
 by the hint's `sid` (so every client holding that session loses its refresh chain), then redirects to the
 registered `post_logout_redirect_uri`. Only that account signs out of the browser; its other accounts stay (see
-[the chooser](#single-sign-on-and-the-account-chooser)). Without an `id_token_hint` nothing identifies the
-account, so a confirmation form is shown; once the person confirms, every account of the browser signs out and the
+[the chooser](#single-sign-on-and-the-account-chooser)).
+
+The session in the hint always ends, also when the hint has expired. The hint may be older than the browser's current
+sign-in, though. What else ends depends on whether the single sign-on cookie came along:
+
+- **With the cookie** (the app sends the browser here), every sign-in of the hint's account in **this browser** ends,
+  not only the one in the hint, if the hint was issued **in the last hour** (`iat`) or the request is a **POST from
+  this site**. With an older hint in a GET, a newer sign-in only ends after the person confirms: the answer is a
+  redirect to the confirmation page, which keeps the `post_logout_redirect_uri` and `state`. Any page can link to
+  `end_session` with an ID token from the browser's history, and the cookie goes along; that must not end a sign-in
+  the token does not name.
+- **Without it** (a request from the app's server, a phone app's background call, a form or `fetch` POST from another
+  site, which does not carry a `SameSite=Lax` cookie), only the session in the hint ends. An ID token is not proof
+  of who is asking, so an old or stolen one never signs out the account's other browsers and devices.
+
+So send the browser to `end_session` with a GET navigation, as the RP-Initiated Logout specification describes, and
+use a background call only as an addition. Send the ID token of the last refresh: then nobody is asked anything. An
+app whose ID token names the browser's current sign-in is never asked either, however old the token is. The hint works in a form POST body with nothing else, and after it has
+expired. One signed with a key that has been rotated out (after its grace period) answers 400 and ends nothing.
+
+A device that was approved from the browser's sign-in ([device grant](#device-authorization-grant)) carries the `sid`
+of that sign-in, so it signs out with it, and an approval that the device has not collected is void.
+
+Without an `id_token_hint` nothing identifies the
+account, so a confirmation form is shown, which says that it signs out of every app in this browser; once the person confirms, every account of the browser signs out and the
 redirect happens.
 
 ## Audit

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Prints the -profile arguments of coverfloor and changedlines for the profiles under $1/<artifact>/.
+# The apis groups measure other packages too (-coverpkg in test.yml), so they are named apis@<file>.
+set -eu
+found=0
+for f in "$1"/*/*.out; do
+  [ -f "$f" ] || continue
+  found=1
+  case "${f##*/}" in
+    cover-apis-*) printf -- '-profile apis@%s ' "$f" ;;
+    *) printf -- '-profile %s ' "$f" ;;
+  esac
+done
+[ "$found" = 1 ] || { echo "profile_args: no profiles under $1" >&2; exit 1; }

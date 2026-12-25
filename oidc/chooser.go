@@ -164,7 +164,7 @@ func (m *module) loadFlow(e *core.RequestEvent, flow, ref string) (*pendingFlow,
 		}
 
 		return &pendingFlow{
-			client: client, clientID: client.ClientID, reload: deviceVerifyURL(ref),
+			client: client, maxAge: client.maxAge(nil), clientID: client.ClientID, reload: deviceVerifyURL(ref),
 			proceed: func(en *ssoEntry) (string, error) {
 				return m.deviceAuthenticate(row, en.account, grantAuth{
 					sid: en.row.Sid, acr: en.row.Acr, amr: parseList(en.row.Amr), authTime: en.row.AuthTime.Time(),

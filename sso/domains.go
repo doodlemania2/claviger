@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
@@ -72,35 +71,17 @@ func DomainMatches(values []string, token string) bool {
 // CheckDomain looks for the claim's TXT record (at the domain and at
 // _claviger.<domain>) and, when it is there, marks the claim verified. It
 // returns whether the claim is verified afterwards. A claim that is already
-// verified is returned as is, without a lookup.
+// verified is looked up only when its record was missing (domain_recheck.go).
 //
 // A domain is verified for one organization only: when another one already
 // holds it, the answer is a 409 and nothing changes.
 func CheckDomain(app core.App, ctx context.Context, rec *core.Record) (bool, error) {
 	if rec.GetString("status") == core.SSODomainVerified {
-		return true, nil
+		return true, recheckMissing(app, ctx, rec)
 	}
 
 	domain := rec.GetString("domain")
-	token := rec.GetString("token")
-
-	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	found := false
-
-	for _, name := range []string{domain, ChallengeLabel + domain} {
-		values, err := resolver().LookupTXT(lctx, name)
-		if err != nil {
-			continue // not found, or the lookup failed: both mean "not proven"
-		}
-
-		if DomainMatches(values, token) {
-			found = true
-
-			break
-		}
-	}
+	found := lookupClaim(ctx, domain, rec.GetString("token")) == txtFound
 
 	rec.Set("lastCheckedAt", types.NowDateTime())
 
@@ -118,6 +99,7 @@ func CheckDomain(app core.App, ctx context.Context, rec *core.Record) (bool, err
 	}
 
 	err := app.RunInTransaction(func(tx core.App) error {
+		clearMissing(rec)
 		rec.Set("status", core.SSODomainVerified)
 		rec.Set("verifiedAt", types.NowDateTime())
 
@@ -134,6 +116,27 @@ func CheckDomain(app core.App, ctx context.Context, rec *core.Record) (bool, err
 	}
 
 	return true, nil
+}
+
+// recheckMissing looks a verified claim up at once when its record was missing.
+func recheckMissing(app core.App, ctx context.Context, rec *core.Record) error {
+	if rec.GetDateTime("missingSince").IsZero() || lookupClaim(ctx, rec.GetString("domain"), rec.GetString("token")) != txtFound {
+		return nil
+	}
+
+	fresh, err := updateClaim(app, ctx, rec.Id, func(r *core.Record) string {
+		clearMissing(r)
+		r.Set("lastCheckedAt", types.NowDateTime())
+
+		return core.AuditActionSSODomainRestored
+	})
+	if err != nil {
+		return err
+	}
+
+	rec.Load(fresh.FieldsData())
+
+	return nil
 }
 
 // Route is where a verified domain sends its people.

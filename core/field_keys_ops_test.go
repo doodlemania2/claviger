@@ -13,6 +13,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/tests"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/types"
 )
 
@@ -465,7 +466,8 @@ func TestRotateFieldKeysFailsOnUndecryptableRowWithoutLosingTheOthers(t *testing
 			break
 		}
 	}
-	if _, err := app.DB().NewQuery("UPDATE {{" + col.Name + "}} SET phone=(SELECT phone FROM {{" + col.Name + "}} WHERE id={:a}) WHERE id={:b}").
+	if _, err := app.DB().NewQuery("UPDATE {{" + col.Name + "}} SET phone=" +
+		dialect.SelfSubquery(core.DialectOf(app), "phone", "SELECT phone FROM {{"+col.Name+"}} WHERE id={:a}") + " WHERE id={:b}").
 		Bind(dbx.Params{"a": a, "b": b}).Execute(); err != nil {
 		t.Fatal(err)
 	}

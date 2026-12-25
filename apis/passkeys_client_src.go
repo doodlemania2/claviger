@@ -109,7 +109,7 @@ export const ceremonyDomain = (err) => (err && err.ceremony && err.ceremony.doma
 export const helpers = { b64uToBuf, bufToB64u, decodePublicKeyOptions, encodeAttestation, encodeAssertion, classifyCeremonyError, withCeremony, ceremonyKind, ceremonyDomain };
 
 export class PasskeysClient {
-  constructor({ baseUrl, collection, authToken, onToken, getCaptchaToken } = {}) {
+  constructor({ baseUrl, collection, authToken, onToken, getCaptchaToken, signInRef } = {}) {
     if (!baseUrl) throw new Error("baseUrl is required");
     if (!collection) throw new Error("collection is required");
     this.baseUrl = baseUrl.replace(/\/+$/, "");
@@ -121,6 +121,9 @@ export class PasskeysClient {
     // requests that may need a captcha (see auth-methods "captcha"). The token
     // is sent as the X-Captcha-Token header.
     this.getCaptchaToken = getCaptchaToken || null;
+    // set by the hosted OpenID Connect page only: the request it signs in for,
+    // so that the sign-in counter knows the app (same origin, never needed elsewhere)
+    this.signInRef = signInRef || null;
   }
 
   async _captchaHeaders(action) {
@@ -162,6 +165,7 @@ export class PasskeysClient {
       opts.headers["Content-Type"] = "application/json";
     }
     if (this.authToken) opts.headers["Authorization"] = this.authToken;
+    if (this.signInRef) opts.headers["X-Claviger-Sign-In"] = this.signInRef;
     const res = await fetch(path, opts);
     const text = await res.text();
     let body = null;

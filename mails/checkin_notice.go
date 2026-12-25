@@ -25,5 +25,5 @@ func SendCheckinNotice(app core.App, n *core.CheckinNotice) (int, error) {
 		prefix = "checkinOverride"
 	}
 
-	return sendPastoralNotice(app, prefix, n.Org, "", n.Recipients)
+	return sendOrgNotice(app, prefix, n.Org, nil, n.Recipients)
 }

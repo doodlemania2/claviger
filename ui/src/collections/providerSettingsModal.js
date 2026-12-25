@@ -172,6 +172,7 @@ function providerSettingsModal(providerConfig, settings) {
                         );
                     }
                 },
+                () => app.components.freshSignInOption(providerInfo, settings.namePrefix, data), // fork
             ),
         ),
         t.footer(

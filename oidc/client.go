@@ -98,6 +98,7 @@ type Client struct {
 	OrgID           string        // optional org binding (#79a)
 	AllowDeviceFlow bool          // the device authorization grant (RFC 8628, #96)
 	IDTokenTTL      time.Duration // per-client ID token lifetime; 0 = IDTokenLifetime
+	RequireFresh    bool          // every sign-in is a new one (requireFreshSignIn, fresh.go)
 	devMode         bool
 }
 
@@ -117,6 +118,7 @@ func (s *Store) clientFromRecord(rec *core.Record) *Client {
 		Alg:             rec.GetString("signingAlg"),
 		OrgID:           rec.GetString("org"),
 		AllowDeviceFlow: rec.GetBool("allowDeviceFlow"),
+		RequireFresh:    rec.GetBool("requireFreshSignIn"),
 		IDTokenTTL:      time.Duration(rec.GetInt("idTokenSeconds")) * time.Second,
 		devMode:         s.app.IsDev(),
 	}
@@ -150,7 +152,7 @@ func (s *Store) findClient(clientID string) (*Client, error) {
 
 	rec, err := s.app.FindFirstRecordByData(core.CollectionNameOAuthClients, "clientId", clientID)
 	if err != nil {
-		return nil, errors.New("unknown client")
+		return nil, notFound(err, errors.New("unknown client"))
 	}
 
 	c := s.clientFromRecord(rec)

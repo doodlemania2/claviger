@@ -37,9 +37,15 @@ func RemoveSquatterCredentials(app App, record *Record) error {
 // RemoveSquatterMemberships deletes the organization memberships and the live
 // recovery codes of record: access to organizations the pre-registerer got
 // (invited, added by a manager, or self-enrolled) for an account that is not
-// theirs after all. Not called by the SSO takeover, which is about to grant its
-// own membership.
+// theirs after all.
 func RemoveSquatterMemberships(app App, record *Record) error {
+	return RemoveSquatterMembershipsExcept(app, record, "")
+}
+
+// RemoveSquatterMembershipsExcept is RemoveSquatterMemberships that keeps the
+// membership of one org: the SSO takeover keeps the one of the connection's own
+// org, which vouches for the person (it may have been provisioned for them).
+func RemoveSquatterMembershipsExcept(app App, record *Record, keepOrg string) error {
 	for _, name := range []string{CollectionNameOrgMembers, CollectionNameRecoveryCodes} {
 		rows, err := app.FindAllRecords(name, dbx.HashExp{"user": record.Id})
 		if err != nil {
@@ -47,13 +53,58 @@ func RemoveSquatterMemberships(app App, record *Record) error {
 		}
 
 		for _, row := range rows {
-			if err := app.Delete(row); err != nil {
+			if keepOrg != "" && name == CollectionNameOrgMembers && row.GetString("org") == keepOrg {
+				continue
+			}
+
+			// the last owner goes too, with a warning (noteLastOwnerRemoved)
+			if name == CollectionNameOrgMembers {
+				if err := noteLastOwnerRemoved(app, row); err != nil {
+					return err
+				}
+			}
+
+			if err := app.WithContext(withOrgDeletion(app.Context())).Delete(row); err != nil {
 				return err
 			}
 		}
 	}
 
 	return nil
+}
+
+// AuditActionOrgOwnerLost is the audit action of a takeover that leaves an
+// organization without an owner. The target is the organization.
+const AuditActionOrgOwnerLost = "org_owner_lost"
+
+// noteLastOwnerRemoved logs and audits that a takeover removes the last owner of an org.
+// Refusing instead would fail the owner's proof for good, and an owner
+// membership left behind lets the staff of that org recover the account.
+func noteLastOwnerRemoved(app App, member *Record) error {
+	org := member.GetString("org")
+	if !isActiveOrgOwner(member) || countOtherActiveOwners(app, org, member.Id) != 0 {
+		return nil
+	}
+
+	app.Logger().Warn("An organization lost its last owner: that account was pre-registered and its real owner took it over. "+
+		"A superuser must name a new owner.", "orgId", org, "recordId", member.GetString("user"))
+
+	if !auditAvailable(app) {
+		return nil
+	}
+
+	entry := &AuditEntry{
+		Action:         AuditActionOrgOwnerLost,
+		CollectionName: CollectionNameOrgs,
+		RecordId:       org,
+		Meta:           map[string]any{"orgId": org, "user": member.GetString("user")},
+	}
+	if c, err := app.FindCachedCollectionByNameOrId(CollectionNameOrgs); err == nil {
+		entry.CollectionId = c.Id
+	}
+	applyAuditContext(app.Context(), entry)
+
+	return WriteAuditEntry(app, app.Context(), entry, nil)
 }
 
 // lockRecordRow takes the row lock of record with a write that changes nothing.

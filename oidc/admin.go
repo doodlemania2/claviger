@@ -92,6 +92,7 @@ type clientBody struct {
 	SigningAlg      string   `json:"signingAlg"`
 	Org             string   `json:"org"`
 	AllowDeviceFlow bool     `json:"allowDeviceFlow"`
+	RequireFresh    bool     `json:"requireFreshSignIn"`
 	IDTokenSeconds  int      `json:"idTokenSeconds"`
 	RefreshGrace    int      `json:"refreshGraceSeconds"`
 	LogoURI         string   `json:"logoUri"`
@@ -132,6 +133,7 @@ func (m *module) createClient(e *core.RequestEvent) error {
 	rec.Set("signingAlg", body.SigningAlg)
 	rec.Set("org", body.Org)
 	rec.Set("allowDeviceFlow", body.AllowDeviceFlow)
+	rec.Set("requireFreshSignIn", body.RequireFresh)
 	rec.Set("idTokenSeconds", body.IDTokenSeconds)
 	rec.Set("refreshGraceSeconds", body.RefreshGrace)
 	rec.Set("logoUri", body.LogoURI)

@@ -10,7 +10,8 @@ import (
 
 // Logout CSRF (L6). RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0)
 // with an id_token_hint is proof the relying party holds a token the browser's
-// session issued, so it signs that account out as before. A request without
+// session issued, so it signs that account out as before (an old hint does not
+// reach a newer sign-in without asking, see endBrowserSessions). A request without
 // one carries nothing but the browser's ambient single sign-on cookie, which a
 // cross-site top-level GET sends (SameSite=Lax); honouring it would let any page
 // sign the user out everywhere and revoke the tokens of every relying party. The
@@ -48,8 +49,12 @@ func (m *module) endSessionGate(e *core.RequestEvent, r *http.Request) (*http.Re
 		return r, false
 	}
 
-	if err := r.ParseForm(); err != nil || r.Form.Get("id_token_hint") != "" || ssoCookieValue(r) == "" {
+	if err := r.ParseForm(); err != nil || ssoCookieValue(r) == "" {
 		return r, false // the library decides; with no cookie there is nothing to revoke
+	}
+
+	if r.Form.Get("id_token_hint") != "" {
+		return withLogoutRequest(r), false
 	}
 
 	if r.Method == http.MethodPost && m.logoutConfirmed(e, r) {

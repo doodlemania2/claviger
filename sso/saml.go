@@ -7,12 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +37,9 @@ import (
 //   - an assertion ID replay cache;
 //   - the mapping of NameID and attributes to an Identity.
 //
-// Unsolicited (IdP-initiated) responses, unsigned responses, encrypted
-// assertions and signed AuthnRequests are not supported.
+// The service provider side (metadata, request signing) is in saml_sp.go, its
+// keys in saml_keys.go and the decryption of assertions in saml_encryption.go.
+// Unsolicited (IdP-initiated) and unsigned responses are not supported.
 
 const (
 	typeSAML = "saml"
@@ -134,6 +133,12 @@ type samlSettings struct {
 	// connection's verified domains, so the email it asserts counts as
 	// verified (it may be linked to an existing account).
 	EmailAuthoritative bool
+
+	// SignRequests signs the AuthnRequests; EncryptedAssertions publishes a
+	// key for the assertions and accepts encrypted ones (saml_keys.go).
+	SignRequests        bool
+	EncryptedAssertions bool
+	RequireEncrypted    bool
 }
 
 func cfgString(m map[string]any, k string) string {
@@ -158,6 +163,7 @@ func samlConfig(c *Connection) samlSettings {
 	}
 
 	s.EmailAuthoritative, _ = c.Config["emailAuthoritative"].(bool)
+	s.readKeyOptions(c)
 
 	p := samlPresets[s.Preset]
 
@@ -189,10 +195,8 @@ func firstNonEmpty(v ...string) string {
 func (samlProvider) Validate(c *Connection) error {
 	s := samlConfig(c)
 
-	if s.Preset != "" {
-		if _, ok := samlPresets[s.Preset]; !ok {
-			return fmt.Errorf("unknown preset %q (okta, entra or google)", s.Preset)
-		}
+	if err := checkSAMLOptions(c, s); err != nil {
+		return err
 	}
 
 	sources := 0
@@ -408,104 +412,6 @@ func TestSAML(ctx context.Context, c *Connection) error {
 	return err
 }
 
-// ---- service provider ----------------------------------------------------------------
-
-// SAMLMetadataPath is the path of a connection's SP metadata.
-func SAMLMetadataPath(connectionId string) string {
-	return "/api/sso/" + connectionId + "/saml/metadata"
-}
-
-const callbackSuffix = "/api/sso/callback"
-
-func serviceProvider(c *Connection, s samlSettings, callbackURL string, idp *saml.EntityDescriptor) (*saml.ServiceProvider, error) {
-	base, ok := strings.CutSuffix(callbackURL, callbackSuffix)
-	if !ok {
-		return nil, errors.New("unexpected callback URL")
-	}
-
-	metaURL, err := url.Parse(base + SAMLMetadataPath(c.Id))
-	if err != nil {
-		return nil, err
-	}
-
-	acs, err := url.Parse(callbackURL)
-	if err != nil {
-		return nil, err
-	}
-
-	sp := &saml.ServiceProvider{
-		EntityID:    firstNonEmpty(s.SPEntityID, metaURL.String()),
-		MetadataURL: *metaURL,
-		AcsURL:      *acs,
-		IDPMetadata: idp,
-		// the response must answer an AuthnRequest of this flow
-		AllowIDPInitiated:                false,
-		AuthnNameIDFormat:                saml.EmailAddressNameIDFormat,
-		AssertionConsumerServiceBindings: []string{saml.HTTPPostBinding},
-		MetadataOmitValidUntil:           true,
-		RejectUnknownConditions:          true,
-		RejectSHA1Signatures:             true,
-		RejectExpiredIDPMetadata:         true,
-		ReplayCache:                      replays,
-		HTTPClient:                       idpClient(),
-	}
-
-	return sp, nil
-}
-
-// SAMLServiceProviderMetadata renders the SP metadata a person gives to the
-// identity provider: the entity id and the assertion consumer service.
-func SAMLServiceProviderMetadata(c *Connection, callbackURL string) ([]byte, error) {
-	s := samlConfig(c)
-
-	sp, err := serviceProvider(c, s, callbackURL, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	md := sp.Metadata()
-
-	// plain HTTP-POST ACS, no signing or encryption keys are published
-	out, err := xml.MarshalIndent(md, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-
-	return append([]byte(xml.Header), out...), nil
-}
-
-func (samlProvider) Begin(ctx context.Context, c *Connection, in BeginInput) (*BeginOutput, error) {
-	s := samlConfig(c)
-
-	idp, err := idpDescriptor(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-
-	sp, err := serviceProvider(c, s, in.CallbackURL, idp)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := sp.MakeAuthenticationRequest(ssoLocation(idp), saml.HTTPRedirectBinding, saml.HTTPPostBinding)
-	if err != nil {
-		return nil, err
-	}
-
-	// the request id is derived from the flow's nonce: the response must
-	// answer THIS flow (InResponseTo), whichever browser carries it
-	req.ID = requestID(in.Nonce)
-
-	u, err := req.Redirect(in.State, sp)
-	if err != nil {
-		return nil, err
-	}
-
-	return &BeginOutput{RedirectURL: u.String()}, nil
-}
-
-func requestID(nonce string) string { return "id-" + nonce }
-
 func (samlProvider) Complete(ctx context.Context, c *Connection, in CompleteInput) (*Identity, error) {
 	if in.Method != http.MethodPost {
 		return nil, newErr(http.StatusBadRequest, "invalid_response", "The identity provider sent no SAML response.")
@@ -536,19 +442,33 @@ func (samlProvider) Complete(ctx context.Context, c *Connection, in CompleteInpu
 	// the ReplayCache is per connection
 	sp.ReplayCache = replayScope{c.Id, replays}
 
-	a, err := sp.ParseXMLResponse(xmlBytes, []string{requestID(in.Nonce)}, sp.AcsURL)
+	if s.EncryptedAssertions {
+		if err := decryptWithSPKeys(sp, c); err != nil {
+			return nil, err
+		}
+	}
+
+	a, err := parseSAMLResponse(sp, s, xmlBytes, requestID(in.Nonce))
 	if err != nil {
-		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The SAML response could not be verified: "+samlFailure(err))
+		return nil, newErr(http.StatusUnauthorized, "invalid_token", "The SAML response could not be verified: "+samlFailure(sp, err))
 	}
 
 	return samlIdentity(s, a)
 }
 
 // samlFailure names the reason without the response contents.
-func samlFailure(err error) string {
+func samlFailure(sp *saml.ServiceProvider, err error) string {
 	var ive *saml.InvalidResponseError
 	if errors.As(err, &ive) && ive.PrivateErr != nil {
 		err = ive.PrivateErr
+	}
+
+	if s := decryptionFailure(sp, err); s != "" {
+		return s
+	}
+
+	if err != nil && strings.Contains(err.Error(), "RequireSignedResponseForCBC") {
+		return "AES-CBC encryption needs a signed response; let the identity provider sign the response, or use AES-GCM"
 	}
 
 	if err != nil && strings.Contains(err.Error(), "signature element not present") {
@@ -578,62 +498,6 @@ func samlFailure(err error) string {
 	}
 
 	return "not accepted"
-}
-
-func samlIdentity(s samlSettings, a *saml.Assertion) (*Identity, error) {
-	if a.Subject == nil || a.Subject.NameID == nil || strings.TrimSpace(a.Subject.NameID.Value) == "" {
-		return nil, newErr(http.StatusBadGateway, "invalid_response", "The SAML response did not identify the person.")
-	}
-
-	nameID := strings.TrimSpace(a.Subject.NameID.Value)
-
-	if a.Subject.NameID.Format == string(saml.TransientNameIDFormat) {
-		// a transient id differs at every sign-in: no account can be linked to it
-		return nil, newErr(http.StatusBadGateway, "invalid_response", "The identity provider sent a transient name id; configure a persistent or email address name id.")
-	}
-
-	attrs := map[string][]string{}
-
-	for _, st := range a.AttributeStatements {
-		for _, at := range st.Attributes {
-			for _, v := range at.Values {
-				if t := strings.TrimSpace(v.Value); t != "" {
-					attrs[at.Name] = append(attrs[at.Name], t)
-				}
-			}
-		}
-	}
-
-	id := &Identity{
-		Subject: nameID,
-		Groups:  attrs[s.GroupsAttribute],
-		Claims:  map[string]any{"nameId": nameID, "issuer": a.Issuer.Value},
-	}
-
-	for k, v := range attrs {
-		if len(v) == 1 {
-			id.Claims[k] = v[0]
-		} else {
-			id.Claims[k] = v
-		}
-	}
-
-	if v := attrs[s.EmailAttribute]; len(v) > 0 {
-		id.Email = v[0]
-	} else if strings.Contains(nameID, "@") {
-		id.Email = nameID
-	}
-
-	if v := attrs[s.NameAttribute]; len(v) > 0 {
-		id.Name = v[0]
-	}
-
-	// SAML has no email_verified. The address is vouched for only when the
-	// connection says the identity provider is authoritative for its
-	// verified domains; the domain itself is checked by ProvisionLogin.
-	id.EmailVerified = s.EmailAuthoritative
-
-	return id, nil
 }
 
 // ---- replay cache ------------------------------------------------------------------------

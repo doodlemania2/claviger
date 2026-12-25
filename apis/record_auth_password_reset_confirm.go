@@ -37,17 +37,25 @@ func recordConfirmPasswordReset(e *core.RequestEvent) error {
 	event.Record = authRecord
 
 	return e.App.OnRecordConfirmPasswordResetRequest().Trigger(event, func(e *core.RecordConfirmPasswordResetRequestEvent) error {
-		authRecord.SetPassword(form.Password)
-
 		wasVerified := authRecord.Verified()
 
 		if !wasVerified {
 			payload, err := security.ParseUnverifiedJWT(form.Token)
 			if err == nil && authRecord.Email() == cast.ToString(payload[core.TokenClaimEmail]) {
+				if err := refuseClaimedEmail(e.RequestEvent, authRecord); err != nil {
+					return err
+				}
+
 				// mark as verified if the email hasn't changed
 				authRecord.SetVerified(true)
+
+				if !authIsRecord(e.Auth, authRecord) {
+					core.ClearSquatterPhone(e.App, authRecord)
+				}
 			}
 		}
+
+		authRecord.SetPassword(form.Password)
 
 		// proving the address is a takeover when the account was unverified:
 		// what a pre-registerer attached goes with the save, in one transaction

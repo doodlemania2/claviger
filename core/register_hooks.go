@@ -186,12 +186,8 @@ func guardRegisterEntry(me *ModelEvent, cfg *PermanentConfig, rec *Record) error
 			break
 		}
 
-		if !registerWriteAllowed(me) {
-			for _, f := range changed {
-				if cfg.isManaged(f) {
-					return registerRefuse("The field %q is set by finalizing the entry and cannot be written directly.", f)
-				}
-			}
+		if err := checkDraftFields(cfg, changed, registerWriteAllowed(me)); err != nil {
+			return err
 		}
 	case ModelEventTypeDelete:
 		if stored, err := me.App.FindRecordById(rec.Collection(), rec.Id); err == nil && cfg.IsFinalized(stored) {

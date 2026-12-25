@@ -14,8 +14,9 @@
 name: Engines
 
 # Report-only CI for the other data stores of #106: CockroachDB, MySQL, SQL Server and libSQL.
-# The tagged suite of tests/pgtests (and, for libSQL, samples of the regular suites) runs against a
-# real server of each engine, the way the `postgres` job of test.yml does for PostgreSQL.
+# The tagged suite of tests/pgtests runs against a real server of each engine, the way the `postgres` job of
+# test.yml does for PostgreSQL. The regular suites on MySQL and libSQL take hours, so they run on manual runs
+# only, and libSQL waits for MySQL: never both at once.
 #
 # Report-only on purpose (owner's decision, 2026-12-05): the jobs run on pushes to master and on
 # manual runs, never on pull requests; they are not in ci-ok's `needs`; and every job is
@@ -107,7 +108,7 @@ jobs:
                 || github.event.pull_request.flow != 0)) }}
     name: mysql 8.4
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
-    timeout-minutes: 45
+    timeout-minutes: 180
     continue-on-error: true
     services:
       mysql:
@@ -134,6 +135,14 @@ jobs:
           set -o pipefail
           go test -tags postgres -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 340
+
+      # The regular suites: every test app is a copy of a template database. The script fails on a
+      # skip that is not in tests/postgres_skip.txt or tests/mysql_skip.txt.
+      - name: Run the regular suites on MySQL
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PG_SUITES_MIN_PASS: "5500"
+        run: scripts/test_postgres_suites.sh
 
   mssql:
     if: >-
@@ -181,13 +190,14 @@ jobs:
   # sqld needs arguments after the image name (namespaces on, an admin port), so it is started
   # with a docker run step. The pure Go Hrana client (tools/libsqlhttp) talks to it over HTTP.
   libsql:
+    needs: mysql # one heavy job at a time; a red mysql does not stop this one
     if: >-
-      ${{ !(github.event_name == 'pull_request'
+      ${{ !cancelled() && !(github.event_name == 'pull_request'
             && (github.event.pull_request.head.repo.full_name != github.repository
                 || github.event.pull_request.flow != 0)) }}
     name: libsql (sqld 0.24.33)
     runs-on: ${{ vars.RUNNER_HEAVY || 'tdp-linux' }}
-    timeout-minutes: 45
+    timeout-minutes: 120
     continue-on-error: true
     env:
       CI_ID: ${{ github.run_id }}-${{ github.job }}
@@ -211,7 +221,9 @@ jobs:
       - name: Start sqld
         run: |
           sqld="sqld-$CI_ID"
+          # every namespace keeps several files open
           docker run -d --name "$sqld" --label "ci.job=$CI_ID" --network "$NET" \
+            --ulimit nofile=65536:65536 \
             ghcr.io/tursodatabase/libsql-server:v0.24.33 \
             /bin/sqld --enable-namespaces --admin-listen-addr 0.0.0.0:8081
           for _ in $(seq 60); do
@@ -227,12 +239,14 @@ jobs:
           go test -tags postgres,libsql -count=1 -v ./tests/pgtests/... | tee engine-test.log || true
           scripts/ci/check_engine_log engine-test.log 320
 
-      # Samples of the regular suites (every test app is a namespace forked from a template);
-      # the full suites were not run on libSQL (docs/datastores.md).
-      - name: Run samples of the regular suites on libSQL
-        run: |
-          go test -count=1 ./core -run '^TestRecord|^TestCollection' -timeout 20m
-          go test -count=1 ./apis -run '^TestRecordCrud' -timeout 30m
+      # The regular suites, in full: every test app is a namespace forked from a template. The
+      # script fails on a skip that is not in tests/libsql_skip.txt and on a run that passes too little.
+      - name: Run the regular suites on libSQL
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PG_SUITES_PACKAGES: ./tests ./core ./apis ./oidc ./cmd ./forms ./mails ./plugins/jsvm ./plugins/migratecmd
+          PG_SUITES_MIN_PASS: "6000"
+        run: scripts/test_postgres_suites.sh
 
       - name: Remove this job's containers
         if: always()

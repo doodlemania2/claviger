@@ -321,6 +321,7 @@ func (app *BaseApp) registerOrgHooks() {
 	})
 
 	app.registerOrgClosureHooks() // #84
+	app.registerSSOHooks()        // #92
 
 	// roles of a deleted tag row are dropped from memberships by the relation
 	// cleanup of the records engine; nothing to do here.

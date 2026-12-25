@@ -11,6 +11,7 @@ func TestPasskeyResetRequiresTOTPWhenEnrolled(t *testing.T) {
 	t.Parallel()
 
 	env := newCeremonyEnv(t)
+	verifyCeremonyUser(env) // an unverified account is taken over instead
 	bearer := totpBearer(t, env, "users", ceremonyIdentity)
 	secret, backup := totpEnroll(t, env, "users", bearer)
 

@@ -2,11 +2,9 @@ package cmd
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,68 +182,19 @@ func CheckFieldKeys(ctx context.Context, dataDir, appKeyEnv string, getenv func(
 // fields ("collectionId|fieldId" -> "collection.field"). skip is non-empty
 // when the database could not be inspected, or holds nothing to check.
 func readFieldKeys(ctx context.Context, dbPath, postgresURL string) (rows []fieldKeysCheckRow, live map[string]string, skip string) {
-	var (
-		db       *sql.DB
-		err      error
-		hasTable int
-	)
-
-	// fork (#106): a libSQL server is not opened here (the check is read only
-	// and offline); the app checks the keys itself when it starts and fails closed
-	if lower := strings.ToLower(strings.TrimSpace(postgresURL)); strings.HasPrefix(lower, "libsql://") ||
-		strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		return nil, nil, "the data database is libSQL: the app checks the keys itself when it starts"
+	src, skip := openFieldKeysDB(ctx, dbPath, postgresURL)
+	if skip != "" {
+		return nil, nil, skip
 	}
+	defer src.db.Close()
 
-	hasTableQuery := "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"
-	keysQuery := "SELECT collectionRef, fieldRef, keyId, kekId, wrapped FROM " + core.CollectionNameFieldKeys
-
-	if postgresURL != "" {
-		// fork (#106): the data lives in Postgres. The connection is opened
-		// read-only, and the pre-feature table check uses the catalog.
-		db, err = sql.Open("pgx", postgresURL)
-		if err != nil {
-			return nil, nil, "cannot open the database: " + redactURL(err, postgresURL)
-		}
-		defer db.Close()
-
-		db.SetMaxOpenConns(1)
-
-		if _, err := db.ExecContext(ctx, "SET default_transaction_read_only = on"); err != nil {
-			return nil, nil, "cannot read the database: " + redactURL(err, postgresURL)
-		}
-
-		hasTableQuery = "SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1"
-		keysQuery = `SELECT "collectionRef", "fieldRef", "keyId", "kekId", "wrapped" FROM "` + core.CollectionNameFieldKeys + `"`
-	} else {
-		abs, err := filepath.Abs(dbPath)
-		if err != nil {
-			return nil, nil, "cannot resolve the database path"
-		}
-
-		if _, err := os.Stat(abs); err != nil {
-			return nil, nil, "no database at " + abs + " yet"
-		}
-
-		u := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro&immutable=1"}
-
-		db, err = sql.Open("sqlite", u.String())
-		if err != nil {
-			return nil, nil, "cannot open the database: " + err.Error()
-		}
-		defer db.Close()
-
-		db.SetMaxOpenConns(1)
-	}
-
-	if err := db.QueryRowContext(ctx, hasTableQuery, core.CollectionNameFieldKeys).Scan(&hasTable); err != nil {
-		return nil, nil, "cannot read the database: " + redactURL(err, postgresURL)
-	}
-	if hasTable == 0 {
+	if !src.hasTable {
 		return nil, map[string]string{}, "" // pre-feature database: nothing to check
 	}
 
-	rs, err := db.QueryContext(ctx, keysQuery)
+	db := src.db
+
+	rs, err := db.QueryContext(ctx, src.keysQuery)
 	if err != nil {
 		return nil, nil, "cannot read the field keys: " + err.Error()
 	}
@@ -300,13 +249,4 @@ func readFieldKeys(ctx context.Context, dbPath, postgresURL string) (rows []fiel
 	}
 
 	return rows, live, ""
-}
-
-// redactURL keeps a connection URL (it carries the password) out of an error message.
-func redactURL(err error, url string) string {
-	if url == "" {
-		return err.Error()
-	}
-
-	return strings.ReplaceAll(err.Error(), url, "<redacted>")
 }

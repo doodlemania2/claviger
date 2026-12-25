@@ -105,7 +105,15 @@ async function saveMember(m, role, status, tagNames) {
   const patch = { tags: tagNames };
   if (role !== m.role) patch.role = role;
   if (status !== m.status) patch.status = status;
-  if (await guard(await call("/members/" + encodeURIComponent(m.id), { method: "PATCH", body: patch }), tx("js.admin.saved"))) {
+  const send = () => call("/members/" + encodeURIComponent(m.id), { method: "PATCH", body: patch });
+  let r = await send();
+  if (r.status === 409 && patch.status === "active") {
+    // suspended by a lapsed single sign-on domain: the message says what reactivating opens
+    if (!confirm(r.body.message)) return;
+    patch.confirmLapsedDomain = true;
+    r = await send();
+  }
+  if (await guard(r, tx("js.admin.saved"))) {
     await Promise.all([loadMembers(), loadTags()]);
   }
 }

@@ -151,7 +151,7 @@ func InvalidateSessionCache(app App) {
 // CreateSession inserts a session for the auth record and returns its id.
 //
 // expires is normally the expiration of the token the session backs.
-func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string, expires time.Time) (string, error) {
+func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string, expires time.Time, facts ...SessionFacts) (string, error) {
 	if authRecord == nil || !authRecord.Collection().IsAuth() {
 		return "", ErrNotAuthRecord
 	}
@@ -168,7 +168,7 @@ func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string
 	now := types.NowDateTime().String()
 	exp, _ := types.ParseDateTime(expires.UTC())
 
-	_, err := app.NonconcurrentDB().Insert(CollectionNameSessions, dbx.Params{
+	params := dbx.Params{
 		"id":            id,
 		"collectionRef": authRecord.Collection().Id,
 		"recordRef":     authRecord.Id,
@@ -180,8 +180,13 @@ func CreateSession(app App, authRecord *Record, authMethod, userAgent, ip string
 		"authMethod":    authMethod,
 		"revoked":       false,
 		"revokedReason": "",
-	}).Execute()
-	if err != nil {
+	}
+
+	for _, f := range facts {
+		f.addTo(params)
+	}
+
+	if _, err := app.NonconcurrentDB().Insert(CollectionNameSessions, params).Execute(); err != nil {
 		return "", err
 	}
 
@@ -371,26 +376,34 @@ func (app *BaseApp) registerSessionHooks() {
 				return e.Next()
 			}
 
-			err := e.Next()
-			if err != nil {
+			// one transaction: a key that changed while the old sessions stay
+			// alive must not be stored (audit 2)
+			err := runOwnerHookOnce(e, func(txApp App) error {
+				orig := e.Record.Original()
+
+				if err := e.Next(); err != nil {
+					return err
+				}
+
+				if orig == nil || orig.TokenKey() == e.Record.TokenKey() {
+					return nil
+				}
+
+				reason := SessionRevokedTokenKeyRotated
+				if orig.GetString(FieldNamePassword+":hash") != e.Record.GetString(FieldNamePassword+":hash") {
+					reason = SessionRevokedPasswordChanged
+				}
+
+				_, err := RevokeSessions(txApp, e.Record.Collection().Id, e.Record.Id, reason, "")
+
 				return err
+			})
+			if err == nil {
+				// again after the commit: a request may have cached a live row in between
+				InvalidateSessionCache(e.App)
 			}
 
-			orig := e.Record.Original()
-			if orig == nil || orig.TokenKey() == e.Record.TokenKey() {
-				return nil
-			}
-
-			reason := SessionRevokedTokenKeyRotated
-			if orig.GetString(FieldNamePassword+":hash") != e.Record.GetString(FieldNamePassword+":hash") {
-				reason = SessionRevokedPasswordChanged
-			}
-
-			if _, rerr := RevokeSessions(e.App, e.Record.Collection().Id, e.Record.Id, reason, ""); rerr != nil {
-				e.App.Logger().Warn("Failed to revoke the sessions after a token key change", "error", rerr, "recordId", e.Record.Id)
-			}
-
-			return nil
+			return err
 		},
 		Priority: 98,
 	})

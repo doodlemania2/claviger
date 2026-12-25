@@ -39,12 +39,22 @@ const (
 	SSOVerificationPrefix = "claviger-verification="
 
 	AuditActionSSODomainVerify = "sso_domain_verify"
-	AuditActionSSOLogin        = "sso_login"
-	AuditActionSSOJIT          = "sso_jit_create"
-	AuditActionSSOLink         = "sso_link"
-	AuditActionSSOLoginFailed  = "sso_login_failed"
-	AuditActionSSORoleSync     = "sso_role_sync"
-	AuditActionSSOBlocked      = "sso_password_blocked"
+	// a verified claim whose TXT record is gone (package sso, domain_recheck.go)
+	AuditActionSSODomainMissing  = "sso_domain_missing"
+	AuditActionSSODomainWarned   = "sso_domain_warned"
+	AuditActionSSODomainRestored = "sso_domain_restored"
+	AuditActionSSODomainLapsed   = "sso_domain_lapsed"
+	// a member suspended by a lapse came back (package sso, domain_return.go)
+	AuditActionSSOLapseReturn = "sso_lapse_return"
+	AuditActionSSOLogin       = "sso_login"
+	AuditActionSSOJIT         = "sso_jit_create"
+	AuditActionSSOLink        = "sso_link"
+	AuditActionSSOLoginFailed = "sso_login_failed"
+	AuditActionSSORoleSync    = "sso_role_sync"
+	AuditActionSSOBlocked     = "sso_password_blocked"
+	AuditActionSSOSAMLKeys    = "sso_saml_keys"
+	// a sign-in whose groups the provider withheld (package sso, groups.go)
+	AuditActionSSOGroupsWithheld = "sso_groups_withheld"
 
 	ssoSecretPrefix = "sso:enc:v1:"
 )
@@ -72,6 +82,12 @@ func SetSSOSecret(app App, secret string) (string, error) {
 
 	return ssoSecretPrefix + enc, nil
 }
+
+// CanSealSSOSecrets reports whether SetSSOSecret encrypts.
+func CanSealSSOSecrets(app App) bool { return os.Getenv(app.EncryptionEnv()) != "" }
+
+// IsSealedSSOSecret reports whether a stored value is encrypted.
+func IsSealedSSOSecret(stored string) bool { return strings.HasPrefix(stored, ssoSecretPrefix) }
 
 // OpenSSOSecret reverses SetSSOSecret.
 func OpenSSOSecret(app App, stored string) (string, error) {
@@ -156,3 +172,6 @@ func WriteSSOAudit(app App, ctx context.Context, action, collection, recordId st
 
 	return WriteAuditEntry(app, ctx, entry, nil)
 }
+
+// UsableEmail reports whether mail can be sent to the record's address.
+func UsableEmail(r *Record) bool { return usableEmail(r) }

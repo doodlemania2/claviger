@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,7 +160,7 @@ func (s *Store) StoreDeviceAuthorization(_ context.Context, clientID, deviceCode
 	granted := []string{oidc.ScopeOpenID}
 
 	for _, sc := range scopes {
-		if sc != oidc.ScopeOpenID && c.allows(sc) && !contains(granted, sc) {
+		if sc != oidc.ScopeOpenID && c.allows(sc) && !slices.Contains(granted, sc) {
 			granted = append(granted, sc)
 		}
 	}
@@ -236,7 +237,7 @@ func (s *Store) deviceByRef(ref string) (*deviceRow, error) {
 		"SELECT " + deviceColumns + " FROM {{" + core.CollectionNameOAuthDeviceCodes + "}} WHERE [[id]] = {:id} AND [[expires]] > {:now} LIMIT 1",
 	).Bind(dbx.Params{"id": ref, "now": nowString()}).One(&row)
 	if err != nil {
-		return nil, errNotFound
+		return nil, notFound(err, errNotFound)
 	}
 
 	return &row, nil
@@ -533,7 +534,7 @@ func (m *module) retryAfter(e *core.RequestEvent, retry time.Duration) {
 func (m *module) deviceFlow(e *core.RequestEvent, ref string) (*deviceRow, *Client, *core.Collection, int, string) {
 	row, err := m.store.deviceByRef(ref)
 	if err != nil {
-		return nil, nil, nil, http.StatusBadRequest, "oidc.device.expired"
+		return nil, nil, nil, faultStatus(err, http.StatusBadRequest), "oidc.device.expired"
 	}
 
 	if !m.checkDeviceBinding(e, row) {
@@ -542,7 +543,7 @@ func (m *module) deviceFlow(e *core.RequestEvent, ref string) (*deviceRow, *Clie
 
 	client, err := m.store.findClient(row.ClientId)
 	if err != nil || !client.AllowDeviceFlow {
-		return nil, nil, nil, http.StatusBadRequest, "oidc.err.appUnavailable"
+		return nil, nil, nil, faultStatus(err, http.StatusBadRequest), "oidc.err.appUnavailable"
 	}
 
 	col, err := client.collection()
@@ -572,9 +573,11 @@ func (m *module) deviceVerify(e *core.RequestEvent) error {
 		return m.deviceApprovePage(e, row, client)
 	}
 
-	entries := m.store.ssoEntries(ssoCookieValue(e.Request), client, nil)
+	entries := m.store.ssoEntries(ssoCookieValue(e.Request), client, client.maxAge(nil))
 
-	dec := decideSSO(entries, decideParams{alwaysChoose: true, forceLogin: e.Request.URL.Query().Get("account") == "new"})
+	dec := decideSSO(entries, decideParams{
+		alwaysChoose: true, forceLogin: client.RequireFresh || e.Request.URL.Query().Get("account") == "new",
+	})
 	if dec.action == actChoose {
 		return m.renderChooser(e, chooserView{
 			flow: flowDevice, ref: ref, client: client, entries: entries,
@@ -638,7 +641,7 @@ func (m *module) deviceAuthenticate(row *deviceRow, account *core.Record, a gran
 			"id": row.Id, "pending": deviceStatusPending, "now": nowString(),
 		})
 	if err != nil {
-		return "", err
+		return "", notFound(err, err)
 	}
 
 	if n != 1 {
@@ -675,9 +678,13 @@ func (m *module) deviceFinish(e *core.RequestEvent) error {
 		return jsonError(e, status, msg)
 	}
 
+	if msg := freshEnough(e, deviceDemandOf(row, client), auth); msg != "" {
+		return jsonError(e, http.StatusUnauthorized, msg)
+	}
+
 	target, err := m.deviceAuthenticate(row, e.Auth, auth)
 	if err != nil {
-		return jsonError(e, http.StatusBadRequest, "oidc.device.expired")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.device.expired")
 	}
 
 	// this sign-in is now one of the browser's single sign-on sessions
@@ -748,16 +755,6 @@ func (s *Store) auditAs(ctx context.Context, action string, account *core.Record
 	}
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-
-	return false
-}
-
 const deviceJS = `// the strings of the page, in the language the server negotiated (the JSON data block in the head)
 let MESSAGES = {};
 try { MESSAGES = JSON.parse(document.getElementById("i18n").textContent); } catch (e) { /* English keys show */ }
@@ -794,7 +791,7 @@ func (m *module) bindDeviceRoutes(se *core.ServeEvent) {
 	se.Router.GET(mountPath+"/device", m.deviceEntryPage)
 	se.Router.POST(mountPath+"/device", m.deviceLookup)
 	se.Router.GET(mountPath+"/device/verify", m.deviceVerify)
-	se.Router.POST(mountPath+"/device/finish", m.deviceFinish)
+	se.Router.POST(mountPath+"/device/finish", countedFinish(m.deviceFinish, func(b deviceBody) string { return b.Ref }))
 	se.Router.POST(mountPath+"/device/decision", m.deviceDecision)
 	se.Router.POST(mountPath+"/account/select", m.accountSelect)
 	se.Router.POST(mountPath+"/account/signout", m.accountSignout)

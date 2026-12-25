@@ -610,11 +610,22 @@ export function pageOrgs(route) {
                 { id: "status", label: "Status", type: "select", options: STATUSES, value: m.status },
                 { id: "tags", label: "Tags (comma separated)", value: (m.tags || []).join(", ") },
             ],
-            onsubmit: (v) =>
-                app.pb.send(`/api/orgs/${org.id}/members/${m.id}`, {
-                    method: "PATCH",
-                    body: { role: v.role, status: v.status, tags: splitTags(v.tags) },
-                }),
+            onsubmit: async (v) => {
+                const send = (extra) =>
+                    app.pb.send(`/api/orgs/${org.id}/members/${m.id}`, {
+                        method: "PATCH",
+                        body: { role: v.role, status: v.status, tags: splitTags(v.tags), ...extra },
+                    });
+                try {
+                    return await send();
+                } catch (err) {
+                    // suspended by a lapsed single sign-on domain: the message says what reactivating opens
+                    if (err?.status != 409 || v.status != "active" || m.status == "active" || !window.confirm(err.response?.message)) {
+                        throw err;
+                    }
+                    return send({ confirmLapsedDomain: true });
+                }
+            },
             onsave: () => loadMembers(),
         });
     }

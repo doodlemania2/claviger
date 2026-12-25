@@ -116,6 +116,10 @@ func storeSMSOTP(e *core.RequestEvent, collection *core.Collection, record *core
 
 // markSMSOTPPhoneVerified records that a code proved the number of record.
 //
+// An account with a verified email address is not taken over: its number was only
+// a claim and comes off, unless its signed-in owner is the one confirming it
+// (smsFirstProof, audit 2 A2-12). Otherwise:
+//
 // An account that was never proved (no row in _smsOtpProofs) and whose verified
 // flag is false may have been pre-created by someone else with this number
 // (TDP-1047 U6), so that first proof takes the account back, in one
@@ -138,13 +142,15 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 
 	if record.GetBool(cfg.VerifiedField) {
 		if !proved {
-			// signed up by code, or verified by an operator
-			if err := core.RecordSMSNumberProof(e.App, record); err != nil {
-				e.App.Logger().Error("Failed to note the number proof", "error", err, "recordId", record.Id)
-			}
+			noteSMSNumberProof(e, record)
 		}
 
 		return nil
+	}
+
+	takeOver, err := smsFirstProof(e, record, proved)
+	if err != nil {
+		return err
 	}
 
 	err = e.App.RunInTransaction(func(txApp core.App) error {
@@ -153,7 +159,7 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 
 		record.Set(cfg.VerifiedField, true)
 
-		if !proved {
+		if takeOver {
 			if err := smsOTPTakeOver(txApp, record); err != nil {
 				return err
 			}
@@ -172,6 +178,14 @@ func markSMSOTPPhoneVerified(e *core.RequestEvent, cfg core.SMSOTPConfig, record
 	}
 
 	return err
+}
+
+// noteSMSNumberProof writes the proof row of a number whose flag is already set
+// (signed up by code, or verified by an operator).
+func noteSMSNumberProof(e *core.RequestEvent, record *core.Record) {
+	if err := core.RecordSMSNumberProof(e.App, record); err != nil {
+		e.App.Logger().Error("Failed to note the number proof", "error", err, "recordId", record.Id)
+	}
 }
 
 func smsOTPEmailRequired(col *core.Collection) bool {
@@ -198,7 +212,7 @@ func smsOTPTakeOver(txApp core.App, record *core.Record) error {
 // (for the log; the client always gets the same answer) the code is refused.
 func checkSMSOTPCode(e *core.RequestEvent, collection *core.Collection, form *authWithSMSOTPForm) (*core.Record, string) {
 	row, err := e.App.FindRecordById(core.CollectionNameSMSOTPs, form.OTPId)
-	if err != nil {
+	if signInFault(e, err) != nil {
 		return nil, "unknown code id"
 	}
 
@@ -217,7 +231,7 @@ func checkSMSOTPCode(e *core.RequestEvent, collection *core.Collection, form *au
 	// the attempt is claimed before the code is compared, with one atomic
 	// UPDATE, so guesses that arrive together cannot all see the same count
 	granted, err := claimSMSOTPAttempt(e.App, row.Id)
-	if err != nil {
+	if signInFault(e, err) != nil {
 		// not a verdict on the code: keep it, refuse this request
 		e.App.Logger().Error("Failed to count a sign-in code attempt", "error", err)
 		return nil, "the attempt could not be counted"

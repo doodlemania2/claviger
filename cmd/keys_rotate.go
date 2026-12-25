@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -38,14 +39,14 @@ const (
 // ServerLiveReason reports why dataDir looks owned by a running server, or ""
 // when nothing indicates one. It relies on the files of the single-writer
 // handover protocol (entrypoint.sh): the flock on .pb_singlewriter.lock is held
-// by the whole process tree of a replica, and .pb_handover exists while an
-// incoming replica waits for the outgoing one.
+// by the whole process tree of a replica, and .pb_handover names the incoming
+// replica while it waits for the outgoing one (it is empty otherwise, #64).
 //
 // A server started without the entrypoint takes no lock and cannot be seen
 // this way; --offline-ok is the operator's statement that none is running.
 func ServerLiveReason(dataDir string) string {
-	if _, err := os.Stat(filepath.Join(dataDir, handoverFileName)); err == nil {
-		return "a rollout handover is in progress (" + handoverFileName + " exists)"
+	if b, err := os.ReadFile(filepath.Join(dataDir, handoverFileName)); err == nil && len(bytes.TrimSpace(b)) > 0 {
+		return "a rollout handover is in progress (" + handoverFileName + " names a waiting replica)"
 	}
 
 	held, release, err := tryLockFile(filepath.Join(dataDir, singleWriterLockName))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ const (
 	ctxKeyAlg ctxKey = iota
 	ctxKeySSO
 	ctxKeyLogoutConfirmed
+	ctxKeyLogoutRequest
 )
 
 func withAlg(ctx context.Context, alg string) context.Context {
@@ -195,7 +197,7 @@ func (s *Store) requestByID(requestID string) (*authRequest, error) {
 		"SELECT " + requestColumns + " FROM {{" + core.CollectionNameOAuthRequests + "}} WHERE [[requestId]] = {:id} AND [[expires]] > {:now} LIMIT 1",
 	).Bind(dbx.Params{"id": requestID, "now": nowString()}).One(&row)
 	if err != nil {
-		return nil, errNotFound
+		return nil, notFound(err, errNotFound)
 	}
 
 	return s.scanRequest(row)
@@ -240,7 +242,7 @@ func (s *Store) CreateAuthRequest(ctx context.Context, r *oidc.AuthRequest, _ st
 		// no user interface may be shown: one of the browser's accounts has to
 		// carry the request as it is, or the client gets an error. Which
 		// accounts exist is never part of the error.
-		entry, code := decideNone(s.ssoEntries(ssoFromContext(ctx), c, r.MaxAge), r.LoginHint)
+		entry, code := decideNone(s.ssoEntries(ssoFromContext(ctx), c, c.maxAge(r.MaxAge)), r.LoginHint)
 		if entry == nil {
 			if code == "account_selection_required" {
 				return nil, errAccountSelectionRequired()
@@ -269,7 +271,7 @@ func (s *Store) CreateAuthRequest(ctx context.Context, r *oidc.AuthRequest, _ st
 		LoginHint:    r.LoginHint,
 	}
 
-	raw, _ := json.Marshal(d)
+	raw, _ := json.Marshal(c.alwaysFresh(d))
 	requestID := randomToken(32)
 
 	s.purgeExpired()
@@ -368,6 +370,12 @@ func (s *Store) AuthRequestByCode(ctx context.Context, code string) (op.AuthRequ
 		}
 
 		return nil, errors.New("invalid or already used authorization code")
+	}
+
+	// the sign-in behind the code must still stand: a logout voids the code
+	// itself, every other end of a session shows here
+	if err := s.accountAlive(row.Sid, row.CollectionRef, row.Subject); err != nil {
+		return nil, fmt.Errorf("the sign-in behind the authorization code has ended: %w", err)
 	}
 
 	return s.scanRequest(row)
@@ -827,77 +835,6 @@ func (s *Store) audit(ctx context.Context, action, collectionRef, subject string
 // TerminateSession implements op.Storage. It is only reached when
 // TerminateSessionFromRequest is not (it always is); kept for the interface.
 func (s *Store) TerminateSession(context.Context, string, string) error { return nil }
-
-// TerminateSessionFromRequest implements op.CanTerminateSessionFromRequest
-// (RP-initiated logout). The id_token_hint was already verified by the library;
-// its sid names the Claviger session to revoke. The single sign-on session of
-// the browser (its cookie travels with the request) ends too, together with the
-// Claviger session it is bound to.
-func (s *Store) TerminateSessionFromRequest(ctx context.Context, req *op.EndSessionRequest) (string, error) {
-	hinted := req.IDTokenHintClaims != nil && req.UserID != ""
-
-	hintSid := ""
-	if hinted {
-		hintSid = req.IDTokenHintClaims.SessionID
-	}
-
-	if err := s.endBrowserSessions(ctx, req, hinted, hintSid); err != nil {
-		return "", err
-	}
-
-	if !hinted {
-		// nothing identifies the session: only the redirect is honoured
-		return req.RedirectURI, nil
-	}
-
-	if hintSid != "" {
-		// the id_token_hint names one account: that one signs out, the browser's
-		// other accounts stay
-		if err := s.endSession(ctx, hintSid, req.UserID, "signed out by "+req.ClientID, req.ClientID); err != nil {
-			return "", err
-		}
-	} else {
-		s.audit(ctx, "oidc_logout", "", req.UserID, map[string]any{"clientId": req.ClientID, "sid": ""})
-	}
-
-	return req.RedirectURI, nil
-}
-
-// endSession revokes the Claviger session sid of the user, every OIDC token
-// issued under it and the single sign-on sessions bound to it. A session that
-// is not the user's (or is already gone) is left alone.
-func (s *Store) endSession(ctx context.Context, sid, userID, reason, clientID string) error {
-	var collectionRef string
-
-	err := s.app.ConcurrentDB().NewQuery("SELECT [[collectionRef]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid} AND [[recordRef]] = {:sub}").
-		Bind(dbx.Params{"sid": sid, "sub": userID}).Row(&collectionRef)
-	if err != nil {
-		// not this user's session (or already gone)
-		return nil //nolint:nilerr
-	}
-
-	if _, err := exec(s.app,
-		"UPDATE {{"+core.CollectionNameSessions+"}} SET [[revoked]] = TRUE, [[revokedReason]] = {:reason} WHERE [[id]] = {:sid} AND [[revoked]] = FALSE",
-		dbx.Params{"sid": sid, "reason": reason}); err != nil {
-		return err
-	}
-
-	core.InvalidateSessionCache(s.app)
-
-	for _, table := range []string{core.CollectionNameOAuthRefreshTokens, core.CollectionNameOAuthTokens} {
-		if _, err := exec(s.app, "UPDATE {{"+table+"}} SET [[revoked]] = TRUE WHERE [[sid]] = {:sid}", dbx.Params{"sid": sid}); err != nil {
-			return err
-		}
-	}
-
-	if _, err := exec(s.app, "DELETE FROM {{"+core.CollectionNameOAuthSso+"}} WHERE [[sid]] = {:sid}", dbx.Params{"sid": sid}); err != nil {
-		return err
-	}
-
-	s.audit(ctx, "oidc_logout", collectionRef, userID, map[string]any{"clientId": clientID, "sid": sid})
-
-	return nil
-}
 
 // RevokeToken implements op.Storage (RFC 7009).
 func (s *Store) RevokeToken(ctx context.Context, tokenOrID, userID, clientID string) *oidc.Error {

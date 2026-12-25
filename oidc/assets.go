@@ -136,7 +136,7 @@ async function finishWith(token) {
 async function post(path, payload, extraHeaders) {
   const res = await fetch("/api/collections/" + encodeURIComponent(collection) + path, {
     method: "POST",
-    headers: Object.assign({ "Content-Type": "application/json" }, extraHeaders || {}),
+    headers: Object.assign({ "Content-Type": "application/json", "X-Claviger-Sign-In": requestID }, extraHeaders || {}),
     body: JSON.stringify(payload),
   });
   return { status: res.status, body: await res.json().catch(() => ({})) };
@@ -270,10 +270,9 @@ async function oauthSignIn(name, label, linkToken) {
       }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.state) throw new Error(res.status === 429 ? "busy" : "start");
+    if (!res.ok || !body.state) throw new Error(res.status === 429 ? "busy" : "start"); // authURL: only when the app asked for a new sign-in
 
-    const redirectURL = window.location.origin + "/api/oauth2-redirect";
-    window.location.assign(provider.authURL.replace(/([?&])state=[^&]*/, "$1state=" + encodeURIComponent(body.state)) + encodeURIComponent(redirectURL));
+    window.location.assign((body.authURL || provider.authURL.replace(/([?&])state=[^&]*/, "$1state=" + encodeURIComponent(body.state))) + encodeURIComponent(window.location.origin + "/api/oauth2-redirect"));
     // the page is leaving: the buttons stay disabled (see the pageshow handler below)
   } catch (err) {
     buttons.forEach((b) => { b.disabled = false; });
@@ -344,14 +343,15 @@ async function oauthComplete(name, label, linkToken, code, codeVerifier) {
   }
   if (r.status === 200 && r.body.token) { await finish(r.body.token); return true; }
   if (askKeep(r.body) || (r.status === 401 && secondFactor(r.body))) return true;
-  if (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code === "oauth2_no_account") {
+  const refusal = (r.body && r.body.data && r.body.data.oauth2 && r.body.data.oauth2.code) || "";
+  if (refusal === "oauth2_no_account") {
     // no account uses this identity and the collection does not create one
     pendingLink = { name, label };
     fail(fmt("js.oidc.noAccountLink", { provider: label }));
     if (!pw.hidden) pw.elements.identity.focus();
     return false;
   }
-  fail(r.status === 429 ? t("js.tooMany") : fmt("js.oidc.oauthFailed", { provider: label }));
+  fail(r.status === 429 ? t("js.tooMany") : refusal === "oauth2_not_fresh" ? t("js.oidc.notFresh") : fmt("js.oidc.oauthFailed", { provider: label }));
   return false;
 }
 
@@ -462,7 +462,7 @@ smsCode.addEventListener("submit", async (ev) => {
 
 passkeyBtn.addEventListener("click", async () => {
   fail("");
-  const client = new PasskeysClient({ baseUrl: window.location.origin, collection, getCaptchaToken });
+  const client = new PasskeysClient({ baseUrl: window.location.origin, collection, getCaptchaToken, signInRef: requestID });
   try {
     const identity = pw.elements.identity.value.trim();
     if (!identity) {
@@ -595,14 +595,14 @@ async function ssoReturn() {
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? "?" + rest : ""));
   if (err) {
-    const known = ["email_unverified", "no_account", "other_browser", "expired"];
-    fail(t(known.indexOf(err) >= 0 ? "js.sso.err." + err : "js.sso.failed"));
+    const known = ["email_unverified", "linked_elsewhere", "address_lapsed", "no_account", "other_browser", "expired"];
+    fail(t(err === "not_fresh" ? "js.oidc.notFresh" : known.indexOf(err) >= 0 ? "js.sso.err." + err : "js.sso.failed"));
     return false;
   }
   const res = await fetch("/api/sso/exchange", {
     method: "POST",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Claviger-Sign-In": requestID },
     body: JSON.stringify({ code }),
   });
   const body = await res.json().catch(() => ({}));

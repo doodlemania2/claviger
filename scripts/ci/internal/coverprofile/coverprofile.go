@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"sort"
 	"strings"
 )
@@ -127,15 +128,47 @@ func Merge(profiles ...[]Block) []Block {
 	return out
 }
 
-// ParseAndMerge reads every named profile and merges them.
-func ParseAndMerge(names []string) ([]Block, error) {
-	var all [][]Block
-	for _, n := range names {
-		b, err := ParseFile(n)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, b)
+// SplitArg splits a -profile argument. "apis@cover.out" is a profile of the
+// tests of package apis that was measured over other packages too
+// (go test -coverpkg); a plain "cover.out" measured each package by its own
+// tests only, and its dir is "".
+func SplitArg(arg string) (dir, file string) {
+	if d, f, ok := strings.Cut(arg, "@"); ok {
+		return strings.Trim(d, "/"), f
 	}
-	return Merge(all...), nil
+	return "", arg
+}
+
+// ParseAndMerge reads every named profile (see SplitArg) and merges them.
+//
+// all counts a block as covered when any test ran it. direct counts it only
+// when a test of its own package did, so code that is merely run by another
+// package's tests stays visible. Both hold the same blocks, each once.
+func ParseAndMerge(names []string) (all, direct []Block, err error) {
+	var every, own [][]Block
+	for _, n := range names {
+		dir, file := SplitArg(n)
+		b, err := ParseFile(file)
+		if err != nil {
+			return nil, nil, err
+		}
+		every = append(every, b)
+		if dir != "" {
+			b = onlyBy(dir, b)
+		}
+		own = append(own, b)
+	}
+	return Merge(every...), Merge(own...), nil
+}
+
+// onlyBy returns a copy where the blocks outside dir count as not run.
+func onlyBy(dir string, blocks []Block) []Block {
+	out := make([]Block, len(blocks))
+	for i, b := range blocks {
+		if path.Dir(b.File) != dir {
+			b.Count = 0
+		}
+		out[i] = b
+	}
+	return out
 }

@@ -451,7 +451,7 @@ func TestMigrateDBRefusesLiveSource(t *testing.T) {
 	dir := sqliteFixtureDir(t)
 
 	// a rollout handover is in progress
-	if err := os.WriteFile(filepath.Join(dir, handoverFileName), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, handoverFileName), []byte("incoming-replica\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -491,7 +491,7 @@ func TestMigrateDBRefusesLiveSource(t *testing.T) {
 
 	// --offline-ok is the operator's statement that no server runs
 	release()
-	if err := os.WriteFile(filepath.Join(dir, handoverFileName), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, handoverFileName), []byte("incoming-replica\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := MigrateDB(context.Background(), MigrateDBOptions{Dir: dir, TargetURL: target, OfflineOK: true}); err != nil {

@@ -65,7 +65,7 @@ A SCIM User is an auth record of the org user collection (`users` by default, se
 | `userName` | the account email. It must be an email address (`invalidValue` otherwise). If `emails[work]` differs, `userName` wins; with no `userName` the work email is used |
 | `displayName`, `name.*` | the `name` field of the account, if the collection has a text field of that name |
 | `externalId` | `_orgMembers.externalId` (unique per org), not on the account |
-| `active` | the membership `status`: `true` active, `false` suspended |
+| `active` | the membership `status`: `true` active, `false` suspended. A member whom a lapsed single sign-on domain suspended stays suspended until they sign in ([`docs/inbound-sso.md`](inbound-sso.md)) |
 | `groups` | read-only, the org's SCIM groups the user is in |
 
 Decisions:

@@ -303,6 +303,13 @@ func processInternalRequest(
 		return nil, errors.New("unknown batch request action")
 	}
 
+	// fork: a sub-request does not pass the API key route checks
+	if infoContext == core.RequestInfoContextBatch {
+		if err := enforceKeyBatchWrite(activeApp, baseEvent, ir, params); err != nil {
+			return nil, err
+		}
+	}
+
 	// construct a new http.Request
 	// ---------------------------------------------------------------
 	buf, mw, err := multipartDataFromInternalRequest(ir)

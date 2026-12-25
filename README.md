@@ -276,7 +276,8 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export logs, traces and metrics over OTLP/H
 it, nothing is exported. `OTEL_TRACES_EXPORTER=none`, `OTEL_METRICS_EXPORTER=none` and
 `OTEL_SDK_DISABLED=true` switch signals off. Set `CLAVIGER_METRICS_TOKEN` to serve
 Prometheus text at `GET /api/metrics` with that bearer token; without it the route returns
-404.
+404. `CLAVIGER_SIGNIN_APPS` splits the sign-in counter by app: see
+[docs/telemetry.md](docs/telemetry.md).
 
 ## SDKs and compatibility
 

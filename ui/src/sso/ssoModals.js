@@ -60,12 +60,16 @@ function connectionModal(org, info, conn, onsave) {
         jit: conn ? !!conn.jit : true,
         ssoRequired: !!conn?.ssoRequired,
         enabled: !!conn?.enabled,
+        requireAuthTime: !!cfg.requireAuthTime,
         // SAML (config of the connection)
         samlMetadataUrl: cfg.metadataUrl || "",
         samlMetadataXml: cfg.metadataXml || "",
         samlEmailAttr: cfg.emailAttribute || "",
         samlNameAttr: cfg.nameAttribute || "",
         samlGroupsAttr: cfg.groupsAttribute || "",
+        samlSignRequests: cfg.signRequests === true,
+        samlEncrypted: cfg.encryptedAssertions === true,
+        samlRequireEncrypted: cfg.requireEncryptedAssertions === true,
     });
 
     const currentPreset = () => (info.presets || []).find((p) => p.id == data.preset);
@@ -100,16 +104,21 @@ function connectionModal(org, info, conn, onsave) {
             if (data.type == "saml") {
                 body.config = {
                     ...cfg,
+                    requireAuthTime: data.requireAuthTime,
                     metadataUrl: data.samlMetadataUrl.trim(),
                     metadataXml: data.samlMetadataXml.trim(),
                     emailAttribute: data.samlEmailAttr.trim(),
                     nameAttribute: data.samlNameAttr.trim(),
                     groupsAttribute: data.samlGroupsAttr.trim(),
+                    signRequests: data.samlSignRequests,
+                    encryptedAssertions: data.samlEncrypted,
+                    requireEncryptedAssertions: data.samlEncrypted && data.samlRequireEncrypted,
                 };
             } else {
                 body.issuer = data.issuer.trim();
                 body.clientId = data.clientId.trim();
                 body.scopes = words(data.scopes);
+                body.config = { ...cfg, requireAuthTime: data.requireAuthTime };
                 if (data.clientSecret) {
                     body.clientSecret = data.clientSecret;
                 }
@@ -228,6 +237,12 @@ function connectionModal(org, info, conn, onsave) {
         field("samlEmailAttr", "Email attribute", text("samlEmailAttr", "samlEmailAttr"), "Empty uses the NameID or the default email attribute."),
         field("samlNameAttr", "Name attribute", text("samlNameAttr", "samlNameAttr")),
         field("samlGroupsAttr", "Groups attribute", text("samlGroupsAttr", "samlGroupsAttr")),
+        toggle("samlSignRequests", "Sign the requests", "samlSignRequests",
+            "The certificate to give to the identity provider is in the metadata and under Certificates."),
+        toggle("samlEncrypted", "Accept encrypted assertions", "samlEncrypted",
+            "Turn this on first, then encryption at the identity provider. AES-GCM, or AES-CBC when the identity provider also signs the response. Plain signed assertions are still accepted."),
+        toggle("samlRequireEncrypted", "Refuse assertions that are not encrypted", "samlRequireEncrypted",
+            "Only with the option above. Turn it on when the identity provider encrypts; until then nobody could sign in."),
     ];
 
     return t.div(
@@ -297,6 +312,12 @@ function connectionModal(org, info, conn, onsave) {
                     "Single sign-on required",
                     "ssoRequired",
                     "Refuses password and email-code sign-in for addresses at the verified domains. Passkeys and recovery still work. Check that you can sign in through the provider first.",
+                ),
+                toggle(
+                    "requireAuthTime",
+                    "Refuse a sign-in that is not proven new",
+                    "requireAuthTime",
+                    "Only when an app asks for a new sign-in. Needs a provider that says when the person signed in (auth_time, or AuthnInstant for SAML) and asks again when it is told to; otherwise it refuses every such sign-in.",
                 ),
                 toggle("enabled", "Enabled", "enabled", "A disabled connection routes nobody and requires nothing."),
                 () => data.error ? t.div({ className: "alert danger" }, data.error) : null,

@@ -7,7 +7,9 @@ import (
 	"github.com/doodlemania2/claviger/core"
 	"github.com/doodlemania2/claviger/forms"
 	"github.com/doodlemania2/claviger/tests"
+	"github.com/doodlemania2/claviger/tools/dialect"
 	"github.com/doodlemania2/claviger/tools/hook"
+	"github.com/go-sql-driver/mysql"
 )
 
 func phoneGrantFixture(t *testing.T, enabled bool) (*tests.TestApp, *core.Collection, *core.Record) {
@@ -111,6 +113,9 @@ func TestRecordUpsertSMSGrantedPhoneChangeSurvivesARetriedTransaction(t *testing
 			}
 			attempts++
 			if attempts == 1 {
+				if core.DialectOf(app).Name() == dialect.MySQLName {
+					return &mysql.MySQLError{Number: 1213, Message: "Deadlock found"}
+				}
 				return errors.Join(retryableErr{})
 			}
 

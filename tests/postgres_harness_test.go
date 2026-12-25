@@ -11,8 +11,8 @@ import (
 // on Postgres, with the whole converted fixture (so a green run of the suites
 // cannot be a run on SQLite).
 func TestPostgresHarness(t *testing.T) {
-	if !tests.IsPostgres() {
-		t.Skip("CLAVIGER_TEST_DB is not postgres")
+	if !tests.IsPostgres() && !tests.IsLibSQL() {
+		t.Skip("CLAVIGER_TEST_DB is not postgres or libsql")
 	}
 
 	app, err := tests.NewTestApp()
@@ -21,12 +21,16 @@ func TestPostgresHarness(t *testing.T) {
 	}
 	defer app.Cleanup()
 
-	// postgres, or cockroach / mysql when the test server is one of those
-	if got := core.DialectOf(app).Name(); got != "postgres" && got != "cockroach" && got != "mysql" && got != "mssql" {
+	// postgres, or cockroach / mysql / mssql when the test server is one of those
+	if got := core.DialectOf(app).Name(); tests.IsLibSQL() {
+		if got != "libsql" {
+			t.Fatalf("dialect = %s", got)
+		}
+	} else if got != "postgres" && got != "cockroach" && got != "mysql" && got != "mssql" {
 		t.Fatalf("dialect = %s", got)
 	}
 	if app.PostgresURL() == "" {
-		t.Fatal("expected a Postgres URL")
+		t.Fatal("expected the URL of the database")
 	}
 
 	// the fixture rows (see tests/data), a view over them, and the signed tokens' secrets

@@ -373,6 +373,7 @@ func ReplicaGuard(app App, fn func()) {
 // replicaDebouncer coalesces bursts of events into one trailing call.
 type replicaDebouncer struct {
 	fn    func()
+	run   sync.Mutex // one call at a time: a slow older reload must not finish last
 	mu    sync.Mutex
 	timer *time.Timer
 }
@@ -388,5 +389,9 @@ func (d *replicaDebouncer) trigger() {
 	if d.timer != nil {
 		d.timer.Stop()
 	}
-	d.timer = time.AfterFunc(replicaReloadDebounce, d.fn)
+	d.timer = time.AfterFunc(replicaReloadDebounce, func() {
+		d.run.Lock()
+		defer d.run.Unlock()
+		d.fn()
+	})
 }

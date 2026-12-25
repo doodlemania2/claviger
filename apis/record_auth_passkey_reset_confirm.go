@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"net/http"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/doodlemania2/claviger/core"
 )
@@ -47,7 +46,8 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 	// enrolled TOTP keeps its second factor through the reset (M2): the code is
 	// checked (and consumed) here, and only a session created after this check
 	// carries the passkey-reset purpose that finish demands.
-	if err := requireResetSecondFactor(e, record, form.TOTPCode); err != nil {
+	purpose, err := passkeyResetPurpose(e, record, form)
+	if err != nil {
 		return err
 	}
 
@@ -66,7 +66,7 @@ func recordConfirmPasskeyResetBegin(e *core.RequestEvent) error {
 		return e.InternalServerError("Failed to begin WebAuthn registration.", err)
 	}
 
-	token := storeWebAuthnSessionFor(e.App, session, record.Id, false, webauthnPurposePasskeyReset)
+	token := storeWebAuthnSessionFor(e.App, session, record.Id, false, purpose)
 
 	return e.JSON(http.StatusOK, map[string]any{
 		"options":      options,
@@ -106,7 +106,7 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	}
 	defer deleteWebAuthnSession(e.App, form.SessionToken)
 
-	if passkeyResetSessionMismatch(entry, record) {
+	if passkeyResetSessionMismatch(entry, record, passkeyResetProvesAddress(record, form.Token)) {
 		return e.BadRequestError("Session does not match the token owner.", nil)
 	}
 
@@ -135,23 +135,13 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 	// changes and the request fails (the user can retry with the same link).
 	var wcRecord *core.WebAuthnCredential
 	auditCtx := auditContextAs(e, record)
+	takeover, err := takeOverByPasskeyReset(e, record, form.Token)
+	if err != nil {
+		return err
+	}
 	txErr := e.App.RunInTransaction(func(txApp core.App) error {
-		// Remove any previously registered credentials for the user, since
-		// the user has just proven recovery via the email-link token.
-		existingRecords, err := txApp.FindAllRecords(
-			core.CollectionNameWebAuthnCredentials,
-			dbx.HashExp{
-				"collectionRef": record.Collection().Id,
-				"recordRef":     record.Id,
-			},
-		)
-		if err != nil {
+		if err := dropCredentialsForPasskeyReset(txApp.WithContext(auditCtx), record, takeover); err != nil {
 			return err
-		}
-		for _, old := range existingRecords {
-			if err := txApp.WithContext(auditCtx).Delete(old); err != nil {
-				return err
-			}
 		}
 
 		// Store the new credential
@@ -177,6 +167,48 @@ func recordConfirmPasskeyResetFinish(e *core.RequestEvent) error {
 		"name":         wcRecord.Name(),
 		"credentialId": base64.RawURLEncoding.EncodeToString(cred.ID),
 	})
+}
+
+// takeOverByPasskeyReset makes the reset of an unverified account the takeover
+// that the emailed password reset is: the link proves the address, so what the
+// pre-registerer set goes. It changes record in memory only (once, not per
+// transaction attempt) and reports whether this is a takeover.
+func takeOverByPasskeyReset(e *core.RequestEvent, record *core.Record, token string) (bool, error) {
+	if !passkeyResetProvesAddress(record, token) {
+		return false, nil
+	}
+
+	if err := refuseClaimedEmail(e, record); err != nil {
+		return false, err
+	}
+
+	record.SetVerified(true)
+	record.SetRandomPassword()
+
+	if !authIsRecord(e.Auth, record) {
+		core.ClearSquatterPhone(e.App, record)
+	}
+
+	return true, nil
+}
+
+// dropCredentialsForPasskeyReset removes the passkeys of record, since the user
+// has just proven recovery via the email-link token, and on a takeover all else
+// a pre-registerer could have attached. It runs before the new passkey is saved.
+func dropCredentialsForPasskeyReset(txApp core.App, record *core.Record, takeover bool) error {
+	if !takeover {
+		return core.DeleteWebAuthnCredentialsByRecord(txApp, record)
+	}
+
+	if err := txApp.DeleteAllExternalAuthsByRecord(record); err != nil {
+		return err
+	}
+
+	if err := core.RemoveSquatterCredentials(txApp, record); err != nil {
+		return err
+	}
+
+	return core.RemoveSquatterMemberships(txApp, record)
 }
 
 // -------------------------------------------------------------------

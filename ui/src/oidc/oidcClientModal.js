@@ -31,6 +31,7 @@ function oidcClientModal(client, settings) {
         public: !!client?.public,
         firstParty: !!client?.firstParty,
         allowDeviceFlow: !!client?.allowDeviceFlow,
+        requireFreshSignIn: !!client?.requireFreshSignIn,
         requirePkce: client ? !!client.requirePkce : true,
         redirectUris: (client?.redirectUris || []).join("\n"),
         postLogoutUris: (client?.postLogoutUris || []).join("\n"),
@@ -199,6 +200,7 @@ function oidcClientModal(client, settings) {
             authCollection: data.authCollection,
             firstParty: data.firstParty,
             allowDeviceFlow: data.allowDeviceFlow,
+            requireFreshSignIn: data.requireFreshSignIn,
             requirePkce: data.public ? true : data.requirePkce,
             redirectUris: lines(data.redirectUris),
             postLogoutUris: lines(data.postLogoutUris),
@@ -384,6 +386,12 @@ function oidcClientModal(client, settings) {
                     : null,
                 toggleField("firstParty", "First party", "firstParty", "Skips the consent screen. Only for applications you run."),
                 toggleField("requirePkce", "Require PKCE", "requirePkce", "Always on for public clients.", false),
+                toggleField(
+                    "requireFreshSignIn",
+                    "Always require a new sign-in",
+                    "requireFreshSignIn",
+                    "For shared devices. The app never continues with an account that is already signed in to this browser, and providers are asked for a new sign-in, whatever the app's request says.",
+                ),
                 toggleField(
                     "allowDeviceFlow",
                     "Allow the device flow",

@@ -4,7 +4,10 @@
 //	go run ./scripts/ci/coverfloor -profile a.out [-profile b.out] [-owned FILE] [-floors FILE] [--write]
 //	go run ./scripts/ci/coverfloor lowered --base OLD.json --head NEW.json
 //
-// Groups are measured from the merged coverprofiles (statement weighted):
+// Groups are measured from the merged coverprofiles (statement weighted). A
+// statement is covered when any test ran it; the OWN TESTS column shows how
+// much the package's own tests ran (profile argument "apis@a.out", see
+// coverprofile.SplitArg):
 //
 //	pkg:<dir>    an owned (fork-only) package
 //	owned:<dir>  the owned files of a directory shared with upstream
@@ -101,7 +104,8 @@ func Groups(blocks []coverprofile.Block, o *owned.File) map[string]*Stat {
 // Row is one line of the check table.
 type Row struct {
 	Group    string
-	Stat     Stat
+	Stat     Stat // covered by any test
+	Own      Stat // covered by the package's own tests; printed, never compared with the floor
 	Present  bool // the group has at least one block in the profiles
 	Floor    int
 	HasFloor bool
@@ -165,16 +169,17 @@ func Evaluate(stats map[string]*Stat, f *Floors) []Row {
 // PrintTable writes the check table.
 func PrintTable(w io.Writer, rows []Row) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "GROUP\tMEASURED\tFLOOR\tSTMTS\tSTATUS")
+	fmt.Fprintln(tw, "GROUP\tMEASURED\tOWN TESTS\tFLOOR\tSTMTS\tSTATUS")
 	for _, r := range rows {
-		measured, floor := "-", "-"
+		measured, own, floor := "-", "-", "-"
 		if r.Present {
 			measured = fmt.Sprintf("%.1f%%", r.Stat.Pct())
+			own = fmt.Sprintf("%.1f%%", r.Own.Pct())
 		}
 		if r.HasFloor {
 			floor = fmt.Sprintf("%d%%", r.Floor)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", r.Group, measured, floor, r.Stat.Stmts, r.Status)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", r.Group, measured, own, floor, r.Stat.Stmts, r.Status)
 	}
 	tw.Flush()
 }
@@ -295,7 +300,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("coverfloor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var profiles multiFlag
-	fs.Var(&profiles, "profile", "coverprofile to read (repeatable)")
+	fs.Var(&profiles, "profile", "coverprofile to read, or <package dir>@<file> for a -coverpkg one (repeatable)")
 	ownedFile := fs.String("owned", defaultOwned, "owned-paths file")
 	floorsFile := fs.String("floors", defaultFloors, "coverage floors file")
 	write := fs.Bool("write", false, "raise floors to floor(measured)-2 and add missing groups")
@@ -316,7 +321,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	blocks, err := coverprofile.ParseAndMerge(profiles)
+	blocks, own, err := coverprofile.ParseAndMerge(profiles)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
@@ -335,6 +340,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	rows := Evaluate(stats, floors)
+	direct := Groups(own, o)
+	for i := range rows {
+		if s, ok := direct[rows[i].Group]; ok {
+			rows[i].Own = *s
+		}
+	}
 	PrintTable(stdout, rows)
 	failed := 0
 	for _, r := range rows {

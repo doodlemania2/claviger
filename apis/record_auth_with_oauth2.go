@@ -59,6 +59,8 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 		return firstApiError(err, e.BadRequestError("An error occurred while loading the submitted data.", err))
 	}
 
+	beginOAuth2SignIn(e, collection, fallbackAuthRecord)
+
 	// exchange token for OAuth2 user info and locate existing ExternalAuth rel
 	// ---------------------------------------------------------------
 
@@ -88,13 +90,17 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	// fetch token
 	token, err := provider.FetchToken(form.Code, opts...)
 	if err != nil {
-		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 token.", err))
+		return firstApiError(oauth2Fault(e, form, err), e.BadRequestError("Failed to fetch OAuth2 token.", err))
+	}
+
+	if err = checkOAuth2Fresh(e, form, provider, token); err != nil {
+		return err
 	}
 
 	// fetch external auth user
 	authUser, err := provider.FetchAuthUser(token)
 	if err != nil {
-		return firstApiError(err, e.BadRequestError("Failed to fetch OAuth2 user.", err))
+		return firstApiError(oauth2Fault(e, form, err), e.BadRequestError("Failed to fetch OAuth2 user.", err))
 	}
 
 	// Apple currently returns the user's name only as part of the first redirect data response
@@ -152,8 +158,12 @@ func recordAuthWithOAuth2(e *core.RequestEvent) error {
 	event.IsNewRecord = authRecord == nil
 
 	return e.App.OnRecordAuthWithOAuth2Request().Trigger(event, func(e *core.RecordAuthWithOAuth2RequestEvent) error {
+		if err := releaseClaimedOAuth2Email(e, externalAuthRel); err != nil {
+			return err
+		}
+
 		if err := oauth2Submit(e, externalAuthRel); err != nil {
-			return firstApiError(err, e.BadRequestError("Failed to authenticate.", err))
+			return firstApiError(signInFault(e.RequestEvent, err), e.BadRequestError("Failed to authenticate.", err))
 		}
 
 		// @todo revert back to struct after removing the custom auth.AuthUser marshalization
@@ -285,6 +295,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			if v, _ := payload[core.FieldNameEmail].(string); v == "" {
 				payload[core.FieldNameEmail] = e.OAuth2User.Email
 			}
+			limitOAuth2SignUp(payload, e.OAuth2User.Email) // fork-local
 
 			// map known fields (unless the field was explicitly submitted as part of CreateData)
 			if _, ok := payload[e.Collection.OAuth2.MappedFields.Id]; !ok && e.Collection.OAuth2.MappedFields.Id != "" {
@@ -345,16 +356,38 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 		} else {
 			var needUpdate bool
 
-			isLoggedAuthRecord := e.Auth != nil &&
-				e.Auth.Id == e.Record.Id &&
-				e.Auth.Collection().Id == e.Record.Collection().Id
+			isLoggedAuthRecord := authIsRecord(e.Auth, e.Record)
+
+			// does this sign-in prove the address the account has? (the letter case is ignored, as in the lookup by email above)
+			provesEmail := e.Record.Email() != "" && strings.EqualFold(e.Record.Email(), e.OAuth2User.Email)
 
 			// prevent pre-hijacking with password auth
 			//
 			// reset the unverified user password in case the record was precreated by a malicious actor
-			if !isLoggedAuthRecord && !e.Record.Verified() {
+			//
+			// fork: only when the account becomes verified by this sign-in, and no
+			// proved phone number owns it (see releaseClaimedOAuth2Email). Otherwise it
+			// stays unverified and each later sign-in would reset it again (audit 2, A2-11)
+			phoneOwned, err := core.HasProvedPhone(txApp, e.Record)
+			if err != nil {
+				return err
+			}
+
+			// the provider an account already has may add or prove its address: the
+			// account becomes verified, once
+			becomesVerified := !e.Record.Verified() && (e.Record.Email() == "" || provesEmail)
+
+			if becomesVerified && !isLoggedAuthRecord && !phoneOwned {
 				needUpdate = true
 				e.Record.SetRandomPassword()
+
+				// a passkey, an API key or a phone number set on the unverified
+				// record belongs to whoever pre-registered it (the same reasoning)
+				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
+					return err
+				}
+
+				core.ClearSquatterPhone(txApp, e.Record)
 			}
 
 			// prevent pre-hijacking with different OAuth2 provider
@@ -365,7 +398,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 			// while this would be also done automatically on unverified -> verified upgrade,
 			// doing it manually here ensures that a single unverified record could have
 			// max 1 OAuth2 link to prevent further abuse when mixed with other auth flows
-			if !e.Record.Verified() {
+			if becomesVerified || (!e.Record.Verified() && optExternalAuth == nil) {
 				// (not DeleteAllExternalAuthsByRecord, so that the unlinks keep the audit actor)
 				linked, err := txApp.FindAllExternalAuthsByRecord(e.Record)
 				if err != nil {
@@ -379,15 +412,6 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 				optExternalAuth = nil // clear to allow recreate below
 			}
 
-			// prevent pre-hijacking with a passkey or an API key: one made on the
-			// unverified record belongs to whoever pre-registered it (the same
-			// reasoning as the password reset)
-			if !isLoggedAuthRecord && !e.Record.Verified() {
-				if err := dropPreRegisteredSecrets(txApp.WithContext(auditContextAs(e.RequestEvent, e.Record)), e.Record); err != nil {
-					return err
-				}
-			}
-
 			// update the existing auth record empty email if the data.OAuth2User has one
 			// (this is in case previously the auth record was created
 			// with an OAuth2 provider that didn't return an email address)
@@ -398,7 +422,7 @@ func oauth2Submit(e *core.RecordAuthWithOAuth2RequestEvent, optExternalAuth *cor
 
 			// update the existing auth record verified state
 			// (only if the auth record doesn't have an email or the auth record email match with the one in data.OAuth2User)
-			if !e.Record.Verified() && (e.Record.Email() == "" || e.Record.Email() == e.OAuth2User.Email) {
+			if becomesVerified {
 				needUpdate = true
 				e.Record.SetVerified(true)
 			}
@@ -535,6 +559,37 @@ func safeFileFromURL(ctx context.Context, url string) (*filesystem.File, error) 
 	}
 
 	return filesystem.NewFileFromBytes(buf.Bytes(), path.Base(url))
+}
+
+// releaseClaimedOAuth2Email handles a signed-out sign-in that found its account
+// by the address the provider proved, when a proved phone number owns that
+// account: the address comes off it and the sign-in goes on as a new person's
+// (core/first_proof.go). An account the provider is already linked to is the
+// person's own.
+func releaseClaimedOAuth2Email(e *core.RecordAuthWithOAuth2RequestEvent, link *core.ExternalAuth) error {
+	if e.Record == nil || link != nil || authIsRecord(e.Auth, e.Record) || !strings.EqualFold(e.Record.Email(), e.OAuth2User.Email) {
+		return nil
+	}
+
+	released, err := core.ReleaseClaimedEmail(e.App.WithContext(auditContext(e.RequestEvent)), e.Record)
+	if errors.Is(err, core.ErrIdentifierRequired) {
+		return e.BadRequestError(firstProofEmailKept, firstProofError("email", firstProofEmailKept))
+	}
+	if err != nil {
+		return e.InternalServerError("Failed to check the account.", err)
+	}
+
+	if released {
+		e.Record = nil
+		e.IsNewRecord = true
+	}
+
+	return nil
+}
+
+// authIsRecord reports whether auth (nil for a guest) is record itself.
+func authIsRecord(auth, record *core.Record) bool {
+	return auth != nil && auth.Id == record.Id && auth.Collection().Id == record.Collection().Id
 }
 
 // dropPreRegisteredSecrets deletes the passkeys, API keys and TOTP of an unverified

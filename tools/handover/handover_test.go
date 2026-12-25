@@ -82,8 +82,19 @@ func startReplica(t *testing.T, cfg Config, led *ledger, stopLag time.Duration) 
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &replica{h: New(cfg), id: cfg.InstanceID, led: led, done: make(chan struct{}), parked: make(chan struct{}), cancel: cancel, stopLag: stopLag}
-	t.Cleanup(func() { cancel(); r.h.Close() })
+	exited := make(chan struct{})
+	t.Cleanup(func() {
+		cancel()
+		r.h.Close()
+		// it may still be writing a state file, and the test's directory goes next
+		select {
+		case <-exited:
+		case <-time.After(10 * time.Second):
+			t.Errorf("replica %s is still running", r.id)
+		}
+	})
 	go func() {
+		defer close(exited)
 		r.result = r.h.Acquire(ctx)
 		close(r.done)
 		switch r.result {

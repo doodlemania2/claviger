@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -103,7 +104,7 @@ var pageTemplate = template.Must(template.New("page").Funcs(assetFuncs).Parse(ap
 <button id="deny" type="button" class="secondary">{{.Text.T "oidc.consent.cancel"}}</button>
 </div>
 <p id="status" class="msg err" role="alert" hidden></p>
-{{end}}{{if eq .Page "endsession"}}<form method="post" action="{{.EndSession.Action}}"><input type="hidden" name="csrf" value="{{.EndSession.CSRF}}">{{range .EndSession.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">{{.Text.T "oidc.chooser.signOut"}}</button></form>{{end}}
+{{end}}{{if eq .Page "endsession"}}<p class="sub" id="scope">{{.Text.T "oidc.endSession.scope"}}</p><form method="post" action="{{.EndSession.Action}}"><input type="hidden" name="csrf" value="{{.EndSession.CSRF}}">{{range .EndSession.Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">{{.Text.T "oidc.chooser.signOut"}}</button></form>{{end}}
 </main>
 <p class="powered muted">{{.Text.T "oidc.brand.securedBy"}}</p>
 {{if .Script}}<script type="module" src="{{.Script}}"></script>{{end}}
@@ -153,7 +154,7 @@ func (m *module) errorPage(e *core.RequestEvent, status int, message string) err
 
 func (m *module) bindPages(se *core.ServeEvent) {
 	se.Router.GET(mountPath+"/login", m.loginPage)
-	se.Router.POST(mountPath+"/login/finish", m.loginFinish)
+	se.Router.POST(mountPath+"/login/finish", countedFinish(m.loginFinish, func(b finishBody) string { return b.AuthRequestID }))
 	se.Router.GET(mountPath+"/consent", m.consentPage)
 	se.Router.POST(mountPath+"/consent", m.consentDecision)
 
@@ -341,8 +342,7 @@ func jsonError(e *core.RequestEvent, status int, message string) error {
 }
 
 // loginFinish completes an authorize request with the Claviger token the
-// sign-in page obtained from the ordinary auth endpoints (password, passkey,
-// TOTP: whatever the collection requires ends in the same token).
+// sign-in page got from the ordinary auth endpoints, whatever the method.
 func (m *module) loginFinish(e *core.RequestEvent) error {
 	var body finishBody
 	if err := e.BindBody(&body); err != nil {
@@ -351,16 +351,17 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	req, err := m.store.requestByID(body.AuthRequestID)
 	if err != nil || (req.row.Status != statusPending && req.row.Status != statusAuthenticated) {
-		return jsonError(e, http.StatusBadRequest, "oidc.err.signInExpired")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.signInExpired")
 	}
 
+	countOnce(e, req)
 	if !m.checkBinding(e, req) {
 		return jsonError(e, http.StatusForbidden, "oidc.err.signInOtherBrowser")
 	}
 
 	client, err := m.store.findClient(req.row.ClientId)
 	if err != nil {
-		return jsonError(e, http.StatusBadRequest, "oidc.err.appUnavailable")
+		return jsonError(e, faultStatus(err, http.StatusBadRequest), "oidc.err.appUnavailable")
 	}
 
 	col, err := client.collection()
@@ -375,13 +376,8 @@ func (m *module) loginFinish(e *core.RequestEvent) error {
 
 	authTime := auth.authTime
 
-	// max_age (and prompt=login, which the library turns into max_age=0) asks
-	// for a sign-in that is recent enough. One that happened while this very
-	// request waited is always recent enough.
-	startedAt := req.row.Expires.Time().Add(-authRequestLifetime)
-	if req.d.MaxAge != nil && authTime.Before(startedAt.Add(-time.Second)) &&
-		time.Since(authTime) > time.Duration(*req.d.MaxAge)*time.Second {
-		return jsonError(e, http.StatusUnauthorized, "oidc.err.signInAgain")
+	if msg := freshEnough(e, demandOf(req), auth); msg != "" {
+		return jsonError(e, http.StatusUnauthorized, msg)
 	}
 
 	target, err := m.advance(req, client, col, e.Auth, auth)
@@ -419,18 +415,19 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 		return grantAuth{}, http.StatusForbidden, "oidc.err.cannotSignIn"
 	}
 
-	if err := m.store.orgBoundOK(client, e.Auth); err != nil {
-		return grantAuth{}, http.StatusForbidden, "oidc.err.notOrgMember"
+	if err := m.orgAllows(e, client); err != nil {
+		return grantAuth{}, faultStatus(err, http.StatusForbidden), "oidc.err.notOrgMember"
 	}
 
 	var sess struct {
 		Created    types.DateTime `db:"created"`
 		AuthMethod string         `db:"authMethod"`
+		Factors    string         `db:"factors"`
 	}
 	if err := m.app.ConcurrentDB().NewQuery(
-		"SELECT [[created]], [[authMethod]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
+		"SELECT [[created]], [[authMethod]], [[factors]] FROM {{" + core.CollectionNameSessions + "}} WHERE [[id]] = {:sid}",
 	).Bind(dbx.Params{"sid": sid}).One(&sess); err != nil {
-		return grantAuth{}, http.StatusUnauthorized, "oidc.err.freshRequired"
+		return grantAuth{}, faultStatus(notFound(err, err), http.StatusUnauthorized), "oidc.err.freshRequired"
 	}
 
 	authTime := sess.Created.Time()
@@ -438,9 +435,9 @@ func (m *module) freshSignIn(e *core.RequestEvent, client *Client, col *core.Col
 		return grantAuth{}, http.StatusUnauthorized, "oidc.err.tooOld"
 	}
 
-	amr, acr := authnContext(sess.AuthMethod, apis.HasFreshPasskey(e, maxSignInAge))
+	amr, acr := authnContext(sess.AuthMethod, apis.HasFreshPasskey(e, maxSignInAge), strings.Fields(sess.Factors)...)
 
-	return grantAuth{sid: sid, acr: acr, amr: amr, authTime: authTime}, 0, ""
+	return grantAuth{sid: sid, acr: acr, amr: amr, authTime: authTime, provider: slices.Contains(amr, amrProvider)}, 0, ""
 }
 
 // grantAuth is how and when the user authenticated.
@@ -448,6 +445,7 @@ type grantAuth struct {
 	sid, acr string
 	amr      []string
 	authTime time.Time
+	provider bool // a provider vouched for the person (only for a sign-in just made)
 }
 
 var (
@@ -516,42 +514,6 @@ func ssoCookieValue(r *http.Request) string {
 	}
 
 	return ""
-}
-
-// authnContext maps how the session was authenticated to the amr values (RFC
-// 8176) and the acr the provider asserts.
-func authnContext(sessionMethod string, freshPasskey bool) ([]string, string) {
-	var amr []string
-
-	switch sessionMethod {
-	case core.MFAMethodWebAuthn, core.SessionAuthMethodDiscover:
-		amr = []string{"hwk", "user"}
-	case core.MFAMethodTOTP:
-		amr = []string{"pwd", "otp", "mfa"}
-	case core.SessionAuthMethodMFA:
-		amr = []string{"pwd", "mfa"}
-	case core.MFAMethodOTP:
-		amr = []string{"otp"}
-	case core.SessionAuthMethodSMS:
-		amr = []string{"sms"}
-	default:
-		amr = []string{"pwd"}
-	}
-
-	if freshPasskey && !slices.Contains(amr, "hwk") {
-		amr = append(amr, "hwk", "user")
-	}
-
-	switch {
-	case slices.Contains(amr, "hwk"):
-		return amr, ACRPasskey
-	case slices.Contains(amr, "mfa"):
-		return amr, ACRMFA
-	case slices.Contains(amr, "sms"):
-		return amr, ACRSMS
-	}
-
-	return amr, ACRPassword
 }
 
 // ---- consent -------------------------------------------------------------
@@ -685,7 +647,7 @@ func (m *module) consentDecision(e *core.RequestEvent) error {
 		return e.JSON(http.StatusOK, map[string]any{"redirect": denyRedirect(req)})
 	}
 
-	account, err := m.app.FindRecordById(req.row.CollectionRef, req.row.Subject)
+	account, err := m.store.liveAccount(&req.row)
 	if err != nil {
 		return jsonError(e, http.StatusBadRequest, "oidc.err.requestExpiredShort")
 	}
